@@ -608,6 +608,19 @@ func _test_scenes_instantiation() -> void:
 		main_inst._open_char_creator()
 		main_inst._open_races_modal()
 		main_inst._open_options_modal()
+		await get_tree().process_frame
+		var opt_rect: Rect2 = main_inst._options_modal.get_rect()
+		_assert(opt_rect.position.y >= 0.0 and opt_rect.end.y <= 768.0 and opt_rect.size.y < 700.0, "Options modal fits inside 1024x768 viewport (got %s)" % str(opt_rect))
+		# Simulate embedded-editor hint label with min width to ensure it never collapses to 1px and explodes vertically
+		var test_hint := Label.new()
+		test_hint.text = "Plein écran / taille OS indisponibles en fenêtre intégrée (désactivez 'Embed Game' dans l'éditeur)."
+		test_hint.custom_minimum_size = Vector2(540, 0)
+		test_hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		main_inst._options_modal.get_child(0).add_child(test_hint)
+		main_inst._recenter_modal(main_inst._options_modal)
+		await get_tree().process_frame
+		var opt_emb_rect: Rect2 = main_inst._options_modal.get_rect()
+		_assert(opt_emb_rect.position.y >= 0.0 and opt_emb_rect.end.y <= 768.0 and opt_emb_rect.size.y < 700.0, "Options modal with embedded hint fits inside 1024x768 viewport (got %s)" % str(opt_emb_rect))
 		main_inst._open_help_modal()
 		main_inst._open_setup(0)
 		main_inst._open_setup(1)

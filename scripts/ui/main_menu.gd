@@ -342,9 +342,23 @@ func _show_chargement() -> void:
 
 
 func _center_modal(p: Control) -> void:
-	p.set_anchors_and_offsets_preset(Control.PRESET_CENTER)
 	p.grow_horizontal = Control.GROW_DIRECTION_BOTH
 	p.grow_vertical = Control.GROW_DIRECTION_BOTH
+	_recenter_modal(p)
+
+
+func _recenter_modal(p: Control) -> void:
+	if p == null or not is_instance_valid(p):
+		return
+	var min_sz: Vector2 = p.get_combined_minimum_size()
+	var vp: Vector2 = get_viewport_rect().size
+	if vp.x <= 0.0 or vp.y <= 0.0:
+		vp = Vector2(1024.0, 768.0)
+	p.size = Vector2(
+		minf(maxf(p.custom_minimum_size.x, min_sz.x), maxf(320.0, vp.x - 24.0)),
+		minf(maxf(p.custom_minimum_size.y, min_sz.y), maxf(240.0, vp.y - 24.0))
+	)
+	p.set_anchors_and_offsets_preset(Control.PRESET_CENTER, Control.PRESET_MODE_KEEP_SIZE)
 
 
 func _hide_modals() -> void:
@@ -364,21 +378,25 @@ func _open_char_creator(cname: String = "") -> void:
 	_hide_modals()
 	_char_creator.refresh_all()
 	_char_creator.show()
+	call_deferred("_recenter_modal", _char_creator)
 
 
 func _open_races_modal() -> void:
 	_hide_modals()
 	_races_modal.show()
+	call_deferred("_recenter_modal", _races_modal)
 
 
 func _open_options_modal() -> void:
 	_hide_modals()
 	_options_modal.show()
+	call_deferred("_recenter_modal", _options_modal)
 
 
 func _open_help_modal() -> void:
 	_hide_modals()
 	_help_modal.show()
+	call_deferred("_recenter_modal", _help_modal)
 
 
 func _build_races_modal() -> PanelContainer:
@@ -446,8 +464,10 @@ func _build_races_modal() -> PanelContainer:
 
 func _build_options_modal() -> PanelContainer:
 	var p := PanelContainer.new()
-	p.custom_minimum_size = Vector2(500, 480)
+	p.custom_minimum_size = Vector2(580, 480)
 	var v := VBoxContainer.new()
+	v.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	v.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	v.add_theme_constant_override("separation", 6)
 	p.add_child(v)
 
@@ -549,6 +569,7 @@ func _build_options_modal() -> PanelContainer:
 	if is_embedded:
 		var emb_hint := Label.new()
 		emb_hint.text = "Plein écran / taille OS indisponibles en fenêtre intégrée (désactivez 'Embed Game' dans l'éditeur)." if fr else "Fullscreen & OS resize disabled while embedded (uncheck 'Embed Game' in editor)."
+		emb_hint.custom_minimum_size = Vector2(540, 0)
 		emb_hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		emb_hint.add_theme_font_size_override("font_size", 11)
 		emb_hint.add_theme_color_override("font_color", Color(0.85, 0.72, 0.45))
