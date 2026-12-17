@@ -1,0 +1,211 @@
+class_name AppearanceComposer
+extends RefCounted
+## Loads, caches, and draws Vendetta textures: terrain tiles, layered character sprites,
+## mounts, buildings, castles, decors, resources, treasures, effects, icons, and portraits.
+
+var _tex_cache: Dictionary = {}  # lower_key -> Texture2D
+
+
+func get_tex(rel_path: String) -> Texture2D:
+	if rel_path.is_empty():
+		return null
+	var k: String = rel_path.replace("\\", "/").to_lower()
+	if _tex_cache.has(k):
+		return _tex_cache[k]
+	var res_p: String = GameDB.resolve_image(rel_path)
+	if res_p.is_empty() or not ResourceLoader.exists(res_p):
+		_tex_cache[k] = null
+		return null
+	var tex: Texture2D = load(res_p) as Texture2D
+	_tex_cache[k] = tex
+	return tex
+
+
+func get_item_icon(obj_idx: int) -> Texture2D:
+	if obj_idx < 0 or obj_idx >= GameDB.objects.size() or GameDB.objects[obj_idx].is_empty():
+		return null
+	var img_name: String = str(GameDB.objects[obj_idx].get("image", ""))
+	if img_name.is_empty():
+		return null
+	return get_tex("Objets/" + img_name)
+
+
+func get_resource_icon(res_idx: int) -> Texture2D:
+	if res_idx < 0 or res_idx >= GameDB.resources.size() or GameDB.resources[res_idx].is_empty():
+		return null
+	var img_name: String = str(GameDB.resources[res_idx].get("image", ""))
+	if img_name.is_empty():
+		return null
+	return get_tex("Ressources/" + img_name)
+
+
+func get_building_icon(b_type: int) -> Texture2D:
+	if b_type < 0 or b_type >= GameDB.buildings.size():
+		return null
+	var img_btn: String = str(GameDB.buildings[b_type].get("image_btn", ""))
+	if not img_btn.is_empty():
+		var tex: Texture2D = get_tex("Boutons/Construire/" + img_btn)
+		if tex != null:
+			return tex
+	var img_name: String = str(GameDB.buildings[b_type].get("image", ""))
+	var tex2: Texture2D = get_tex("Boutons/Construire/" + img_name)
+	if tex2 != null:
+		return tex2
+	return get_tex("Batiments/" + img_name)
+
+
+func get_demolish_icon() -> Texture2D:
+	return get_tex("Boutons/Construire/_Demolir")
+
+
+func get_building_icon_atlas(b_type: int, state_row: int = 1) -> AtlasTexture:
+	var tex: Texture2D = get_building_icon(b_type)
+	if tex == null:
+		return null
+	var atlas := AtlasTexture.new()
+	atlas.atlas = tex
+	var row: int = clampi(state_row, 0, maxi(0, (int(tex.get_height()) / 28) - 1))
+	atlas.region = Rect2(0, row * 28, mini(28, int(tex.get_width())), mini(28, int(tex.get_height())))
+	return atlas
+
+
+func get_portrait(race_idx: int) -> Texture2D:
+	if race_idx < 0 or race_idx >= GameDB.races.size() or GameDB.races[race_idx].is_empty():
+		return null
+	var p: String = str(GameDB.races[race_idx].get("portrait", ""))
+	if p.is_empty():
+		return null
+	return get_tex(p)
+
+
+func get_building_tex(b_type: int) -> Texture2D:
+	if b_type < 0 or b_type >= GameDB.buildings.size():
+		return null
+	return get_tex("Batiments/" + str(GameDB.buildings[b_type].get("image", "")))
+
+
+func get_castle_tex(people_idx: int) -> Texture2D:
+	if people_idx < 0 or people_idx >= GameDB.peoples.size():
+		return null
+	return get_tex("Batiments/Chateaux/" + str(GameDB.peoples[people_idx].get("image", "")))
+
+
+func get_effect_tex(eff_idx: int) -> Texture2D:
+	if eff_idx < 0 or eff_idx >= GameDB.effects.size():
+		return null
+	return get_tex("Effets/" + str(GameDB.effects[eff_idx].get("file", "")))
+
+
+func get_decor_tex(decor_type: int) -> Texture2D:
+	if decor_type < 0 or decor_type >= GameDB.decors.size():
+		return null
+	return get_tex("Decors/" + str(GameDB.decors[decor_type].get("image", "")))
+
+
+func draw_character(canvas: CanvasItem, c: VendettaCharacter, screen_pos: Vector2, alpha: float = 1.0, water_clip_y: int = 0) -> void:
+	var col: int = 1 if c.walk_step == 3 else clampi(c.walk_step, 0, 2)
+	var row: int = clampi(c.facing - 1, 0, 3)
+	var mod := Color(1.0, 1.0, 1.0, alpha)
+
+	var mount_tex: Texture2D = null
+	var mount_fg: bool = false
+	var mount_w: int = c.width
+	var mount_h: int = c.height
+	var rider_dx: int = 0
+	var rider_dy: int = 0
+
+	if c.mount_obj_idx >= 0 and c.mount_obj_idx < GameDB.objects.size():
+		var mo: Dictionary = GameDB.objects[c.mount_obj_idx]
+		var mf: String = str(mo["appearance_file_f"] if c.female else mo["appearance_file_m"])
+		if mf.is_empty():
+			mf = str(mo.get("appearance_file_m", ""))
+		var sub: String = str(mo.get("appearance_path", ""))
+		mount_tex = _resolve_overlay_tex(sub, mf)
+		if mount_tex != null:
+			mount_w = maxi(24, int(mo.get("appearance_w", c.width)))
+			mount_h = maxi(32, int(mo.get("appearance_h", c.height)))
+			var fg_arr: Array = mo.get("appearance_fg", [])
+			var dx_arr: Array = mo.get("appearance_dx", [])
+			var dy_arr: Array = mo.get("appearance_dy", [])
+			if c.facing < fg_arr.size():
+				mount_fg = bool(fg_arr[c.facing])
+			if c.facing < dx_arr.size():
+				rider_dx = int(dx_arr[c.facing])
+			if c.facing < dy_arr.size():
+				rider_dy = int(dy_arr[c.facing])
+
+	var draw_mount := func() -> void:
+		if mount_tex != null:
+			var m_pos := Vector2(screen_pos.x - float(mount_w - c.width) * 0.5, screen_pos.y - float(mount_h - c.height) * 0.5)
+			var src := Rect2(float(col * mount_w), float(row * mount_h), float(mount_w), float(maxi(4, mount_h - water_clip_y)))
+			canvas.draw_texture_rect_region(mount_tex, Rect2(m_pos, src.size), src, mod)
+
+	if mount_tex != null and not mount_fg:
+		draw_mount.call()
+
+	var rider_pos := screen_pos + Vector2(float(rider_dx), float(rider_dy))
+	var rider_col: int = 1 if mount_tex != null else col
+	var r: Dictionary = GameDB.races[c.race_idx] if c.race_idx >= 0 and c.race_idx < GameDB.races.size() else {}
+	var n_cat: int = int(r.get("appearance_categories", 0))
+
+	if n_cat > 0 and not c.appearance_files.is_empty():
+		var dirs: Array = r["appearance_dirs_f"] if c.female else r["appearance_dirs_m"]
+		for i in range(mini(dirs.size(), c.appearance_files.size())):
+			var fname: String = str(c.appearance_files[i])
+			if fname.is_empty():
+				continue
+			var tex: Texture2D = get_tex("Apparences/" + str(dirs[i]).replace("\\", "/") + "/" + fname)
+			if tex != null:
+				var src := Rect2(float(rider_col * c.width), float(row * c.height), float(c.width), float(maxi(4, c.height - water_clip_y)))
+				canvas.draw_texture_rect_region(tex, Rect2(rider_pos, src.size), src, mod)
+	else:
+		var pdir: String = str(r.get("appearance_path_f", "") if c.female else r.get("appearance_path_m", ""))
+		var tex: Texture2D = null
+		if not pdir.is_empty() and not c.race_sprite_file.is_empty():
+			var norm: String = pdir.replace("\\", "/")
+			if not norm.to_lower().begins_with("persos/") and not norm.to_lower().begins_with("apparences/"):
+				norm = "Persos/" + norm
+			tex = get_tex(norm + "/" + c.race_sprite_file)
+		if tex == null and not pdir.is_empty():
+			var norm: String = pdir.replace("\\", "/")
+			if not norm.to_lower().begins_with("persos/"):
+				norm = "Persos/" + norm
+			var files: Array[String] = GameDB.list_appearance_files(norm)
+			if not files.is_empty():
+				tex = get_tex(norm + "/" + files[0])
+		if tex != null:
+			var src := Rect2(float(rider_col * c.width), float(row * c.height), float(c.width), float(maxi(4, c.height - water_clip_y)))
+			canvas.draw_texture_rect_region(tex, Rect2(rider_pos, src.size), src, mod)
+
+	# Draw non-mount equipment overlays (hats, robes, etc.)
+	for ov in c.appearance_overlays:
+		if bool(ov.get("is_mount", false)):
+			continue
+		var tex: Texture2D = _resolve_overlay_tex(str(ov.get("sub_dir", "")), str(ov.get("file", "")))
+		if tex != null:
+			var src := Rect2(float(rider_col * c.width), float(row * c.height), float(c.width), float(maxi(4, c.height - water_clip_y)))
+			canvas.draw_texture_rect_region(tex, Rect2(rider_pos, src.size), src, mod)
+
+	if mount_tex != null and mount_fg:
+		draw_mount.call()
+
+
+func _resolve_overlay_tex(sub_dir: String, fname: String) -> Texture2D:
+	if fname.is_empty():
+		return null
+	var sub: String = sub_dir.replace("\\", "/").strip_edges()
+	var candidates: Array[String] = []
+	if not sub.is_empty():
+		candidates.append("Apparences/" + sub + "/" + fname)
+		candidates.append(sub + "/" + fname)
+	candidates.append("Apparences/Objets/" + fname)
+	candidates.append("Apparences/Races/" + fname)
+	candidates.append("Apparences/Monstres/" + fname)
+	candidates.append("Apparences/Habits/" + fname)
+	candidates.append("Apparences/Cheveux/" + fname)
+	candidates.append("Persos/" + fname)
+	for path in candidates:
+		var t: Texture2D = get_tex(path)
+		if t != null:
+			return t
+	return null

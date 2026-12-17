@@ -1,0 +1,1425 @@
+class_name VendettaWindows
+extends RefCounted
+## Faithful port of ClsIntFenetre.cls & ClsIntConfirmation.cls:
+## Renders and handles mouse/wheel/keyboard input for all 8 draggable 320x368 bitmap windows,
+## Confirmation dialog (320x160), and Dialogue chat bar.
+
+const WIN_W: float = 320.0
+const WIN_H: float = 368.0
+const BTN_MOVE_X: float = 256.0
+const BTN_MOVE_Y: float = 16.0
+const BTN_CLOSE_X: float = 280.0
+const BTN_CLOSE_Y: float = 16.0
+const SCROLL_X: float = 300.0
+const SCROLL_UP_Y: float = 66.0
+const SCROLL_TRACK_Y: float = 110.0
+const SCROLL_DOWN_Y: float = 308.0
+
+const DEFAULT_POS: Array[Vector2] = [
+	Vector2(704, 0),    # 0: Building / Castle (B)
+	Vector2(704, 368),  # 1: Resources (R)
+	Vector2(64, 0),     # 2: Character (P)
+	Vector2(64, 368),   # 3: Skills (T)
+	Vector2(384, 0),    # 4: Inventory (I)
+	Vector2(384, 368),  # 5: Bestiary (U)
+	Vector2(64, 0),     # 6: Map (Tab)
+	Vector2(64, 0),     # 7: Objectives (F11)
+]
+
+const EQUIP_SLOTS_POS: Array[Vector2] = [
+	Vector2(38, 124),   # 0: Main1
+	Vector2(238, 124),  # 1: Main2
+	Vector2(137, 88),   # 2: Armure
+	Vector2(137, 39),   # 3: Tete
+	Vector2(137, 162),  # 4: Pieds
+	Vector2(187, 88),   # 5: Dos
+	Vector2(38, 162),   # 6: Anneau1
+	Vector2(238, 162),  # 7: Anneau2
+	Vector2(88, 104),   # 8: Bras
+	Vector2(38, 72),    # 9: Orbe
+	Vector2(187, 162),  # 10: Monture
+]
+
+const INV_GRID_POS: Vector2 = Vector2(32, 241)
+const INV_CELL: float = 32.0
+const INV_COLS: int = 8
+const HOUSE_INV_TOGGLE_POS: Vector2 = Vector2(288, 208)
+
+const COL_INK: Color = Color(0.06, 0.05, 0.04, 1.0)
+const COL_DARK_RED: Color = Color(0.55, 0.0, 0.0, 1.0)
+const COL_ORANGE: Color = Color(1.0, 0.5, 0.0, 1.0)
+
+var composer: AppearanceComposer
+var sim: GameSimulation
+var renderer: WorldRenderer
+var messages: VendettaMessages
+
+# State per window 0..7 (mapped to BoutonsInfos 0..6 and 8)
+var info_btn_on: Array[bool] = [false, false, false, false, false, false, false, false, false]
+var win_pos: Array[Vector2] = []
+var scroll_res: int = 0
+var scroll_castle_res: int = 0
+var scroll_craft: int = 0
+var scroll_skills: int = 0
+var scroll_bestiary: int = 0
+
+var skills_sort_mode: int = 0  # 0=none, 1=alpha, 2=score
+var skills_show_all: bool = false
+var house_storage_mode: bool = false
+
+var dragging_win_idx: int = -1
+var dragging_mouse_pos: Vector2 = Vector2.ZERO
+var hovered_inv_slot: int = -1
+var hovered_eq_slot: int = -1
+var hovered_house_slot: int = -1
+var current_tooltip: String = ""
+
+# Confirmation Popup (ClsIntConfirmation)
+var confirm_visible: bool = false
+var confirm_kind: int = 0  # 0=Quit, 1=Attack Allies
+var confirm_message: String = ""
+var confirm_hover: int = -1  # 0=Yes, 1=No
+
+# Chat / Dialogue Bar
+var dialogue_open: bool = false
+var dialogue_text: String = ""
+var _dialogue_history: Array[String] = []
+var _dialogue_hist_idx: int = -1
+
+# Cached Textures
+var _tex_defaut: Texture2D
+var _tex_perso: Texture2D
+var _tex_comp: Texture2D
+var _tex_inv_h: Texture2D
+var _tex_inv_f: Texture2D
+var _tex_inv_hm: Texture2D
+var _tex_inv_fm: Texture2D
+var _tex_carte: Texture2D
+var _tex_confirm: Texture2D
+var _tex_dialogue: Texture2D
+var _tex_action: Texture2D
+var _tex_commerce: Texture2D
+var _tex_transfert: Texture2D
+var _tex_comp_btns: Texture2D
+var _tex_defilement: Texture2D
+var _tex_menu: Texture2D
+var _map_terrain_tex: Texture2D
+var _dragging_scrollbar_win: int = -1
+var _dragging_map_cam: bool = false
+
+
+func init_assets(p_composer: AppearanceComposer) -> void:
+	composer = p_composer
+	win_pos.clear()
+	for p in DEFAULT_POS:
+		win_pos.append(p)
+	_tex_defaut = composer.get_tex("Fenetres/Fenetre-Defaut")
+	_tex_perso = composer.get_tex("Fenetres/Fenetre-Personnage")
+	_tex_comp = composer.get_tex("Fenetres/Fenetre-Competences")
+	_tex_inv_h = composer.get_tex("Fenetres/Fenetre-InventaireH")
+	_tex_inv_f = composer.get_tex("Fenetres/Fenetre-InventaireF")
+	_tex_inv_hm = composer.get_tex("Fenetres/Fenetre-InventaireHM")
+	_tex_inv_fm = composer.get_tex("Fenetres/Fenetre-InventaireFM")
+	_tex_carte = composer.get_tex("Fenetres/Fenetre-Carte")
+	_tex_confirm = composer.get_tex("Fenetres/Fenêtre-Confirmation")
+	_tex_dialogue = composer.get_tex("Fenetres/Dialogue")
+	_tex_action = composer.get_tex("Boutons/Action")
+	_tex_commerce = composer.get_tex("Boutons/Commerce")
+	_tex_transfert = composer.get_tex("Boutons/Transfert")
+	_tex_comp_btns = composer.get_tex("Boutons/Competences")
+	_tex_defilement = composer.get_tex("Boutons/Defilement")
+	_tex_menu = composer.get_tex("Boutons/Menu")
+
+
+func _vp_size() -> Vector2:
+	if renderer != null:
+		var rsz: Vector2 = renderer.get_viewport_rect().size
+		if rsz.x > 0.0 and rsz.y > 0.0:
+			return Vector2(maxf(640.0, rsz.x), maxf(480.0, rsz.y))
+	return Vector2(1024.0, 768.0)
+
+
+func clamp_to_viewport() -> void:
+	var vp: Vector2 = _vp_size()
+	for i in range(win_pos.size()):
+		win_pos[i] = Vector2(
+			clampf(win_pos[i].x, 0.0, maxf(0.0, vp.x - WIN_W)),
+			clampf(win_pos[i].y, 0.0, maxf(0.0, vp.y - WIN_H))
+		)
+
+
+func bind(p_sim: GameSimulation, p_renderer: WorldRenderer, p_msgs: VendettaMessages) -> void:
+	sim = p_sim
+	renderer = p_renderer
+	messages = p_msgs
+	_map_terrain_tex = null
+	_build_map_texture()
+	var vp: Vector2 = _vp_size()
+	if win_pos.size() >= 8:
+		win_pos[0] = Vector2(maxf(0.0, vp.x - WIN_W), 0.0)
+		win_pos[1] = Vector2(maxf(0.0, vp.x - WIN_W), minf(368.0, maxf(0.0, vp.y - WIN_H)))
+		win_pos[3] = Vector2(64.0, minf(368.0, maxf(0.0, vp.y - WIN_H)))
+		win_pos[4] = Vector2(maxf(0.0, (vp.x - WIN_W) * 0.5), 0.0)
+		win_pos[5] = Vector2(maxf(0.0, (vp.x - WIN_W) * 0.5), minf(368.0, maxf(0.0, vp.y - WIN_H)))
+		clamp_to_viewport()
+
+
+func _build_map_texture() -> void:
+	if sim == null or sim.world == null:
+		return
+	if GameConfig.use_premade_map and not GameConfig.premade_map_name.is_empty():
+		var cp: String = GameDB.get_map_dir(GameConfig.premade_map_name) + "Carte.png"
+		if ResourceLoader.exists(cp):
+			_map_terrain_tex = load(cp) as Texture2D
+			return
+	var w: int = maxi(1, sim.world.width)
+	var h: int = maxi(1, sim.world.height)
+	var img := Image.create(w, h, false, Image.FORMAT_RGB8)
+	var pal: Array[Color] = [
+		Color(0.28, 0.62, 0.14),  # 0: Plaine
+		Color(0.18, 0.48, 0.12),  # 1: Herbe
+		Color(0.68, 0.54, 0.30),  # 2: Terre
+		Color(0.90, 0.80, 0.44),  # 3: Desert
+		Color(0.50, 0.48, 0.42),  # 4: Montagne
+		Color(0.66, 0.64, 0.68),  # 5: Route
+		Color(0.60, 0.56, 0.62),  # 6: Muraille1
+		Color(0.60, 0.56, 0.62),  # 7: Muraille2
+		Color(0.60, 0.56, 0.62),  # 8: Muraille3
+		Color(0.60, 0.56, 0.62),  # 9: Muraille4
+		Color(0.94, 0.96, 0.98),  # 10: Neige
+		Color(0.14, 0.44, 0.72),  # 11: Eau
+	]
+	for ty in range(h):
+		for tx in range(w):
+			var t: int = clampi(sim.world.terrain_type[ty * w + tx], 0, pal.size() - 1)
+			img.set_pixel(tx, ty, pal[t])
+	_map_terrain_tex = ImageTexture.create_from_image(img)
+
+
+func toggle_info_button(btn_idx: int) -> void:
+	if btn_idx < 0 or btn_idx >= info_btn_on.size():
+		return
+	info_btn_on[btn_idx] = not info_btn_on[btn_idx]
+	if btn_idx == 7 and sim != null:
+		sim.paused = info_btn_on[7]
+	elif btn_idx == 6 and not info_btn_on[6] and renderer != null:
+		renderer.follow_player = true
+		renderer.center_on_player()
+
+
+func close_all() -> void:
+	for i in range(info_btn_on.size()):
+		if i != 7:
+			info_btn_on[i] = false
+	dragging_win_idx = -1
+
+
+func is_window_visible(win_idx: int) -> bool:
+	if sim == null:
+		return false
+	var p: VendettaCharacter = sim.get_player()
+	if p == null:
+		return false
+	match win_idx:
+		0:
+			var in_any: bool = p.in_own_house or p.in_other_house or p.in_own_castle or p.in_other_castle
+			var alive_or_temple: bool = p.alive or ((p.in_own_house or p.in_other_house) and _occupied_service(p) == 1)
+			return info_btn_on[0] and in_any and alive_or_temple
+		1: return info_btn_on[1] and p.alive
+		2: return info_btn_on[2]
+		3: return info_btn_on[3]
+		4: return info_btn_on[4] and p.alive
+		5: return info_btn_on[5]
+		6: return info_btn_on[6]
+		7: return info_btn_on[8] and not sim.objectives.is_empty()
+	return false
+
+
+func _occupied_service(p: VendettaCharacter) -> int:
+	if sim == null:
+		return 0
+	var hid: int = p.id if p.in_own_house else p.target_house_id
+	var h: VendettaBuilding = sim.get_house(hid)
+	return h.service_type if h != null else 0
+
+
+func open_confirmation(kind: int) -> void:
+	confirm_kind = kind
+	confirm_message = GameDB.tr_iface("MessageConfirmationQuitter", "Voulez-vous vraiment quitter la partie ?") if kind == 0 else GameDB.tr_iface("MessageConfirmationAttaquer", "Voulez-vous vraiment attaquer vos alliés ?")
+	confirm_visible = true
+	if sim != null:
+		sim.paused = true
+
+
+func validate_confirmation() -> String:
+	## Returns "quit" if quitting to menu, "" otherwise
+	confirm_visible = false
+	if sim != null:
+		sim.paused = info_btn_on[7]
+	if confirm_kind == 0:
+		return "quit"
+	elif confirm_kind == 1 and sim != null:
+		sim.cmd_attack_allies()
+		return "allies"
+	return ""
+
+
+func cancel_confirmation() -> void:
+	confirm_visible = false
+	if info_btn_on[7]:
+		toggle_info_button(7)
+	elif sim != null:
+		sim.paused = false
+
+
+func _visible_order() -> Array[int]:
+	## Exact Z/draw order from ClsInterface.Afficher: 4, 0, 1, 2, 3, 5, 6, 7
+	var out: Array[int] = []
+	for wi in [4, 0, 1, 2, 3, 5, 6, 7]:
+		if is_window_visible(wi):
+			out.append(wi)
+	return out
+
+
+func handle_mouse_motion(mpos: Vector2) -> void:
+	dragging_mouse_pos = mpos
+	if _dragging_map_cam and is_window_visible(6):
+		_pan_from_map_pos(mpos - win_pos[6])
+
+
+func handle_mouse_wheel(mpos: Vector2, dir: int) -> bool:
+	var vis: Array[int] = _visible_order()
+	for i in range(vis.size() - 1, -1, -1):
+		var wi: int = vis[i]
+		if Rect2(win_pos[wi], Vector2(WIN_W, WIN_H)).has_point(mpos):
+			match wi:
+				0:
+					var p: VendettaCharacter = sim.get_player() if sim != null else null
+					if p != null and (p.in_own_house or p.in_other_house) and _occupied_is_factory(p):
+						scroll_craft = maxi(0, scroll_craft - dir)
+					else:
+						scroll_castle_res = clampi(scroll_castle_res - dir, 0, maxi(0, GameDB.resources.size() - 11))
+				1: scroll_res = clampi(scroll_res - dir, 0, maxi(0, GameDB.resources.size() - 11))
+				3: scroll_skills = maxi(0, scroll_skills - dir)
+				5: scroll_bestiary = maxi(0, scroll_bestiary - dir)
+			return true
+	return false
+
+
+func _occupied_is_factory(p: VendettaCharacter) -> bool:
+	if sim == null or not (p.in_own_house or p.in_other_house):
+		return false
+	var h: VendettaBuilding = sim.get_house(p.id if p.in_own_house else p.target_house_id)
+	return h != null and h.is_factory and not h.is_market
+
+
+func handle_mouse_button(mpos: Vector2, btn: int, pressed: bool, ctrl: bool, shift: bool) -> Dictionary:
+	## Returns { "consumed": bool, "action": String }
+	if _dragging_map_cam and btn == MOUSE_BUTTON_RIGHT and not pressed:
+		_dragging_map_cam = false
+		return {"consumed": true, "action": ""}
+	if _dragging_scrollbar_win >= 0 and btn == MOUSE_BUTTON_LEFT and not pressed:
+		_dragging_scrollbar_win = -1
+		return {"consumed": true, "action": ""}
+
+	if confirm_visible:
+		var vp: Vector2 = _vp_size()
+		var cx: float = (vp.x - 320.0) * 0.5
+		var cy: float = (vp.y - 160.0) * 0.5
+		if pressed:
+			if Rect2(cx + 64.0, cy + 100.0, 32.0, 32.0).has_point(mpos):
+				return {"consumed": true, "action": validate_confirmation()}
+			elif Rect2(cx + 224.0, cy + 100.0, 32.0, 32.0).has_point(mpos):
+				cancel_confirmation()
+				return {"consumed": true, "action": ""}
+		return {"consumed": Rect2(cx, cy, 320.0, 160.0).has_point(mpos), "action": ""}
+
+	if dragging_win_idx >= 0 and pressed:
+		if btn == MOUSE_BUTTON_LEFT:
+			var vp: Vector2 = _vp_size()
+			win_pos[dragging_win_idx] = Vector2(
+				clampf(mpos.x - BTN_MOVE_X - 12.0, 0.0, maxf(0.0, vp.x - WIN_W)),
+				clampf(mpos.y - BTN_MOVE_Y - 12.0, 0.0, maxf(0.0, vp.y - WIN_H))
+			)
+		dragging_win_idx = -1
+		return {"consumed": true, "action": ""}
+
+	if sim == null:
+		return {"consumed": false, "action": ""}
+	var p: VendettaCharacter = sim.get_player()
+	if p == null:
+		return {"consumed": false, "action": ""}
+
+	# Iterate top-most visible window first
+	var vis: Array[int] = _visible_order()
+	for idx in range(vis.size() - 1, -1, -1):
+		var wi: int = vis[idx]
+		var wp: Vector2 = win_pos[wi]
+		if not Rect2(wp, Vector2(WIN_W, WIN_H)).has_point(mpos):
+			continue
+		if not pressed:
+			return {"consumed": true, "action": ""}
+		var lp: Vector2 = mpos - wp
+
+		# Common Close & Move buttons
+		if Rect2(BTN_CLOSE_X, BTN_CLOSE_Y, 24.0, 24.0).has_point(lp):
+			if btn == MOUSE_BUTTON_LEFT:
+				toggle_info_button(8 if wi == 7 else wi)
+				sim.sfx_requested.emit(GameDB.get_click_sound())
+			return {"consumed": true, "action": ""}
+		if Rect2(BTN_MOVE_X, BTN_MOVE_Y, 24.0, 24.0).has_point(lp):
+			if btn == MOUSE_BUTTON_LEFT:
+				dragging_win_idx = wi
+			elif btn == MOUSE_BUTTON_RIGHT:
+				win_pos[wi] = DEFAULT_POS[wi]
+			return {"consumed": true, "action": ""}
+
+		match wi:
+			0: _click_win_building(lp, btn, ctrl, shift, p)
+			1: _click_win_resources(lp, btn, ctrl, p)
+			3: _click_win_skills(lp, btn, p)
+			4: _click_win_inventory(lp, btn, ctrl, p)
+			5: _click_win_bestiary(lp, btn, p)
+			6: _click_win_map(lp, btn, pressed, p)
+		return {"consumed": true, "action": ""}
+
+	return {"consumed": false, "action": ""}
+
+
+func _click_scrollbar(lp: Vector2, btn: int, cur_scroll: int, max_scroll: int) -> int:
+	if btn != MOUSE_BUTTON_LEFT or max_scroll <= 0:
+		return cur_scroll
+	if Rect2(SCROLL_X, SCROLL_UP_Y, 16.0, 44.0).has_point(lp):
+		return maxi(0, cur_scroll - 1)
+	if Rect2(SCROLL_X, SCROLL_DOWN_Y, 16.0, 44.0).has_point(lp):
+		return mini(max_scroll, cur_scroll + 1)
+	if Rect2(SCROLL_X, SCROLL_TRACK_Y, 16.0, 198.0).has_point(lp):
+		var frac: float = clampf((lp.y - SCROLL_TRACK_Y) / 182.0, 0.0, 1.0)
+		return clampi(int(round(frac * float(max_scroll))), 0, max_scroll)
+	return cur_scroll
+
+
+func _click_win_building(lp: Vector2, btn: int, ctrl: bool, shift: bool, p: VendettaCharacter) -> void:
+	if not p.alive:
+		return
+	var in_castle: bool = p.in_own_castle or p.in_other_castle
+	var h: VendettaBuilding = sim.get_house(p.id if p.in_own_house else p.target_house_id) if (p.in_own_house or p.in_other_house) else null
+	if in_castle or (h != null and h.is_market):
+		if in_castle:
+			# Emperor crown button (140, 16, 24x24)
+			if Rect2(140.0, 16.0, 24.0, 24.0).has_point(lp) and p.in_own_castle:
+				sim.cmd_claim_emperor()
+				return
+			# 3 Restore Castle buttons (216 + j*24, 48, 24x24)
+			for j in range(3):
+				if Rect2(216.0 + float(j * 24), 48.0, 24.0, 24.0).has_point(lp) and btn == MOUSE_BUTTON_LEFT:
+					var fid: int = p.fief_id if p.in_own_castle else p.target_castle_id
+					var amt: float = 5.0 if j == 0 else (50.0 if j == 1 else p.gold)
+					sim.fiefs[fid].restore_castle(amt, p, sim.castles[fid])
+					return
+		# Fief resources Buy 1/5/Max
+		var max_sc: int = maxi(0, GameDB.resources.size() - 11)
+		scroll_castle_res = _click_scrollbar(lp, btn, scroll_castle_res, max_sc)
+		for row in range(11):
+			var r_idx: int = row + scroll_castle_res
+			if r_idx >= GameDB.resources.size(): break
+			var ry: float = 88.0 + float(row * 24)
+			for j in range(3):
+				if Rect2(32.0 + 184.0 + float(j * 24), ry - 6.0, 24.0, 24.0).has_point(lp) and btn == MOUSE_BUTTON_LEFT:
+					var qty: float = 1.0 if j == 0 else (5.0 if j == 1 else p.max_resources())
+					sim.cmd_buy_or_sell_fief_resource(r_idx, qty, true)
+					return
+		return
+
+	if h == null:
+		return
+	# Own house gold withdraw buttons (216 + j*24, 90, 24x24)
+	if p.in_own_house:
+		for j in range(3):
+			if Rect2(216.0 + float(j * 24), 90.0, 24.0, 24.0).has_point(lp) and btn == MOUSE_BUTTON_LEFT:
+				var amt: float = 1.0 if j == 0 else (5.0 if j == 1 else h.gold)
+				sim.cmd_transfer_house_gold(amt)
+				return
+	# Shop stock buttons (216 + j*24, 132, 24x24)
+	if h.is_shop and not h.is_factory and h.built:
+		for j in range(3):
+			if Rect2(216.0 + float(j * 24), 132.0, 24.0, 24.0).has_point(lp) and btn == MOUSE_BUTTON_LEFT:
+				var qty: float = 1.0 if j == 0 else (5.0 if j == 1 else h.stock)
+				if p.in_own_house:
+					sim.cmd_transfer_house_stock(qty)
+				else:
+					sim.cmd_buy_house_stock(qty)
+				return
+	# Service button (216, 136, 24x24)
+	if h.service_type > 0 and h.built:
+		if Rect2(216.0, 136.0, 24.0, 24.0).has_point(lp):
+			if btn == MOUSE_BUTTON_RIGHT:
+				p.auto_service = not p.auto_service
+			elif btn == MOUSE_BUTTON_LEFT:
+				sim.cmd_use_service_for(p, h)
+			return
+	# Factory craft/buy list (32, 160, 8 lines)
+	if h.is_factory and h.built:
+		var co: Array = GameDB.buildings[h.building_type].get("crafted_objects", [])
+		var max_cs: int = maxi(0, co.size() - 8)
+		scroll_craft = _click_scrollbar(lp, btn, scroll_craft, max_cs)
+		for row in range(8):
+			var r_slot: int = row + scroll_craft
+			if r_slot >= co.size(): break
+			var ry: float = 160.0 + float(row * 24)
+			if p.in_own_house and Rect2(32.0 + 200.0, ry - 4.0, 24.0, 24.0).has_point(lp):
+				var delta: int = 10 if ctrl else (5 if shift else 1)
+				sim.cmd_queue_craft(r_slot, delta if btn == MOUSE_BUTTON_LEFT else -1)
+				return
+			elif Rect2(32.0 + 136.0, ry - 6.0, 24.0, 24.0).has_point(lp) and btn == MOUSE_BUTTON_LEFT:
+				if p.in_own_house and r_slot < h.crafted_object_stock.size() and h.crafted_object_stock[r_slot] > 0:
+					sim.cmd_buy_house_object(r_slot)
+				elif p.in_other_house:
+					sim.cmd_buy_house_object(r_slot)
+				return
+
+
+func _click_win_resources(lp: Vector2, btn: int, _ctrl: bool, p: VendettaCharacter) -> void:
+	if not p.alive:
+		return
+	# Gold box (32, 54, 100x24) -> LMB take 100, RMB take all
+	if Rect2(32.0, 54.0, 100.0, 24.0).has_point(lp):
+		var take: float = 100.0 if btn == MOUSE_BUTTON_LEFT else p.gold
+		sim.cmd_select_gold(take)
+		return
+	# Deposit Gold in own house (216 + j*24, 48) OR Bulk sell/grab at (216 + j*24, 48)
+	var in_trade: bool = p.in_own_castle or p.in_other_castle or (p.in_other_house and _occupied_is_market(p))
+	for j in range(3):
+		if Rect2(216.0 + float(j * 24), 48.0, 24.0, 24.0).has_point(lp):
+			if p.in_own_house and not _occupied_is_market(p):
+				var amt: float = 1.0 if j == 0 else (5.0 if j == 1 else p.gold)
+				sim.cmd_transfer_house_gold(-amt)
+			else:
+				_bulk_resource_action(j, btn, in_trade, p)
+			return
+	var max_sc: int = maxi(0, GameDB.resources.size() - 11)
+	scroll_res = _click_scrollbar(lp, btn, scroll_res, max_sc)
+	var h: VendettaBuilding = sim.get_house(p.id) if p.in_own_house else null
+	var shop_res: int = int(GameDB.buildings[h.building_type].get("crafted_resource", -1)) if h != null and h.is_shop and h.building_type >= 0 else -1
+	for row in range(11):
+		var r_idx: int = row + scroll_res
+		if r_idx >= GameDB.resources.size(): break
+		var ry: float = 88.0 + float(row * 24)
+		# Eat button (184, ry-6, 24x24) for edible resources
+		if bool(GameDB.resources[r_idx].get("edible", false)) and Rect2(32.0 + 152.0, ry - 6.0, 24.0, 24.0).has_point(lp) and btn == MOUSE_BUTTON_LEFT:
+			if p.get_resource(r_idx) >= 1.0:
+				var rd: Dictionary = GameDB.resources[r_idx]
+				p.add_resource(r_idx, -1.0)
+				p.hp_regen_pool += float(rd.get("gain_hp", 0.0))
+				p.energy_regen_pool += float(rd.get("gain_energy", 0.0))
+				p.magic_regen_pool += float(rd.get("gain_magic", 0.0))
+				p.morale_regen_pool += float(rd.get("gain_morale", 0.0))
+			return
+		# Commerce / Take-Drop / Deposit stock buttons (32 + 184 + j*24, ry-6)
+		for j in range(3):
+			if Rect2(32.0 + 184.0 + float(j * 24), ry - 6.0, 24.0, 24.0).has_point(lp):
+				var qty: float = 1.0 if j == 0 else (5.0 if j == 1 else floor(p.get_resource(r_idx)))
+				if p.in_own_house and shop_res == r_idx and btn == MOUSE_BUTTON_LEFT:
+					sim.cmd_transfer_house_stock(-qty)
+				elif in_trade:
+					sim.cmd_buy_or_sell_fief_resource(r_idx, qty, false)
+				else:
+					sim.cmd_select_resource(r_idx, -qty if btn == MOUSE_BUTTON_RIGHT else qty)
+				return
+
+
+func _bulk_resource_action(kind: int, btn: int, in_trade: bool, p: VendettaCharacter) -> void:
+	## kind: 0 = Keep 20 (>20 surplus), 1 = Non-essential, 2 = All resources
+	for ri in range(GameDB.resources.size()):
+		var rd: Dictionary = GameDB.resources[ri]
+		var q: float = 0.0
+		if kind == 2:
+			q = floor(p.get_resource(ri))
+		elif kind == 1:
+			if not bool(rd.get("edible", false)) and not bool(rd.get("needed_build", false)) and not bool(rd.get("needed_attack", false)):
+				q = floor(p.get_resource(ri))
+		elif kind == 0:
+			q = maxf(0.0, floor(p.get_resource(ri)) - 20.0)
+		if q >= 1.0:
+			if in_trade:
+				sim.cmd_buy_or_sell_fief_resource(ri, q, false)
+			else:
+				sim.cmd_select_resource(ri, -q if btn == MOUSE_BUTTON_RIGHT else q)
+
+
+func _occupied_is_market(p: VendettaCharacter) -> bool:
+	if sim == null or not (p.in_own_house or p.in_other_house):
+		return false
+	var h: VendettaBuilding = sim.get_house(p.id if p.in_own_house else p.target_house_id)
+	return h != null and h.is_market and h.built
+
+
+func _click_win_skills(lp: Vector2, btn: int, p: VendettaCharacter) -> void:
+	var btn_x: Array[float] = [43.0, 75.0, 106.0, 146.0]
+	for i in range(4):
+		if Rect2(btn_x[i], 61.0, 28.0, 16.0).has_point(lp) and btn == MOUSE_BUTTON_LEFT:
+			if i == 3:
+				skills_show_all = not skills_show_all
+			else:
+				skills_sort_mode = i
+			scroll_skills = 0
+			return
+	var rows: Array[Dictionary] = _build_skills_rows(p)
+	scroll_skills = _click_scrollbar(lp, btn, scroll_skills, maxi(0, rows.size() - 15))
+
+
+func _click_win_bestiary(lp: Vector2, btn: int, p: VendettaCharacter) -> void:
+	var rows: Array[Dictionary] = _build_bestiary_rows(p)
+	scroll_bestiary = _click_scrollbar(lp, btn, scroll_bestiary, maxi(0, rows.size() - 15))
+
+
+func _click_win_inventory(lp: Vector2, btn: int, ctrl: bool, p: VendettaCharacter) -> void:
+	if not p.alive:
+		return
+	# Gold box (32, 54, 100x24)
+	if Rect2(32.0, 54.0, 100.0, 24.0).has_point(lp):
+		var take: float = 100.0 if btn == MOUSE_BUTTON_LEFT else p.gold
+		sim.cmd_select_gold(take)
+		return
+	# House storage toggle (288, 208, 24x24)
+	if p.in_own_house and Rect2(HOUSE_INV_TOGGLE_POS, Vector2(24, 24)).has_point(lp) and btn == MOUSE_BUTTON_LEFT:
+		house_storage_mode = not house_storage_mode
+		return
+
+	# 11 Equipment slots
+	for es in range(EQUIP_SLOTS_POS.size()):
+		if Rect2(EQUIP_SLOTS_POS[es], Vector2(INV_CELL, INV_CELL)).has_point(lp):
+			if btn == MOUSE_BUTTON_RIGHT:
+				p.unequip_slot(es)
+			elif btn == MOUSE_BUTTON_LEFT:
+				if p.selected_obj_idx >= 0:
+					p.equip_selected_object(es)
+				elif p.equipped[es] >= 0:
+					if ctrl:
+						p.pick_up_equipped_item(es)
+						_ctrl_quick_dispose(p)
+					else:
+						sim.cmd_select_equipped_item(es)
+			return
+
+	# 32 Bottom slots (Inventory or House Storage)
+	var use_house: bool = house_storage_mode and p.in_own_house
+	var h: VendettaBuilding = sim.get_house(p.id) if use_house else null
+	for si in range(32):
+		var col: int = si % INV_COLS
+		var row: int = si / INV_COLS
+		var sp := Vector2(INV_GRID_POS.x + float(col) * INV_CELL, INV_GRID_POS.y + float(row) * INV_CELL)
+		if Rect2(sp, Vector2(INV_CELL, INV_CELL)).has_point(lp):
+			if use_house and h != null:
+				var h_oi: int = int(h.house_inventory[si]["obj_idx"])
+				if btn == MOUSE_BUTTON_LEFT:
+					if p.selected_obj_idx >= 0:
+						if h_oi < 0:
+							h.house_inventory[si] = {"obj_idx": p.selected_obj_idx, "count": 1}
+							p.selected_obj_idx = -1
+							p.selected_from_house = false
+						elif h.add_house_inventory(p.selected_obj_idx):
+							p.selected_obj_idx = -1
+							p.selected_from_house = false
+					elif h_oi >= 0:
+						if ctrl:
+							var taken: int = h.remove_house_inventory(si, 1)
+							if taken >= 0:
+								p.add_inventory_item(taken, 1)
+						else:
+							sim.cmd_select_house_item(si)
+				elif btn == MOUSE_BUTTON_RIGHT and h_oi >= 0:
+					var taken: int = h.remove_house_inventory(si, 1)
+					if taken >= 0:
+						p.add_inventory_item(taken, 1)
+			else:
+				var oi: int = int(p.inventory[si]["obj_idx"])
+				if btn == MOUSE_BUTTON_RIGHT:
+					if oi >= 0:
+						var o: Dictionary = GameDB.objects[oi]
+						if bool(o.get("usable", false)):
+							sim.combat.use_object(p, si, sim)
+						else:
+							p.equip_from_inventory(si, false)
+				elif btn == MOUSE_BUTTON_LEFT:
+					if p.selected_obj_idx >= 0:
+						p.place_selected_into_inventory_or_swap(si)
+					elif oi >= 0:
+						if ctrl:
+							p.pick_up_inventory_item(si)
+							_ctrl_quick_dispose(p)
+						else:
+							sim.cmd_select_inventory_item(si)
+			return
+
+
+func _ctrl_quick_dispose(p: VendettaCharacter) -> void:
+	if p.selected_obj_idx < 0:
+		return
+	if p.in_own_castle or p.in_other_castle:
+		sim.cmd_sell_selected_at(p.fief_id if p.in_own_castle else p.target_castle_id)
+	elif p.in_other_house and _occupied_is_market(p):
+		var mk: VendettaBuilding = sim.get_house(p.target_house_id)
+		sim.sell_selected_for_char(p, mk.fief_id, true, mk)
+	elif p.in_own_house and not house_storage_mode:
+		sim.cmd_deposit_selected_in_own_house()
+	else:
+		sim.cmd_drop_selected_on_ground()
+
+
+func _map_fit_rect() -> Rect2:
+	if sim == null or sim.world == null:
+		return Rect2(16, 54, 288, 288)
+	var ww: float = float(maxi(1, sim.world.width))
+	var wh: float = float(maxi(1, sim.world.height))
+	var mw: float = 288.0
+	var mh: float = 288.0
+	var ox: float = 16.0
+	var oy: float = 54.0
+	if ww > wh:
+		mh = 288.0 * wh / ww
+		oy = 54.0 + (288.0 - mh) * 0.5
+	else:
+		mw = 288.0 * ww / wh
+		ox = 16.0 + (288.0 - mw) * 0.5
+	return Rect2(ox, oy, mw, mh)
+
+
+func _click_win_map(lp: Vector2, btn: int, pressed: bool, p: VendettaCharacter) -> void:
+	var mr: Rect2 = _map_fit_rect()
+	if not mr.has_point(lp):
+		return
+	if btn == MOUSE_BUTTON_RIGHT and pressed:
+		_dragging_map_cam = true
+		_pan_from_map_pos(lp)
+	elif btn == MOUSE_BUTTON_LEFT and pressed:
+		var wx: float = ((lp.x - mr.position.x) / mr.size.x) * float(sim.world.pixel_w)
+		var wy: float = ((lp.y - mr.position.y) / mr.size.y) * float(sim.world.pixel_h)
+		if renderer != null and not renderer.selected_soldier_ids.is_empty():
+			sim.cmd_army_order(renderer.selected_soldier_ids, 0, -1, wx, wy)
+		else:
+			sim.cmd_interact_at(wx, wy, false)
+
+
+func _pan_from_map_pos(lp: Vector2) -> void:
+	if renderer == null or sim == null:
+		return
+	var mr: Rect2 = _map_fit_rect()
+	var fx: float = clampf((lp.x - mr.position.x) / mr.size.x, 0.0, 1.0)
+	var fy: float = clampf((lp.y - mr.position.y) / mr.size.y, 0.0, 1.0)
+	renderer.pan_camera_to(Vector2(fx * float(sim.world.pixel_w), fy * float(sim.world.pixel_h)))
+
+
+func update_hover(mpos: Vector2, alt: bool, shift: bool) -> String:
+	hovered_inv_slot = -1
+	hovered_eq_slot = -1
+	hovered_house_slot = -1
+	confirm_hover = -1
+	current_tooltip = ""
+
+	if confirm_visible:
+		var vp: Vector2 = _vp_size()
+		var cx: float = (vp.x - 320.0) * 0.5
+		var cy: float = (vp.y - 160.0) * 0.5
+		if Rect2(cx + 64.0, cy + 100.0, 32.0, 32.0).has_point(mpos):
+			confirm_hover = 0
+			current_tooltip = GameDB.tr_iface("MessageConfirmationOui", "Oui (Entrée)")
+		elif Rect2(cx + 224.0, cy + 100.0, 32.0, 32.0).has_point(mpos):
+			confirm_hover = 1
+			current_tooltip = GameDB.tr_iface("MessageConfirmationNon", "Non (Echap)")
+		return current_tooltip
+
+	if sim == null:
+		return ""
+	var p: VendettaCharacter = sim.get_player()
+	if p == null:
+		return ""
+
+	var vis: Array[int] = _visible_order()
+	for idx in range(vis.size() - 1, -1, -1):
+		var wi: int = vis[idx]
+		var wp: Vector2 = win_pos[wi]
+		if not Rect2(wp, Vector2(WIN_W, WIN_H)).has_point(mpos):
+			continue
+		var lp: Vector2 = mpos - wp
+		if Rect2(BTN_CLOSE_X, BTN_CLOSE_Y, 24.0, 24.0).has_point(lp):
+			current_tooltip = GameDB.tr_fen("BoutonFermerEtiquette", "Fermer (espace)")
+			return current_tooltip
+		if Rect2(BTN_MOVE_X, BTN_MOVE_Y, 24.0, 24.0).has_point(lp):
+			current_tooltip = GameDB.tr_fen("BoutonDeplacerEtiquette", "Déplacer fenêtre")
+			return current_tooltip
+		match wi:
+			0: current_tooltip = _hover_win_building(lp, p)
+			1: current_tooltip = _hover_win_resources(lp, p)
+			2: current_tooltip = _hover_win_character(lp, p)
+			3: current_tooltip = _hover_win_skills(lp)
+			4: current_tooltip = _hover_win_inventory(lp, p, alt, shift)
+			6: current_tooltip = _hover_win_map(lp, p)
+		return current_tooltip
+	return ""
+
+
+func _hover_win_building(lp: Vector2, p: VendettaCharacter) -> String:
+	var in_castle: bool = p.in_own_castle or p.in_other_castle
+	var h: VendettaBuilding = sim.get_house(p.id if p.in_own_house else p.target_house_id) if (p.in_own_house or p.in_other_house) else null
+	if in_castle or (h != null and h.is_market):
+		if in_castle:
+			if Rect2(140.0, 16.0, 24.0, 24.0).has_point(lp):
+				var fid: int = p.fief_id if p.in_own_castle else p.target_castle_id
+				var f: Fief = sim.fiefs[fid]
+				if f.emperor_id >= 0 and f.emperor_id < sim.characters.size():
+					var ec: VendettaCharacter = sim.characters[f.emperor_id]
+					var ad: Dictionary = GameDB.fief_ages[clampi(f.age, 0, GameDB.fief_ages.size() - 1)]
+					return "%s %s" % [str(ad["emperor_title_f"] if ec.female else ad["emperor_title_m"]), ec.name]
+				var ad: Dictionary = GameDB.fief_ages[clampi(f.age, 0, GameDB.fief_ages.size() - 1)]
+				var pr: int = int(ad.get("emperor_price", 1000))
+				var prefix: String = "" if p.gold >= float(pr) else "&"
+				return "%s%s%s\n%s%d %s" % [
+					GameDB.tr_fen("BoutonDevenirEmpereurPrefixe", "Devenir "),
+					str(ad["emperor_title_f"] if p.female else ad["emperor_title_m"]).to_lower(),
+					GameDB.tr_fen("BoutonDevenirEmpereurSuffixe", " (Entrée)"),
+					prefix, pr, GameDB.tr_ui("EtiquetteArgent", "argent"),
+				]
+			for j in range(3):
+				if Rect2(216.0 + float(j * 24), 48.0, 24.0, 24.0).has_point(lp):
+					return GameDB.tr_fen("BoutonsRestaurationEtiquette%d" % (j + 1), "Restaurer")
+		for row in range(11):
+			var r_idx: int = row + scroll_castle_res
+			if r_idx >= GameDB.resources.size(): break
+			var ry: float = 88.0 + float(row * 24)
+			for j in range(3):
+				if Rect2(32.0 + 184.0 + float(j * 24), ry - 6.0, 24.0, 24.0).has_point(lp):
+					var price: float = p.bartered_price(float(GameDB.resources[r_idx].get("sell_price", 1.0)) * float(GameDB.persos_cfg.get("buy_multiplier", 2.0)))
+					return "%s : %d" % [GameDB.tr_ui("EtiquettePrix", "Prix"), int(price)]
+	elif h != null:
+		if p.in_own_house:
+			for j in range(3):
+				if Rect2(216.0 + float(j * 24), 90.0, 24.0, 24.0).has_point(lp):
+					return GameDB.tr_fen("BoutonTransferArgentMaison%dEtiquette" % (j + 1), "Récupérer argent")
+		if h.is_shop and not h.is_factory:
+			for j in range(3):
+				if Rect2(216.0 + float(j * 24), 132.0, 24.0, 24.0).has_point(lp):
+					if p.in_own_house:
+						return GameDB.tr_fen("BoutonTransferStockMaison%dEtiquette" % (j + 1), "Récupérer stock")
+					return GameDB.tr_fen("BoutonAchatStockMaison%dEtiquette" % (j + 1), "Acheter")
+		if h.service_type > 0 and Rect2(216.0, 136.0, 24.0, 24.0).has_point(lp):
+			var sd: Dictionary = GameDB.services[h.service_type]
+			var sp: float = float(sd.get("price", 0.0))
+			if not p.in_own_house: sp = p.bartered_price(sp)
+			return "%s%s : %d%s" % [GameDB.tr_fen("ServiceBoutonInfoBullePrefixe", ""), GameDB.tr_ui("EtiquettePrix", "Prix"), int(sp), GameDB.tr_fen("ServiceBoutonInfoBulleSuffixe", " (Entrée)")]
+		if h.is_factory:
+			var co: Array = GameDB.buildings[h.building_type].get("crafted_objects", [])
+			for row in range(8):
+				var r_slot: int = row + scroll_craft
+				if r_slot >= co.size(): break
+				var oi: int = int(co[r_slot])
+				var ry: float = 160.0 + float(row * 24)
+				if Rect2(32.0 + 136.0, ry - 6.0, 24.0, 24.0).has_point(lp):
+					return format_object_tooltip(oi, p)
+				if p.in_own_house and Rect2(32.0 + 200.0, ry - 4.0, 24.0, 24.0).has_point(lp):
+					var o: Dictionary = GameDB.objects[oi]
+					var tt: String = GameDB.tr_fen("BoutonFabriquerEtiquette", "Fabriquer : ") + str(o.get("name", ""))
+					var pr: Dictionary = o.get("price_resources", {})
+					for rk in pr.keys():
+						var ri: int = int(rk)
+						var req: float = float(pr[rk])
+						var have: float = p.get_resource(ri)
+						var pref: String = "&(" if req > have else "("
+						tt += "\n%s%s%d %s)" % [pref, ("%d / " % int(have)) if req > have else "", int(req), str(GameDB.resources[ri].get("name", "")).to_lower()]
+					return tt
+	return ""
+
+
+func _hover_win_resources(lp: Vector2, p: VendettaCharacter) -> String:
+	if Rect2(32.0, 54.0, 100.0, 24.0).has_point(lp):
+		return GameDB.tr_fen("ArgentBoutonsPrendreEtiquette", "Prendre Argent")
+	var in_trade: bool = p.in_own_castle or p.in_other_castle or (p.in_other_house and _occupied_is_market(p))
+	for j in range(3):
+		if Rect2(216.0 + float(j * 24), 48.0, 24.0, 24.0).has_point(lp):
+			if p.in_own_house and not _occupied_is_market(p):
+				return GameDB.tr_fen("BoutonTransferArgentPerso%dEtiquette" % (j + 1), "Déposer argent")
+			var base_i: int = (3 - j) if in_trade else (6 - j)
+			return GameDB.tr_fen("BoutonsRessourcesTotalEtiquette%d" % base_i, "")
+	for row in range(11):
+		var r_idx: int = row + scroll_res
+		if r_idx >= GameDB.resources.size(): break
+		var ry: float = 88.0 + float(row * 24)
+		if bool(GameDB.resources[r_idx].get("edible", false)) and Rect2(32.0 + 152.0, ry - 6.0, 24.0, 24.0).has_point(lp):
+			var rd: Dictionary = GameDB.resources[r_idx]
+			return "%s (%s)\n+%d Vie +%d Énergie" % [str(rd.get("name", "")), GameDB.tr_ui("EtiquetteMangeable", "Manger"), int(rd.get("gain_hp", 0)), int(rd.get("gain_energy", 0))]
+		for j in range(3):
+			if Rect2(32.0 + 184.0 + float(j * 24), ry - 6.0, 24.0, 24.0).has_point(lp):
+				if in_trade:
+					return "%s : %d" % [GameDB.tr_ui("EtiquettePrix", "Prix"), int(GameDB.resources[r_idx].get("sell_price", 1.0))]
+				return GameDB.tr_fen("RessourcesBoutonsPrendreEtiquette", "Prendre") + " " + str(GameDB.resources[r_idx].get("name", ""))
+	return ""
+
+
+func _hover_win_character(lp: Vector2, p: VendettaCharacter) -> String:
+	if Rect2(176.0, 262.0, 120.0, 22.0).has_point(lp):
+		var lines: Array[String] = []
+		for i in range(mini(p.bonus_resistances.size(), GameDB.resistances.size())):
+			var pct: int = int(round((1.0 - p.bonus_resistances[i]) * 100.0))
+			lines.append("%s : %+d%%" % [str(GameDB.resistances[i].get("full_name", GameDB.resistances[i].get("name", ""))), pct])
+		return "\n".join(lines)
+	return ""
+
+
+func _hover_win_skills(lp: Vector2) -> String:
+	var btn_x: Array[float] = [43.0, 75.0, 106.0, 146.0]
+	for i in range(4):
+		if Rect2(btn_x[i], 61.0, 28.0, 16.0).has_point(lp):
+			return GameDB.tr_fen("BoutonCompetence%dEtiquette" % (i + 1), "")
+	return ""
+
+
+func _hover_win_inventory(lp: Vector2, p: VendettaCharacter, _alt: bool, _shift: bool) -> String:
+	if Rect2(32.0, 54.0, 100.0, 24.0).has_point(lp):
+		return GameDB.tr_fen("ArgentBoutonsPrendreEtiquette", "Prendre Argent")
+	if p.in_own_house and Rect2(HOUSE_INV_TOGGLE_POS, Vector2(24, 24)).has_point(lp):
+		return GameDB.tr_fen("InventaireMaisonMessageMaison" if house_storage_mode else "InventaireMaisonMessagePerso", "Basculer")
+	for es in range(EQUIP_SLOTS_POS.size()):
+		if Rect2(EQUIP_SLOTS_POS[es], Vector2(INV_CELL, INV_CELL)).has_point(lp):
+			hovered_eq_slot = es
+			if p.equipped[es] >= 0:
+				return format_object_tooltip(p.equipped[es], p)
+			return ""
+	var use_house: bool = house_storage_mode and p.in_own_house
+	var h: VendettaBuilding = sim.get_house(p.id) if use_house else null
+	for si in range(32):
+		var sp := Vector2(INV_GRID_POS.x + float(si % INV_COLS) * INV_CELL, INV_GRID_POS.y + float(si / INV_COLS) * INV_CELL)
+		if Rect2(sp, Vector2(INV_CELL, INV_CELL)).has_point(lp):
+			if use_house and h != null:
+				hovered_house_slot = si
+				var h_oi: int = int(h.house_inventory[si]["obj_idx"])
+				if h_oi >= 0:
+					return format_object_tooltip(h_oi, p)
+			else:
+				hovered_inv_slot = si
+				var oi: int = int(p.inventory[si]["obj_idx"])
+				if oi >= 0:
+					return format_object_tooltip(oi, p)
+			return ""
+	return ""
+
+
+func _hover_win_map(lp: Vector2, p: VendettaCharacter) -> String:
+	var mr: Rect2 = _map_fit_rect()
+	if not mr.has_point(lp) or sim == null:
+		return ""
+	var wx: float = ((lp.x - mr.position.x) / mr.size.x) * float(sim.world.pixel_w)
+	var wy: float = ((lp.y - mr.position.y) / mr.size.y) * float(sim.world.pixel_h)
+	for c in sim.characters:
+		if c.is_attackable() and c.team_id != p.team_id and Vector2(c.x - wx, c.y - wy).length() < 96.0:
+			return "&" + c.name
+	return ""
+
+
+func format_object_tooltip(obj_idx: int, p: VendettaCharacter) -> String:
+	if obj_idx < 0 or obj_idx >= GameDB.objects.size():
+		return ""
+	var o: Dictionary = GameDB.objects[obj_idx]
+	var lines: Array[String] = [str(o.get("name", ""))]
+	var atk: int = int(o.get("bonus_attack", 0))
+	var df: int = int(o.get("bonus_defense", 0))
+	var arm: int = int(o.get("bonus_armor", 0))
+	if atk != 0: lines.append("%s : %+d" % [GameDB.tr_ui("EtiquetteAttaque", "Attaque"), atk])
+	if df != 0: lines.append("%s : %+d" % [GameDB.tr_ui("EtiquetteDefense", "Défense"), df])
+	if arm != 0: lines.append("%s : %+d" % [GameDB.tr_ui("EtiquetteArmure", "Armure"), arm])
+	if int(o.get("bonus_hp", 0)) != 0: lines.append("%s : %+d" % [GameDB.tr_ui("EtiquetteVie", "Vie"), int(o["bonus_hp"])])
+	if int(o.get("bonus_energy", 0)) != 0: lines.append("%s : %+d" % [GameDB.tr_ui("EtiquetteEnergie", "Énergie"), int(o["bonus_energy"])])
+	if int(o.get("bonus_magic", 0)) != 0: lines.append("%s : %+d" % [GameDB.tr_ui("EtiquetteMagie", "Magie"), int(o["bonus_magic"])])
+	if int(o.get("bonus_morale", 0)) != 0: lines.append("%s : %+d" % [GameDB.tr_ui("EtiquetteMoral", "Moral"), int(o["bonus_morale"])])
+	if int(o.get("bonus_range", 0)) > 0: lines.append("Portée : +%d" % int(o["bonus_range"]))
+	if float(o.get("gain_hp", 0.0)) > 0.0: lines.append("Gain Vie : +%d" % int(o["gain_hp"]))
+	if float(o.get("gain_energy", 0.0)) > 0.0: lines.append("Gain Énergie : +%d" % int(o["gain_energy"]))
+	if float(o.get("gain_magic", 0.0)) > 0.0: lines.append("Gain Magie : +%d" % int(o["gain_magic"]))
+	if float(o.get("gain_morale", 0.0)) > 0.0: lines.append("Gain Moral : +%d" % int(o["gain_morale"]))
+	if p != null:
+		lines.append("%s : %d" % [GameDB.tr_ui("EtiquettePrix", "Prix"), int(o.get("sell_price", 10))])
+	var desc: String = str(o.get("description", "")).strip_edges()
+	if not desc.is_empty():
+		lines.append(desc)
+	return "\n".join(lines)
+
+
+# ---------- Rendering All Visible Windows ----------
+func draw_all(canvas: CanvasItem, font: Font) -> void:
+	if sim == null:
+		return
+	var p: VendettaCharacter = sim.get_player()
+	if p == null:
+		return
+
+	for wi in _visible_order():
+		_draw_window(canvas, font, wi, win_pos[wi], p)
+
+	var vp: Vector2 = _vp_size()
+	# Dragged window outline
+	if dragging_win_idx >= 0:
+		var ox: float = clampf(dragging_mouse_pos.x - BTN_MOVE_X - 12.0, 0.0, maxf(0.0, vp.x - WIN_W))
+		var oy: float = clampf(dragging_mouse_pos.y - BTN_MOVE_Y - 12.0, 0.0, maxf(0.0, vp.y - WIN_H))
+		canvas.draw_rect(Rect2(ox, oy, WIN_W, WIN_H), Color(1.0, 1.0, 1.0, 0.9), false, 2.0)
+
+	# Dialogue input bar
+	if dialogue_open:
+		var dx: float = (vp.x - 460.0) * 0.5
+		var dy: float = vp.y - 78.0
+		if _tex_dialogue != null:
+			canvas.draw_texture(_tex_dialogue, Vector2(dx, dy))
+		else:
+			canvas.draw_rect(Rect2(dx, dy, 460.0, 28.0), Color(0.1, 0.1, 0.1, 0.9), true)
+			canvas.draw_rect(Rect2(dx, dy, 460.0, 28.0), Color.WHITE, false, 1.0)
+		canvas.draw_string(font, Vector2(dx + 12.0, dy + 18.0), "> " + dialogue_text + "_", HORIZONTAL_ALIGNMENT_LEFT, 440, 12, Color.WHITE)
+
+	# Confirmation Popup (Fenêtre-Confirmation)
+	if confirm_visible:
+		var cx: float = (vp.x - 320.0) * 0.5
+		var cy: float = (vp.y - 160.0) * 0.5
+		if _tex_confirm != null:
+			canvas.draw_texture(_tex_confirm, Vector2(cx, cy))
+		else:
+			canvas.draw_rect(Rect2(cx, cy, 320.0, 160.0), Color(0.85, 0.8, 0.7), true)
+		_draw_sprite(canvas, _tex_menu, Vector2(cx + 64.0, cy + 100.0), 2, 1 if confirm_hover == 0 else 0, 32, 32)
+		_draw_sprite(canvas, _tex_menu, Vector2(cx + 224.0, cy + 100.0), 3, 1 if confirm_hover == 1 else 0, 32, 32)
+		var lns: PackedStringArray = confirm_message.split("\n")
+		for li in range(lns.size()):
+			canvas.draw_string(font, Vector2(cx + 16.0, cy + 32.0 + float(li * 16)), lns[li], HORIZONTAL_ALIGNMENT_LEFT, 288, 12, COL_INK)
+
+
+func _draw_window(canvas: CanvasItem, font: Font, wi: int, wp: Vector2, p: VendettaCharacter) -> void:
+	match wi:
+		0: _draw_win_building(canvas, font, wp, p)
+		1: _draw_win_resources(canvas, font, wp, p)
+		2: _draw_win_character(canvas, font, wp, p)
+		3: _draw_win_skills(canvas, font, wp, p)
+		4: _draw_win_inventory(canvas, font, wp, p)
+		5: _draw_win_bestiary(canvas, font, wp, p)
+		6: _draw_win_map(canvas, font, wp, p)
+		7: _draw_win_objectives(canvas, font, wp)
+
+
+func _draw_chrome(canvas: CanvasItem, font: Font, wp: Vector2, title: String, draw_title_at_default: bool = true) -> void:
+	if draw_title_at_default and not title.is_empty():
+		canvas.draw_string(font, wp + Vector2(128.0, 36.0), title, HORIZONTAL_ALIGNMENT_LEFT, 160, 12, COL_INK)
+	_draw_sprite(canvas, _tex_action, wp + Vector2(BTN_MOVE_X, BTN_MOVE_Y), 8, 0, 24, 24)
+	_draw_sprite(canvas, _tex_action, wp + Vector2(BTN_CLOSE_X, BTN_CLOSE_Y), 6, 0, 24, 24)
+
+
+func _draw_scrollbar(canvas: CanvasItem, wp: Vector2, cur: int, max_val: int) -> void:
+	if _tex_defilement == null or max_val <= 0:
+		return
+	canvas.draw_texture_rect_region(_tex_defilement, Rect2(wp + Vector2(SCROLL_X, SCROLL_UP_Y), Vector2(16, 44)), Rect2(0, 0, 16, 44))
+	canvas.draw_texture_rect_region(_tex_defilement, Rect2(wp + Vector2(SCROLL_X, SCROLL_DOWN_Y), Vector2(16, 44)), Rect2(16, 0, 16, 44))
+	canvas.draw_texture_rect_region(_tex_defilement, Rect2(wp + Vector2(SCROLL_X, SCROLL_TRACK_Y), Vector2(16, 198)), Rect2(32, 0, 16, 198))
+	var frac: float = clampf(float(cur) / float(maxi(1, max_val)), 0.0, 1.0)
+	var thumb_y: float = SCROLL_TRACK_Y + (198.0 - 16.0) * frac
+	canvas.draw_texture_rect_region(_tex_defilement, Rect2(wp + Vector2(SCROLL_X, thumb_y), Vector2(16, 16)), Rect2(48, 0, 16, 16))
+
+
+func _draw_win_building(canvas: CanvasItem, font: Font, wp: Vector2, p: VendettaCharacter) -> void:
+	if _tex_defaut != null: canvas.draw_texture(_tex_defaut, wp)
+	var in_castle: bool = p.in_own_castle or p.in_other_castle
+	var h: VendettaBuilding = sim.get_house(p.id if p.in_own_house else p.target_house_id) if (p.in_own_house or p.in_other_house) else null
+	var is_trade: bool = in_castle or (h != null and h.is_market)
+	var title: String = GameDB.tr_iface("TitreFenetreAchat", "Acheter") if is_trade else (str(GameDB.buildings[h.building_type].get("name", "")) if h != null else "")
+	_draw_chrome(canvas, font, wp, title)
+
+	if is_trade:
+		var target_b: VendettaBuilding = sim.castles[p.fief_id if p.in_own_castle else p.target_castle_id] if in_castle else h
+		var fid: int = target_b.fief_id if target_b != null else p.fief_id
+		var f: Fief = sim.fiefs[fid]
+		if target_b != null:
+			canvas.draw_string(font, wp + Vector2(32.0, 66.0), "%s : %d / %d" % [GameDB.tr_ui("EtiquetteVie", "Vie"), int(ceil(target_b.hp)), target_b.max_hp], HORIZONTAL_ALIGNMENT_LEFT, 180, 11, COL_INK)
+		if in_castle:
+			var ad: Dictionary = GameDB.fief_ages[clampi(f.age, 0, GameDB.fief_ages.size() - 1)]
+			var can_emp: bool = p.in_own_castle and not p.emperor and p.gold >= float(ad.get("emperor_price", 1000))
+			_draw_sprite(canvas, _tex_action, wp + Vector2(140.0, 16.0), 10, 0 if can_emp else 1, 24, 24)
+			for j in range(3):
+				_draw_sprite(canvas, _tex_action, wp + Vector2(216.0 + float(j * 24), 48.0), 2 + j, 0 if p.alive else 1, 24, 24)
+		for row in range(11):
+			var ri: int = row + scroll_castle_res
+			if ri >= GameDB.resources.size(): break
+			var ry: float = 88.0 + float(row * 24)
+			var price: float = p.bartered_price(float(GameDB.resources[ri].get("sell_price", 1.0)) * float(GameDB.persos_cfg.get("buy_multiplier", 2.0)))
+			canvas.draw_string(font, wp + Vector2(32.0, ry + 12.0), "%s : %d" % [GameDB.tr_ui("EtiquettePrix", "Prix"), int(price)], HORIZONTAL_ALIGNMENT_LEFT, 70, 11, COL_INK)
+			canvas.draw_string(font, wp + Vector2(136.0, ry + 12.0), "%d" % int(f.get_resource(ri)), HORIZONTAL_ALIGNMENT_LEFT, 48, 11, COL_INK)
+			canvas.draw_line(wp + Vector2(32.0, ry + 18.0), wp + Vector2(248.0, ry + 18.0), COL_INK, 1.0)
+			_draw_res_icon(canvas, wp + Vector2(104.0, ry - 6.0), ri)
+			for j in range(3):
+				_draw_sprite(canvas, _tex_commerce, wp + Vector2(216.0 + float(j * 24), ry - 6.0), j, 0 if p.alive else 1, 24, 24)
+		_draw_scrollbar(canvas, wp, scroll_castle_res, maxi(0, GameDB.resources.size() - 11))
+		return
+
+	if h == null:
+		return
+	canvas.draw_string(font, wp + Vector2(32.0, 66.0), "%s : %d / %d" % [GameDB.tr_ui("EtiquetteVie", "Vie"), int(ceil(h.hp)), h.max_hp], HORIZONTAL_ALIGNMENT_LEFT, 200, 11, COL_INK)
+	if p.in_own_house:
+		canvas.draw_string(font, wp + Vector2(32.0, 108.0), "%s : %d" % [GameDB.tr_ui("EtiquetteArgent", "Argent"), int(floor(h.gold))], HORIZONTAL_ALIGNMENT_LEFT, 170, 11, COL_INK)
+		for j in range(3):
+			_draw_sprite(canvas, _tex_transfert, wp + Vector2(216.0 + float(j * 24), 90.0), j, 0, 24, 24)
+
+	if h.is_shop and not h.is_factory:
+		var r_fab: int = int(GameDB.buildings[h.building_type].get("crafted_resource", -1))
+		var r_nm: String = str(GameDB.resources[r_fab].get("name", "")) if r_fab >= 0 else "Stock"
+		var s_txt: String = ("%s : %s" % [r_nm, GameDB.tr_fen("EtiquetteStockVide", "Stock vide")]) if h.stock < 1.0 else ("%s : %d / %d" % [r_nm, int(h.stock), int(h.max_stock)])
+		canvas.draw_string(font, wp + Vector2(32.0, 150.0), s_txt, HORIZONTAL_ALIGNMENT_LEFT, 180, 11, COL_INK)
+		for j in range(3):
+			_draw_sprite(canvas, _tex_transfert if p.in_own_house else _tex_commerce, wp + Vector2(216.0 + float(j * 24), 132.0), j, 0, 24, 24)
+	elif h.service_type > 0:
+		var sd: Dictionary = GameDB.services[h.service_type]
+		if h.max_stock > 0.0:
+			var s_txt: String = "%s : %d / %d" % [str(sd.get("name", "")), int(h.stock), int(h.max_stock)]
+			canvas.draw_string(font, wp + Vector2(32.0, 150.0), s_txt, HORIZONTAL_ALIGNMENT_LEFT, 180, 11, COL_INK)
+			_draw_sprite(canvas, _tex_action, wp + Vector2(216.0, 136.0), 5, 0 if h.stock >= 1.0 else 1, 24, 24)
+			if p.auto_service:
+				canvas.draw_rect(Rect2(wp + Vector2(215.0, 135.0), Vector2(26, 26)), COL_ORANGE, false, 1.5)
+		canvas.draw_string(font, wp + Vector2(32.0, 174.0), str(sd.get("description", "")).replace("\n", " "), HORIZONTAL_ALIGNMENT_LEFT, 260, 10, COL_INK)
+	elif h.is_factory:
+		canvas.draw_string(font, wp + Vector2(32.0, 146.0), "%s%d / %d" % [GameDB.tr_fen("EtiquetteObjets", "Objets : "), int(h.stock), int(h.max_stock)], HORIZONTAL_ALIGNMENT_LEFT, 220, 11, COL_INK)
+		var co: Array = GameDB.buildings[h.building_type].get("crafted_objects", [])
+		var fid: int = p.fief_id
+		var cur_age: int = sim.fiefs[fid].age if fid >= 0 and fid < sim.fiefs.size() else 0
+		for row in range(8):
+			var r_slot: int = row + scroll_craft
+			if r_slot >= co.size(): break
+			var oi: int = int(co[r_slot])
+			var o: Dictionary = GameDB.objects[oi]
+			var ry: float = 160.0 + float(row * 24)
+			canvas.draw_string(font, wp + Vector2(32.0, ry + 12.0), str(o.get("name_plural", o.get("name", ""))), HORIZONTAL_ALIGNMENT_LEFT, 132, 10, COL_INK)
+			canvas.draw_line(wp + Vector2(32.0, ry + 18.0), wp + Vector2(248.0, ry + 18.0), COL_INK, 1.0)
+			var itex: Texture2D = composer.get_item_icon(oi)
+			if itex != null:
+				canvas.draw_texture_rect(itex, Rect2(wp + Vector2(168.0, ry - 4.0), Vector2(24, 24)), false)
+			var st_cnt: int = h.crafted_object_stock[r_slot] if r_slot < h.crafted_object_stock.size() else 0
+			canvas.draw_string(font, wp + Vector2(200.0, ry + 12.0), "x%d" % st_cnt, HORIZONTAL_ALIGNMENT_LEFT, 32, 11, COL_INK)
+			if p.in_own_house:
+				var age_ok: bool = int(o.get("age", 1)) - 1 <= cur_age
+				var can_c: bool = age_ok and _can_afford_craft(p, o)
+				_draw_sprite(canvas, _tex_action, wp + Vector2(232.0, ry - 4.0), 1, 2 if not age_ok else (0 if can_c else 1), 24, 24)
+				var q_cnt: int = 0
+				for qi in h.craft_queue:
+					if int(qi) == r_slot: q_cnt += 1
+				if q_cnt > 0:
+					canvas.draw_string(font, wp + Vector2(242.0, ry + 12.0), "+%d" % q_cnt, HORIZONTAL_ALIGNMENT_LEFT, 24, 10, Color.WHITE)
+				if p.action == VendettaCharacter.ACTION_CRAFT and not h.craft_queue.is_empty() and int(h.craft_queue[0]) == r_slot:
+					var dur: float = maxf(1.0, float(o.get("craft_duration", 100)))
+					canvas.draw_string(font, wp + Vector2(264.0, ry + 12.0), "%d%%" % clampi(int(p.craft_progress / dur * 100.0), 0, 100), HORIZONTAL_ALIGNMENT_LEFT, 36, 10, COL_INK)
+		_draw_scrollbar(canvas, wp, scroll_craft, maxi(0, co.size() - 8))
+
+
+func _can_afford_craft(p: VendettaCharacter, o: Dictionary) -> bool:
+	var pr: Dictionary = o.get("price_resources", {})
+	for rk in pr.keys():
+		if p.get_resource(int(rk)) < float(pr[rk]):
+			return false
+	return true
+
+
+func _draw_win_resources(canvas: CanvasItem, font: Font, wp: Vector2, p: VendettaCharacter) -> void:
+	if _tex_defaut != null: canvas.draw_texture(_tex_defaut, wp)
+	var in_trade: bool = p.in_own_castle or p.in_other_castle or (p.in_other_house and _occupied_is_market(p))
+	var title: String = GameDB.tr_iface("TitreFenetreVente", "Vendre") if in_trade else GameDB.tr_iface("TitreFenetreRessources", "Ressources")
+	_draw_chrome(canvas, font, wp, title)
+
+	canvas.draw_string(font, wp + Vector2(32.0, 66.0), "%s : %d" % [GameDB.tr_ui("EtiquetteArgent", "Argent"), int(floor(p.gold))], HORIZONTAL_ALIGNMENT_LEFT, 160, 11, COL_INK)
+	for j in range(3):
+		if p.in_own_house and not _occupied_is_market(p):
+			_draw_sprite(canvas, _tex_transfert, wp + Vector2(216.0 + float(j * 24), 48.0), 3 + j, 0, 24, 24)
+		else:
+			_draw_sprite(canvas, _tex_commerce, wp + Vector2(216.0 + float(j * 24), 48.0), 6 + j, 0 if p.alive else 1, 24, 24)
+
+	var h: VendettaBuilding = sim.get_house(p.id) if p.in_own_house else null
+	var shop_res: int = int(GameDB.buildings[h.building_type].get("crafted_resource", -1)) if h != null and h.is_shop and h.building_type >= 0 else -1
+	for row in range(11):
+		var ri: int = row + scroll_res
+		if ri >= GameDB.resources.size(): break
+		var rd: Dictionary = GameDB.resources[ri]
+		var ry: float = 88.0 + float(row * 24)
+		var lbl: String = ("%s : %d" % [GameDB.tr_ui("EtiquettePrix", "Prix"), int(rd.get("sell_price", 1))]) if in_trade else (str(rd.get("name", "")) + " :")
+		canvas.draw_string(font, wp + Vector2(32.0, ry + 12.0), lbl, HORIZONTAL_ALIGNMENT_LEFT, 72, 11, COL_INK)
+		_draw_res_icon(canvas, wp + Vector2(104.0, ry - 6.0), ri)
+		canvas.draw_string(font, wp + Vector2(136.0, ry + 12.0), "%d/%d" % [int(p.get_resource(ri)), int(p.max_resources())], HORIZONTAL_ALIGNMENT_LEFT, 48, 10, COL_INK)
+		canvas.draw_line(wp + Vector2(32.0, ry + 18.0), wp + Vector2(248.0, ry + 18.0), COL_INK, 1.0)
+		if bool(rd.get("edible", false)):
+			_draw_sprite(canvas, _tex_action, wp + Vector2(184.0, ry - 6.0), 0, 0 if p.alive else 1, 24, 24)
+		for j in range(3):
+			if p.in_own_house and shop_res == ri:
+				_draw_sprite(canvas, _tex_transfert, wp + Vector2(216.0 + float(j * 24), ry - 6.0), 3 + j, 0, 24, 24)
+			else:
+				_draw_sprite(canvas, _tex_commerce, wp + Vector2(216.0 + float(j * 24), ry - 6.0), j + (3 if in_trade else 0), 0 if p.alive else 1, 24, 24)
+	_draw_scrollbar(canvas, wp, scroll_res, maxi(0, GameDB.resources.size() - 11))
+
+
+func _draw_win_character(canvas: CanvasItem, font: Font, wp: Vector2, p: VendettaCharacter) -> void:
+	# Pass 1: XP progress bars under parchment slots
+	var row_y: Array[float] = [82.0, 106.0, 130.0, 154.0, 178.0, 214.0, 238.0]
+	var prog_vals: Array[float] = [
+		p.get_stat_progress("total"), p.get_stat_progress("hp"), p.get_stat_progress("energy"),
+		p.get_stat_progress("magic"), p.get_stat_progress("morale"), p.get_stat_progress("attack"), p.get_stat_progress("defense"),
+	]
+	canvas.draw_rect(Rect2(wp + Vector2(18, 28), Vector2(284, 320)), Color(0.75, 0.72, 0.66), true)
+	for i in range(row_y.size()):
+		canvas.draw_rect(Rect2(wp + Vector2(215.0, row_y[i] - 4.0), Vector2(80.0 * prog_vals[i], 20.0)), Color.WHITE, true)
+
+	if _tex_perso != null: canvas.draw_texture(_tex_perso, wp)
+	_draw_chrome(canvas, font, wp, p.name)
+
+	var job_txt: String = p.title_str
+	if job_txt.is_empty() and p.id < sim.houses.size() and sim.houses[p.id].built:
+		var bd: Dictionary = GameDB.buildings[sim.houses[p.id].building_type]
+		job_txt = str(bd["job_f"] if p.female else bd["job_m"])
+	var tl: float = p.get_total_level()
+	canvas.draw_string(font, wp + Vector2(244.0, 70.0), GameDB.tr_ui("EtiquetteNivPlus", "Niv+") + " :", HORIZONTAL_ALIGNMENT_LEFT, 60, 10, COL_INK)
+	canvas.draw_string(font, wp + Vector2(32.0, 70.0), GameDB.tr_ui("EtiquetteMetier", "Métier") + " :", HORIZONTAL_ALIGNMENT_LEFT, 70, 11, COL_INK)
+	canvas.draw_string(font, wp + Vector2(104.0, 70.0), job_txt, HORIZONTAL_ALIGNMENT_LEFT, 120, 11, COL_INK)
+
+	var labels: Array[String] = [
+		GameDB.tr_ui("EtiquetteNiveau", "Niveau") + " :",
+		GameDB.tr_ui("EtiquetteVie", "Vie") + " :",
+		GameDB.tr_ui("EtiquetteEnergie", "Énergie") + " :",
+		GameDB.tr_ui("EtiquetteMagie", "Magie") + " :",
+		GameDB.tr_ui("EtiquetteMoral", "Moral") + " :",
+		GameDB.tr_ui("EtiquetteAttaque", "Attaque") + " :",
+		GameDB.tr_ui("EtiquetteDefense", "Défense") + " :",
+	]
+	var scores: Array[String] = [
+		"%d" % int(tl),
+		"%d / %d" % [int(ceil(p.hp)), p.bonus_max_hp],
+		"%d / %d" % [int(ceil(p.energy)), p.bonus_max_energy],
+		"%d / %d" % [int(ceil(p.magic)), p.bonus_max_magic],
+		"%d / %d" % [int(ceil(p.morale)), p.bonus_max_morale],
+		"%d / %d" % [int(p.attack), p.bonus_max_attack],
+		"%d / %d" % [int(p.defense), p.bonus_max_defense],
+	]
+	var bonuses: Array[int] = [
+		0, p.bonus_max_hp - p.max_hp, p.bonus_max_energy - p.max_energy,
+		p.bonus_max_magic - p.max_magic, p.bonus_max_morale - p.max_morale,
+		p.bonus_max_attack - p.max_attack, p.bonus_max_defense - p.max_defense,
+	]
+	for i in range(row_y.size()):
+		canvas.draw_string(font, wp + Vector2(32.0, row_y[i] + 12.0), labels[i], HORIZONTAL_ALIGNMENT_LEFT, 70, 11, COL_INK)
+		canvas.draw_string(font, wp + Vector2(104.0, row_y[i] + 12.0), scores[i], HORIZONTAL_ALIGNMENT_LEFT, 72, 11, COL_INK)
+		if bonuses[i] != 0:
+			canvas.draw_string(font, wp + Vector2(179.0, row_y[i] + 12.0), "%+d" % bonuses[i], HORIZONTAL_ALIGNMENT_LEFT, 40, 10, COL_DARK_RED)
+		canvas.draw_string(font, wp + Vector2(244.0, row_y[i] + 12.0), "%d%%" % int(prog_vals[i] * 100.0), HORIZONTAL_ALIGNMENT_LEFT, 40, 10, COL_INK)
+
+	canvas.draw_string(font, wp + Vector2(32.0, 274.0), GameDB.tr_ui("EtiquetteArmure", "Armure") + " :", HORIZONTAL_ALIGNMENT_LEFT, 70, 11, COL_INK)
+	canvas.draw_string(font, wp + Vector2(104.0, 274.0), str(p.bonus_armor), HORIZONTAL_ALIGNMENT_LEFT, 50, 11, COL_INK)
+	canvas.draw_string(font, wp + Vector2(176.0, 274.0), GameDB.tr_ui("EtiquetteResistances", "Résistances"), HORIZONTAL_ALIGNMENT_LEFT, 100, 11, COL_INK)
+	canvas.draw_string(font, wp + Vector2(32.0, 310.0), GameDB.tr_ui("EtiquetteVitalite", "Vitalité") + " :", HORIZONTAL_ALIGNMENT_LEFT, 70, 11, COL_INK)
+	canvas.draw_string(font, wp + Vector2(104.0, 310.0), "%d%%" % int(p.vitality * 100.0), HORIZONTAL_ALIGNMENT_LEFT, 60, 11, COL_INK)
+	canvas.draw_string(font, wp + Vector2(32.0, 334.0), GameDB.tr_ui("EtiquetteVitesse", "Vitesse") + " :", HORIZONTAL_ALIGNMENT_LEFT, 70, 11, COL_INK)
+	canvas.draw_string(font, wp + Vector2(104.0, 334.0), "%.1f" % (p.max_step_len + p.bonus_speed), HORIZONTAL_ALIGNMENT_LEFT, 60, 11, COL_INK)
+
+
+func _build_skills_rows(p: VendettaCharacter) -> Array[Dictionary]:
+	var list: Array[Dictionary] = []
+	for i in range(mini(p.special_skills.size(), GameDB.special_skills.size())):
+		var base_v: int = int(p.special_skills[i])
+		var bon_v: int = int(p.bonus_special_skills[i])
+		var prev_xp: float = p.xp_next_special_skills[i] - float(maxi(1, base_v - 19)) * 20.0
+		var prog: float = clampf((p.xp_special_skills[i] - prev_xp) / maxf(1.0, p.xp_next_special_skills[i] - prev_xp), 0.0, 1.0)
+		if skills_show_all or base_v > 20 or prog > 0.01:
+			list.append({"name": GameDB.special_skills[i], "val": bon_v, "prog": prog, "bonus": bon_v != base_v, "active": (i == 0 and p.action == VendettaCharacter.ACTION_BUILD) or (i == 1 and (p.action == VendettaCharacter.ACTION_ATTACK_HOUSE or p.action == VendettaCharacter.ACTION_ATTACK_CASTLE))})
+	for i in range(mini(p.resource_skills.size(), GameDB.resources.size())):
+		var base_v: int = int(p.resource_skills[i])
+		var bon_v: int = int(p.bonus_resource_skills[i])
+		var prev_xp: float = p.xp_next_resource_skills[i] - float(maxi(1, base_v - 19)) * 15.0
+		var prog: float = clampf((p.xp_resource_skills[i] - prev_xp) / maxf(1.0, p.xp_next_resource_skills[i] - prev_xp), 0.0, 1.0)
+		if skills_show_all or base_v > 20 or prog > 0.01:
+			list.append({"name": str(GameDB.resources[i].get("skill_name", "")), "val": bon_v, "prog": prog, "bonus": bon_v != base_v, "active": i == p.current_resource_gathering})
+	for i in range(mini(p.service_skills.size(), maxi(0, GameDB.services.size() - 1))):
+		var base_v: int = int(p.service_skills[i])
+		var bon_v: int = int(p.bonus_service_skills[i])
+		var prev_xp: float = p.xp_next_service_skills[i] - float(maxi(1, base_v - 19)) * 20.0
+		var prog: float = clampf((p.xp_service_skills[i] - prev_xp) / maxf(1.0, p.xp_next_service_skills[i] - prev_xp), 0.0, 1.0)
+		if skills_show_all or base_v > 20 or prog > 0.01:
+			list.append({"name": str(GameDB.services[i + 1].get("skill_name", "")), "val": bon_v, "prog": prog, "bonus": bon_v != base_v, "active": false})
+	for i in range(mini(p.object_skills.size(), GameDB.object_skills.size())):
+		var base_v: int = int(p.object_skills[i])
+		var bon_v: int = int(p.bonus_object_skills[i])
+		var prev_xp: float = p.xp_next_object_skills[i] - float(maxi(1, base_v - 19)) * 20.0
+		var prog: float = clampf((p.xp_object_skills[i] - prev_xp) / maxf(1.0, p.xp_next_object_skills[i] - prev_xp), 0.0, 1.0)
+		if skills_show_all or base_v > 20 or prog > 0.01:
+			list.append({"name": str(GameDB.object_skills[i].get("name", "")), "val": bon_v, "prog": prog, "bonus": bon_v != base_v, "active": false})
+	if skills_sort_mode == 1:
+		list.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return str(a["name"]) < str(b["name"]))
+	elif skills_sort_mode == 2:
+		list.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return (float(a["val"]) + float(a["prog"])) > (float(b["val"]) + float(b["prog"])))
+	return list
+
+
+func _draw_win_skills(canvas: CanvasItem, font: Font, wp: Vector2, p: VendettaCharacter) -> void:
+	var rows: Array[Dictionary] = _build_skills_rows(p)
+	canvas.draw_rect(Rect2(wp + Vector2(18, 28), Vector2(284, 320)), Color(0.75, 0.72, 0.66), true)
+	for row in range(15):
+		var si: int = row + scroll_skills
+		if si >= rows.size(): break
+		var ry: float = 86.0 + float(row * 16)
+		canvas.draw_rect(Rect2(wp + Vector2(215.0, ry), Vector2(80.0 * float(rows[si]["prog"]), 15.0)), Color.WHITE, true)
+
+	if _tex_comp != null: canvas.draw_texture(_tex_comp, wp)
+	_draw_chrome(canvas, font, wp, GameDB.tr_iface("TitreFenetreCompetences", "Compétences"))
+	canvas.draw_string(font, wp + Vector2(244.0, 70.0), GameDB.tr_ui("EtiquetteNivPlus", "Niv+"), HORIZONTAL_ALIGNMENT_LEFT, 50, 10, COL_INK)
+
+	var btn_x: Array[float] = [43.0, 75.0, 106.0, 146.0]
+	for i in range(4):
+		var on: bool = skills_show_all if i == 3 else (skills_sort_mode == i)
+		_draw_sprite(canvas, _tex_comp_btns, wp + Vector2(btn_x[i], 61.0), i, 1 if on else 0, 28, 16)
+
+	for row in range(15):
+		var si: int = row + scroll_skills
+		if si >= rows.size(): break
+		var r: Dictionary = rows[si]
+		var ry: float = 86.0 + float(row * 16)
+		canvas.draw_string(font, wp + Vector2(32.0, ry + 12.0), str(r["name"]) + " :", HORIZONTAL_ALIGNMENT_LEFT, 145, 10, COL_DARK_RED if bool(r["active"]) else COL_INK)
+		canvas.draw_string(font, wp + Vector2(180.0, ry + 12.0), str(int(r["val"])), HORIZONTAL_ALIGNMENT_LEFT, 36, 10, COL_DARK_RED if bool(r["bonus"]) else COL_INK)
+		canvas.draw_string(font, wp + Vector2(240.0, ry + 12.0), "%02d%%" % int(float(r["prog"]) * 100.0), HORIZONTAL_ALIGNMENT_LEFT, 40, 10, COL_INK)
+	_draw_scrollbar(canvas, wp, scroll_skills, maxi(0, rows.size() - 15))
+
+
+func _draw_win_inventory(canvas: CanvasItem, font: Font, wp: Vector2, p: VendettaCharacter) -> void:
+	var use_house: bool = house_storage_mode and p.in_own_house and p.alive
+	var bg: Texture2D = (_tex_inv_fm if p.female else _tex_inv_hm) if use_house else (_tex_inv_f if p.female else _tex_inv_h)
+	if bg != null: canvas.draw_texture(bg, wp)
+	_draw_chrome(canvas, font, wp, "", false)
+	canvas.draw_string(font, wp + Vector2(32.0, 42.0), GameDB.tr_iface("TitreFenetreInventaire", "Inventaire"), HORIZONTAL_ALIGNMENT_LEFT, 150, 12, COL_INK)
+	canvas.draw_string(font, wp + Vector2(32.0, 64.0), "%s : %d" % [GameDB.tr_ui("EtiquetteArgent", "Argent"), int(floor(p.gold))], HORIZONTAL_ALIGNMENT_LEFT, 140, 11, COL_INK)
+
+	# Determine item being hovered/carried for orange equip slot highlight
+	var highlight_oi: int = p.selected_obj_idx
+	if highlight_oi < 0 and hovered_inv_slot >= 0 and hovered_inv_slot < p.inventory.size():
+		highlight_oi = int(p.inventory[hovered_inv_slot]["obj_idx"])
+
+	# 11 Equipment slots
+	for es in range(EQUIP_SLOTS_POS.size()):
+		var sp: Vector2 = wp + EQUIP_SLOTS_POS[es]
+		if highlight_oi >= 0 and p.is_valid_slot_for_object(highlight_oi, es):
+			canvas.draw_rect(Rect2(sp - Vector2(2, 2), Vector2(36, 36)), COL_ORANGE, false, 2.0)
+		var oi: int = p.equipped[es]
+		if oi >= 0:
+			var itex: Texture2D = composer.get_item_icon(oi)
+			if itex != null:
+				canvas.draw_texture_rect(itex, Rect2(sp, Vector2(32, 32)), false)
+				if es == 0 and int(GameDB.objects[oi].get("category", 0)) == 1:
+					canvas.draw_texture_rect(itex, Rect2(wp + EQUIP_SLOTS_POS[1], Vector2(32, 32)), false, Color(1, 1, 1, 0.45))
+			var hk: int = int(p.obj_hotkeys.get(oi, 0))
+			if hk > 0:
+				var h_lbl: String = "(%d)" % hk if hk <= 9 else "(+)"
+				canvas.draw_string(font, sp + Vector2(2, 11), h_lbl, HORIZONTAL_ALIGNMENT_LEFT, 28, 9, Color.WHITE)
+
+	# 32 Bottom grid slots
+	var h: VendettaBuilding = sim.get_house(p.id) if use_house else null
+	for si in range(32):
+		var sp: Vector2 = wp + Vector2(INV_GRID_POS.x + float(si % INV_COLS) * INV_CELL, INV_GRID_POS.y + float(si / INV_COLS) * INV_CELL)
+		var oi: int = int(h.house_inventory[si]["obj_idx"]) if (use_house and h != null) else int(p.inventory[si]["obj_idx"])
+		var cnt: int = int(h.house_inventory[si]["count"]) if (use_house and h != null) else int(p.inventory[si]["count"])
+		if oi >= 0:
+			var itex: Texture2D = composer.get_item_icon(oi)
+			if itex != null:
+				canvas.draw_texture_rect(itex, Rect2(sp, Vector2(32, 32)), false)
+			if not use_house:
+				var hk: int = int(p.obj_hotkeys.get(oi, p.inventory[si]["hotkey"]))
+				if hk > 0:
+					var h_lbl: String = "(%d)" % hk if hk <= 9 else "(+)"
+					canvas.draw_string(font, sp + Vector2(2, 11), h_lbl, HORIZONTAL_ALIGNMENT_LEFT, 28, 9, Color.WHITE)
+				var cd: int = p.cooldown_remaining(oi)
+				if cd > 0:
+					canvas.draw_rect(Rect2(sp, Vector2(32, 32)), Color(0, 0, 0, 0.5), true)
+					canvas.draw_string(font, sp + Vector2(4, 20), "%ds" % cd, HORIZONTAL_ALIGNMENT_LEFT, 28, 10, Color.YELLOW)
+			if cnt > 1:
+				canvas.draw_string(font, sp + Vector2(4, 30), "x%d" % cnt, HORIZONTAL_ALIGNMENT_LEFT, 28, 9, Color.WHITE)
+
+	if p.in_own_house and p.alive:
+		_draw_sprite(canvas, _tex_action, wp + HOUSE_INV_TOGGLE_POS, 7, 1 if use_house else 0, 24, 24)
+
+
+func _build_bestiary_rows(p: VendettaCharacter) -> Array[Dictionary]:
+	var rows: Array[Dictionary] = []
+	for rk in p.bestiary.keys():
+		var cnt: int = int(p.bestiary[rk])
+		if cnt > 0:
+			rows.append({"name": GameDB.get_race_name(int(rk), false), "count": cnt})
+	rows.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return str(a["name"]) < str(b["name"]))
+	return rows
+
+
+func _draw_win_bestiary(canvas: CanvasItem, font: Font, wp: Vector2, p: VendettaCharacter) -> void:
+	if _tex_defaut != null: canvas.draw_texture(_tex_defaut, wp)
+	_draw_chrome(canvas, font, wp, GameDB.tr_iface("TitreFenetreBestiaire", "Bestiaire"))
+	var rows: Array[Dictionary] = _build_bestiary_rows(p)
+	for row in range(15):
+		var bi: int = row + scroll_bestiary
+		if bi >= rows.size(): break
+		var ry: float = 86.0 + float(row * 16)
+		canvas.draw_string(font, wp + Vector2(32.0, ry + 12.0), str(rows[bi]["name"]) + " :", HORIZONTAL_ALIGNMENT_LEFT, 155, 11, COL_INK)
+		canvas.draw_string(font, wp + Vector2(192.0, ry + 12.0), str(int(rows[bi]["count"])), HORIZONTAL_ALIGNMENT_LEFT, 50, 11, COL_INK)
+	_draw_scrollbar(canvas, wp, scroll_bestiary, maxi(0, rows.size() - 15))
+
+
+func _draw_win_map(canvas: CanvasItem, font: Font, wp: Vector2, p: VendettaCharacter) -> void:
+	if _tex_carte != null: canvas.draw_texture(_tex_carte, wp)
+	_draw_chrome(canvas, font, wp, GameDB.tr_iface("TitreFenetreCarte", "Carte"))
+	var mr: Rect2 = _map_fit_rect()
+	var abs_mr := Rect2(wp + mr.position, mr.size)
+	if _map_terrain_tex != null:
+		canvas.draw_texture_rect(_map_terrain_tex, abs_mr, false)
+	else:
+		canvas.draw_rect(abs_mr, Color(0.75, 1.0, 0.75), true)
+
+	var pw: float = float(maxi(1, sim.world.pixel_w))
+	var ph: float = float(maxi(1, sim.world.pixel_h))
+	for cs in sim.castles:
+		if not cs.is_visible(): continue
+		var cpos: Vector2 = abs_mr.position + Vector2((float(cs.x) + float(cs.width) * 0.25) / pw * mr.size.x, (float(cs.y) + float(cs.height) * 0.25) / ph * mr.size.y)
+		var ccol: Color = Color(0.88, 0.88, 0.88) if cs.team_id == p.team_id else Color(0.25, 0.25, 0.25)
+		canvas.draw_rect(Rect2(cpos - Vector2(4, 4), Vector2(8, 8)), ccol, true)
+	for h in sim.houses:
+		if not h.is_visible(): continue
+		var hpos: Vector2 = abs_mr.position + Vector2(float(h.x) / pw * mr.size.x, float(h.y) / ph * mr.size.y)
+		var hcol: Color = Color(0.0, 0.5, 0.0) if h.owner_id == p.id else (Color(0.5, 0.6, 1.0) if h.team_id == p.team_id else Color(1.0, 0.45, 0.45))
+		canvas.draw_rect(Rect2(hpos - Vector2(2.5, 2.5), Vector2(5, 5)), hcol, true)
+	for c in sim.characters:
+		if not c.is_visible() or c.is_projectile: continue
+		var ppos: Vector2 = abs_mr.position + Vector2(c.x / pw * mr.size.x, c.y / ph * mr.size.y)
+		var pcol: Color = Color(0.0, 0.6, 0.0) if c.id == p.id else (Color(0.0, 0.2, 0.8) if c.team_id == p.team_id else Color(0.85, 0.0, 0.0))
+		canvas.draw_rect(Rect2(ppos - Vector2(1.5, 1.5), Vector2(3, 3)), pcol, true)
+	if renderer != null:
+		var vr: Rect2 = renderer.get_view_world_rect()
+		var rpos: Vector2 = abs_mr.position + Vector2(vr.position.x / pw * mr.size.x, vr.position.y / ph * mr.size.y)
+		var rsz := Vector2(vr.size.x / pw * mr.size.x, vr.size.y / ph * mr.size.y)
+		canvas.draw_rect(Rect2(rpos, rsz).intersection(abs_mr), Color.WHITE, false, 1.0)
+
+
+func _draw_win_objectives(canvas: CanvasItem, font: Font, wp: Vector2) -> void:
+	if _tex_defaut != null: canvas.draw_texture(_tex_defaut, wp)
+	_draw_chrome(canvas, font, wp, GameDB.tr_iface("TitreFenetreObjectifs", "Objectifs"))
+	var y_off: float = 96.0
+	if sim.chrono_ticks > 0:
+		var cm: int = (sim.chrono_ticks / 10) / 60
+		var cs: int = (sim.chrono_ticks / 10) % 60
+		canvas.draw_string(font, wp + Vector2(32.0, y_off), "%s%02d:%02d" % [sim.chrono_label, cm, cs], HORIZONTAL_ALIGNMENT_LEFT, 260, 12, COL_DARK_RED)
+		y_off += 24.0
+	for obj_txt in sim.objectives:
+		var done: bool = obj_txt.contains("✓") or obj_txt.contains("[OK]") or obj_txt.contains("[DONE]")
+		canvas.draw_string(font, wp + Vector2(32.0, y_off), obj_txt, HORIZONTAL_ALIGNMENT_LEFT, 260, 11, COL_INK)
+		if done:
+			canvas.draw_line(wp + Vector2(32.0, y_off - 4.0), wp + Vector2(288.0, y_off - 4.0), COL_DARK_RED, 1.5)
+		y_off += 24.0
+
+
+func _draw_res_icon(canvas: CanvasItem, pos: Vector2, res_idx: int) -> void:
+	var rtex: Texture2D = composer.get_resource_icon(res_idx)
+	if rtex != null:
+		canvas.draw_texture_rect(rtex, Rect2(pos, Vector2(24, 24)), false)
+
+
+static func _draw_sprite(canvas: CanvasItem, tex: Texture2D, pos: Vector2, col: int, row: int, w: int, h: int, alpha: float = 1.0) -> void:
+	if tex == null:
+		return
+	var max_c: int = maxi(1, int(tex.get_width()) / w)
+	var max_r: int = maxi(1, int(tex.get_height()) / h)
+	var c: int = clampi(col, 0, max_c - 1)
+	var r: int = clampi(row, 0, max_r - 1)
+	canvas.draw_texture_rect_region(tex, Rect2(pos, Vector2(float(w), float(h))), Rect2(float(c * w), float(r * h), float(w), float(h)), Color(1, 1, 1, alpha))
