@@ -473,18 +473,52 @@ func _police_degats() -> Font:
 	return _police_degats_cache
 
 
-## The house `c` is building or repairing (on its way, action 7, or at the
-## entry, action 6), or null: the renderer then draws `c` over that house
-## instead of Y-sorting it. h.under_construction is not used: deplacement3
-## clears it on every tick the builder moves.
-func _chantier_de(c: VendettaCharacter) -> VendettaBuilding:
-	if c.action != 6 and c.action != 7:
-		return null
-	var h: VendettaBuilding = sim.get_house(c.target_house_id)
-	# ClSurPerso.MaisonEnConstruction: Visible And Not (Construit And Vie = MaxVie)
-	if h == null or not h.is_visible() or (h.built and h.get_vie() == float(h.max_hp)):
-		return null
-	return h
+## The castles and houses to draw, back to front. VB draws them in one pass
+## (Afficher_Batiments) before any character; the port also orders them by
+## their bottom edge so a tall roof never cuts the building behind it.
+func _batiments_a_dessiner(view_rect: Rect2) -> Array[VendettaBuilding]:
+	var liste: Array[VendettaBuilding] = []
+	for cs in sim.castles:
+		if cs.is_visible() and view_rect.intersects(Rect2(float(cs.x), float(cs.y), float(cs.width), float(cs.height))):
+			liste.append(cs)
+	for h in sim.houses:
+		if h.is_visible() and view_rect.intersects(Rect2(float(h.x), float(h.y), float(h.width), float(h.height))):
+			liste.append(h)
+	liste.sort_custom(func(a: VendettaBuilding, b: VendettaBuilding) -> bool:
+		return a.y + a.height < b.y + b.height
+	)
+	return liste
+
+
+## Characters and projectiles to draw, back to front, each with the position
+## it is drawn at ({"obj", "pos"}). Afficher_Persos draws them after every
+## building, decor and treasure, so a unit is never hidden by a house; among
+## themselves they are ordered by their feet.
+func _persos_a_dessiner(view_rect: Rect2) -> Array[Dictionary]:
+	var liste: Array[Dictionary] = []
+	# Afficher_Persos: the dead are drawn (as ghosts) only for the local
+	# player with AfficherFantomes, or for its fief with AfficherFantomesPNJ
+	var fief_joueur: int = sim.characters[sim.no_perso].fief_id if sim.no_perso >= 0 and sim.no_perso < sim.characters.size() else -1
+	for c in sim.characters:
+		if c.is_projectile:
+			if c.alive:
+				var ppos: Vector2 = position_affichee(c)
+				if view_rect.intersects(Rect2(ppos, Vector2(float(c.width), float(c.height)))):
+					liste.append({"pied": ppos.y + float(c.height), "obj": c, "pos": ppos})
+			continue
+		var visible_or_ghost: bool = c.is_visible() \
+			and (c.alive or (sim.nopersos.has(c.id) and GameSimulation.cfg_afficher_fantomes) \
+				or (GameSimulation.cfg_afficher_fantomes_pnj and c.fief_id == fief_joueur)) \
+			and (not c.is_summon or c.alive)
+		if not visible_or_ghost:
+			continue
+		var pos: Vector2 = position_affichee(c)
+		if view_rect.intersects(Rect2(pos.x - 16.0, pos.y - 16.0, float(c.width + 32), float(c.height + 32))):
+			liste.append({"pied": pos.y + float(c.height), "obj": c, "pos": pos})
+	liste.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
+		return float(a["pied"]) < float(b["pied"])
+	)
+	return liste
 
 
 func _get_viewport_world_rect() -> Rect2:
@@ -521,7 +555,27 @@ func _draw() -> void:
 					var app: int = sim.world.terrain_appearance[idx]
 					draw_texture_rect_region(_plaine_tex, Rect2(float(tx * tw), float(ty * th), float(tw), float(th)), Rect2(float(app * tw), float(w_row * th), float(tw), float(th)))
 
-	# 3. Decors
+	# 3. Resource nodes (Afficher_Ressources)
+	if _res_tex != null:
+		for rn in sim.resources:
+			if rn.qty <= 0.0:
+				continue
+			if not view_rect.intersects(Rect2(float(rn.x), float(rn.y), 32.0, 32.0)):
+				continue
+			draw_texture_rect_region(_res_tex, Rect2(float(rn.x), float(rn.y), 32.0, 32.0), Rect2(float(rn.appearance * 32), 0.0, 32.0, 32.0))
+
+	var font: Font = ThemeDB.fallback_font
+
+	# 4. Castles and houses (Afficher_Batiments). FrmMoteur2D draws whole
+	# layers in a fixed order with no depth sort between them: resources,
+	# buildings, decors, treasures, then every character on top.
+	for b in _batiments_a_dessiner(view_rect):
+		if b.is_castle:
+			_draw_castle(b, font)
+		else:
+			_draw_house(b, font)
+
+	# 5. Decors (Afficher_Decors, after the buildings)
 	for dec in sim.decors:
 		if not dec.active:
 			continue
@@ -534,16 +588,7 @@ func _draw() -> void:
 		if d_tex != null:
 			draw_texture_rect_region(d_tex, Rect2(float(dec.x), float(dec.y), float(dw), float(dh)), Rect2(float(dec.anim_frame * dw), 0.0, float(dw), float(dh)))
 
-	# 4. Resource Nodes
-	if _res_tex != null:
-		for rn in sim.resources:
-			if rn.qty <= 0.0:
-				continue
-			if not view_rect.intersects(Rect2(float(rn.x), float(rn.y), 32.0, 32.0)):
-				continue
-			draw_texture_rect_region(_res_tex, Rect2(float(rn.x), float(rn.y), 32.0, 32.0), Rect2(float(rn.appearance * 32), 0.0, 32.0, 32.0))
-
-	# 5. Treasures
+	# 6. Treasures (Afficher_Tresors)
 	if _treasures_tex != null:
 		for tr in sim.treasures:
 			if not tr.active or tr.is_empty():
@@ -553,47 +598,7 @@ func _draw() -> void:
 			var tier: int = tr.get_visual_tier()
 			draw_texture_rect_region(_treasures_tex, Rect2(tr.x, tr.y, 26.0, 26.0), Rect2(float(tier * 26), 0.0, 26.0, 26.0))
 
-	# 6. Collect visible Castles, Houses, Characters & Projectiles for Y-sorting
-	var draw_list: Array[Dictionary] = []
-	for cs in sim.castles:
-		if cs.is_visible() and view_rect.intersects(Rect2(float(cs.x), float(cs.y), float(cs.width), float(cs.height))):
-			draw_list.append({"sort_y": float(cs.y + cs.height), "kind": 0, "obj": cs})
-	for h in sim.houses:
-		if h.is_visible() and view_rect.intersects(Rect2(float(h.x), float(h.y), float(h.width), float(h.height))):
-			draw_list.append({"sort_y": float(h.y + h.height), "kind": 1, "obj": h})
-	# Afficher_Persos: the dead are drawn (as ghosts) only for the local
-	# player with AfficherFantomes, or for its fief with AfficherFantomesPNJ
-	var fief_joueur: int = sim.characters[sim.no_perso].fief_id if sim.no_perso >= 0 and sim.no_perso < sim.characters.size() else -1
-	for c in sim.characters:
-		if c.is_projectile:
-			if c.alive:
-				var ppos: Vector2 = position_affichee(c)
-				if view_rect.intersects(Rect2(ppos, Vector2(float(c.width), float(c.height)))):
-					draw_list.append({"sort_y": ppos.y + float(c.height), "kind": 2, "obj": c, "pos": ppos})
-			continue
-		var visible_or_ghost: bool = c.is_visible() \
-			and (c.alive or (sim.nopersos.has(c.id) and GameSimulation.cfg_afficher_fantomes) \
-				or (GameSimulation.cfg_afficher_fantomes_pnj and c.fief_id == fief_joueur)) \
-			and (not c.is_summon or c.alive)
-		if not visible_or_ghost:
-			continue
-		var pos: Vector2 = position_affichee(c)
-		if view_rect.intersects(Rect2(pos.x - 16.0, pos.y - 16.0, float(c.width + 32), float(c.height + 32))):
-			var sort_y: float = pos.y + float(c.height)
-			# VB draws every building before every character (Afficher_Batiments
-			# then Afficher_Persos); the port Y-sorts, which hides a builder
-			# standing at the entry inside the footprint. Lift the builder just
-			# past the bottom of the building it works on.
-			var chantier: VendettaBuilding = _chantier_de(c)
-			if chantier != null:
-				sort_y = maxf(sort_y, float(chantier.y + chantier.height) + 0.5)
-			draw_list.append({"sort_y": sort_y, "kind": 2, "obj": c, "pos": pos})
-
-	draw_list.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
-		return float(a["sort_y"]) < float(b["sort_y"])
-	)
-
-	# 6b. Selection Box around Player's Occupied Building (Afficher_CadreSelection)
+	# 7. Selection Box around Player's Occupied Building (Afficher_CadreSelection)
 	var p: VendettaCharacter = sim.get_player()
 	if p != null and not p.is_visible() and p.alive:
 		var sel_col := Color(1.0, 1.0, 1.0, 0.9)
@@ -612,22 +617,15 @@ func _draw() -> void:
 			if ocs != null and ocs.is_visible():
 				draw_rect(Rect2(float(ocs.x), float(ocs.y), float(ocs.width), float(ocs.height)), sel_col, false, 1.5)
 
-	var font: Font = ThemeDB.fallback_font
+	# 8. Characters and projectiles (Afficher_Persos), over every building
+	for item in _persos_a_dessiner(view_rect):
+		_draw_character_entity(item["obj"], p, font, item["pos"])
 
-	for item in draw_list:
-		var kind: int = int(item["kind"])
-		if kind == 0:
-			_draw_castle(item["obj"], font)
-		elif kind == 1:
-			_draw_house(item["obj"], font)
-		else:
-			_draw_character_entity(item["obj"], p, font, item["pos"])
-
-	# 6c. Afficher_Etat_Travail (white progress bar above active player or occupied building)
+	# 9. Afficher_Etat_Travail (white progress bar above active player or occupied building)
 	if p != null:
 		_draw_player_work_bar(p)
 
-	# 7. Visual Effects
+	# 10. Visual Effects
 	for ve in sim.effects:
 		if not ve.active:
 			continue
@@ -638,7 +636,7 @@ func _draw() -> void:
 			var eh: int = int(ed.get("height", 48))
 			draw_texture_rect_region(etex, Rect2(ve.x, ve.y, float(ew), float(eh)), Rect2(float(ve.step * ew), 0.0, float(ew), float(eh)))
 
-	# 8. Floating Combat/Gold Text
+	# 11. Floating Combat/Gold Text
 	# AffDegat.Afficher_Degats: Arial bold at TailleNormale / TailleCritique
 	# points, drawn from the top-left (X already holds the centring); a text
 	# whose origin is not strictly inside the view is skipped
@@ -656,7 +654,7 @@ func _draw() -> void:
 			draw_string(police, Vector2(x, y + police.get_ascent(px)), str(ft["text"]), HORIZONTAL_ALIGNMENT_LEFT, -1, px,
 				couleurs[clampi(int(ft.get("color_type", 0)), 0, couleurs.size() - 1)])
 
-	# 9. Build placement (Afficher_Surface_A_Batir)
+	# 12. Build placement (Afficher_Surface_A_Batir)
 	if ij != null and ij.no_batiment >= 0 and p != null and p.alive:
 		var bt: int = ij.no_batiment
 		var bd: Dictionary = GameDB.buildings[bt]
@@ -671,16 +669,16 @@ func _draw() -> void:
 			draw_texture_rect_region(btex, Rect2(float(bpos.x), float(bpos.y), float(bw), float(bh)), Rect2(0.0, float(stages * bh), float(bw), float(bh)), tint)
 		draw_rect(Rect2(float(bpos.x), float(bpos.y), float(bw), float(bh)), tint, false, 2.0)
 
-	# 10. Selection box (Afficher_CadreSelection_Soldats: white = left, red = right)
+	# 13. Selection box (Afficher_CadreSelection_Soldats: white = left, red = right)
 	if _bouton_terrain >= 0 and p != null and p.alive and p.soldiers_count > 0:
 		var box := Rect2(_box_start_world, _box_cur_world - _box_start_world).abs()
 		draw_rect(box, Color.WHITE if _bouton_terrain == MOUSE_BUTTON_LEFT else Color.RED, false, 1.0)
 
-	# 11. AffTemps.Afficher: the period's image tiled over the world
+	# 14. AffTemps.Afficher: the period's image tiled over the world
 	if bool(GameSimulation.cfg_temps.get("afficher", false)):
 		dessiner_temps(self, sim.temp_en_cours, view_rect)
 
-	# 12. Afficher_Commentaires (after the time overlay): white text at the
+	# 15. Afficher_Commentaires (after the time overlay): white text at the
 	# character + (DecalageX, DecalageY), living characters with the anchor
 	# strictly inside the screen
 	if GameSimulation.cfg_commentaires_afficher:

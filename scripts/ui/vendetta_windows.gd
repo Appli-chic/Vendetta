@@ -48,6 +48,18 @@ const HOUSE_INV_TOGGLE_POS: Vector2 = Vector2(288, 208)
 const COL_INK: Color = Color(0.06, 0.05, 0.04, 1.0)
 const COL_DARK_RED: Color = Color(0.55, 0.0, 0.0, 1.0)
 const COL_ORANGE: Color = Color(1.0, 0.5, 0.0, 1.0)
+## Behind the character and skills windows: their slots are dithered holes
+## (the VB colour key) through which the XP bars show
+const COL_FOND_CASES: Color = Color(0.75, 0.72, 0.66)
+
+## Title slot of each frame texture, measured on the images; the title is
+## centred in it (VB wrote it from (128, 32), off centre in every frame)
+const TITRE_DEFAUT := Rect2(16, 16, 232, 32)       # open parchment, left of the button box
+const TITRE_PERSO := Rect2(55, 29, 194, 24)
+const TITRE_COMPETENCES := Rect2(90, 34, 159, 21)
+const TITRE_CARTE := Rect2(113, 28, 68, 22)
+const TITRE_INVENTAIRE := Rect2(27, 29, 82, 22)
+const TAILLE_TITRE: int = 12
 
 var composer: AppearanceComposer
 var sim: GameSimulation
@@ -112,6 +124,8 @@ var _tex_transfert: Texture2D
 var _tex_comp_btns: Texture2D
 var _tex_defilement: Texture2D
 var _tex_menu: Texture2D
+var _fond_perso: Texture2D  # COL_FOND_CASES in the shape of _tex_perso's slots
+var _fond_comp: Texture2D
 var _map_terrain_tex: Texture2D
 var _dragging_scrollbar_win: int = -1
 var _dragging_map_cam: bool = false
@@ -137,6 +151,57 @@ func init_assets(p_composer: AppearanceComposer) -> void:
 	_tex_comp_btns = composer.get_tex("Boutons/Competences")
 	_tex_defilement = composer.get_tex("Boutons/Defilement")
 	_tex_menu = composer.get_tex("Boutons/Menu")
+	_fond_perso = fond_des_cases(_tex_perso, COL_FOND_CASES)
+	_fond_comp = fond_des_cases(_tex_comp, COL_FOND_CASES)
+
+
+## A texture of `couleur` covering the inside of a window frame: every pixel
+## except the transparent ones reachable from the image border. Drawn under
+## the frame it fills the dithered slots and nothing around the frame's
+## outline (cut-out corners, the gap right of the slots).
+static func fond_des_cases(cadre: Texture2D, couleur: Color) -> Texture2D:
+	if cadre == null:
+		return null
+	var im: Image = cadre.get_image()
+	if im == null:
+		return null
+	im = im.duplicate()
+	if im.is_compressed():
+		im.decompress()
+	im.convert(Image.FORMAT_RGBA8)
+	var w: int = im.get_width()
+	var h: int = im.get_height()
+	var src: PackedByteArray = im.get_data()
+	var dehors := PackedByteArray()
+	dehors.resize(w * h)
+	var pile := PackedInt32Array()
+	for x in w:
+		pile.append(x)
+		pile.append((h - 1) * w + x)
+	for y in h:
+		pile.append(y * w)
+		pile.append(y * w + w - 1)
+	while not pile.is_empty():
+		var i: int = pile[pile.size() - 1]
+		pile.resize(pile.size() - 1)
+		if dehors[i] == 1 or src[i * 4 + 3] >= 128:
+			continue
+		dehors[i] = 1
+		var px: int = i % w
+		if px > 0: pile.append(i - 1)
+		if px < w - 1: pile.append(i + 1)
+		if i >= w: pile.append(i - w)
+		if i + w < w * h: pile.append(i + w)
+	var dst := PackedByteArray()
+	dst.resize(w * h * 4)
+	var c: PackedByteArray = PackedByteArray([couleur.r8, couleur.g8, couleur.b8, 255])
+	for i in w * h:
+		if dehors[i] == 0:
+			dst[i * 4] = c[0]
+			dst[i * 4 + 1] = c[1]
+			dst[i * 4 + 2] = c[2]
+			dst[i * 4 + 3] = 255
+	return ImageTexture.create_from_image(Image.create_from_data(w, h, false, Image.FORMAT_RGBA8, dst))
 
 
 func _vp_size() -> Vector2:
@@ -1030,11 +1095,20 @@ func _draw_window(canvas: CanvasItem, font: Font, wi: int, wp: Vector2, p: Vende
 		7: _draw_win_objectives(canvas, font, wp)
 
 
-func _draw_chrome(canvas: CanvasItem, font: Font, wp: Vector2, title: String, draw_title_at_default: bool = true) -> void:
-	if draw_title_at_default and not title.is_empty():
-		canvas.draw_string(font, wp + Vector2(128.0, 36.0), title, HORIZONTAL_ALIGNMENT_LEFT, 160, 12, COL_INK)
+func _draw_chrome(canvas: CanvasItem, font: Font, wp: Vector2, title: String, zone: Rect2 = TITRE_DEFAUT) -> void:
+	if not title.is_empty():
+		canvas.draw_string(font, wp + position_titre(font, title, zone), title, HORIZONTAL_ALIGNMENT_LEFT, -1, TAILLE_TITRE, COL_INK)
 	_draw_sprite(canvas, _tex_action, wp + Vector2(BTN_MOVE_X, BTN_MOVE_Y), 8, 0, 24, 24)
 	_draw_sprite(canvas, _tex_action, wp + Vector2(BTN_CLOSE_X, BTN_CLOSE_Y), 6, 0, 24, 24)
+
+
+## Baseline origin (relative to the window) that centres `title` in `zone`;
+## a title wider than the slot starts at its left edge.
+static func position_titre(font: Font, title: String, zone: Rect2) -> Vector2:
+	var largeur: float = font.get_string_size(title, HORIZONTAL_ALIGNMENT_LEFT, -1, TAILLE_TITRE).x
+	var x: float = zone.position.x + maxf(4.0, (zone.size.x - largeur) * 0.5)
+	var y: float = zone.get_center().y + (font.get_ascent(TAILLE_TITRE) - font.get_descent(TAILLE_TITRE)) * 0.5
+	return Vector2(roundf(x), roundf(y))
 
 
 func _draw_scrollbar(canvas: CanvasItem, wp: Vector2, cur: int, max_val: int) -> void:
@@ -1190,12 +1264,12 @@ func _draw_win_character(canvas: CanvasItem, font: Font, wp: Vector2, p: Vendett
 		p.get_stat_progress("total"), p.get_stat_progress("hp"), p.get_stat_progress("energy"),
 		p.get_stat_progress("magic"), p.get_stat_progress("morale"), p.get_stat_progress("attack"), p.get_stat_progress("defense"),
 	]
-	canvas.draw_rect(Rect2(wp + Vector2(18, 28), Vector2(284, 320)), Color(0.75, 0.72, 0.66), true)
+	if _fond_perso != null: canvas.draw_texture(_fond_perso, wp)
 	for i in range(row_y.size()):
 		canvas.draw_rect(Rect2(wp + Vector2(215.0, row_y[i] - 4.0), Vector2(80.0 * prog_vals[i], 20.0)), Color.WHITE, true)
 
 	if _tex_perso != null: canvas.draw_texture(_tex_perso, wp)
-	_draw_chrome(canvas, font, wp, p.name)
+	_draw_chrome(canvas, font, wp, p.name, TITRE_PERSO)
 
 	# Emperor: title of the age; otherwise the job of one's built house
 	var tl: float = p.get_total_level()
@@ -1258,7 +1332,7 @@ func _tab_comp() -> Array[Dictionary]:
 
 func _draw_win_skills(canvas: CanvasItem, font: Font, wp: Vector2, _p: VendettaCharacter) -> void:
 	var rows: Array[Dictionary] = _tab_comp()
-	canvas.draw_rect(Rect2(wp + Vector2(18, 28), Vector2(284, 320)), Color(0.75, 0.72, 0.66), true)
+	if _fond_comp != null: canvas.draw_texture(_fond_comp, wp)
 	# Afficher_InfosCompetences1 (under the window): Afficher_Barre_Statut NivPlus,
 	# a black 81x17 box and the white part from x+1 to x+81*NivPlus
 	for y in range(COMPETENCES_LIGNES + 1):
@@ -1271,7 +1345,7 @@ func _draw_win_skills(canvas: CanvasItem, font: Font, wp: Vector2, _p: VendettaC
 			canvas.draw_rect(Rect2(pos + Vector2(1.0, 1.0), Vector2(w, 16.0)), Color.WHITE, true)
 
 	if _tex_comp != null: canvas.draw_texture(_tex_comp, wp)
-	_draw_chrome(canvas, font, wp, GameDB.tr_iface("TitreFenetreCompetences", "Compétences"))
+	_draw_chrome(canvas, font, wp, GameDB.tr_iface("TitreFenetreCompetences", "Compétences"), TITRE_COMPETENCES)
 	canvas.draw_string(font, wp + Vector2(244.0, 70.0), GameDB.tr_ui("EtiquetteNivPlus", "Niv+"), HORIZONTAL_ALIGNMENT_LEFT, 50, 10, COL_INK)
 
 	var btn_x: Array[float] = [43.0, 75.0, 106.0, 146.0]
@@ -1300,8 +1374,7 @@ func _draw_win_inventory(canvas: CanvasItem, font: Font, wp: Vector2, p: Vendett
 	var use_house: bool = house_storage_mode and p.in_own_house and p.alive
 	var bg: Texture2D = (_tex_inv_fm if p.female else _tex_inv_hm) if use_house else (_tex_inv_f if p.female else _tex_inv_h)
 	if bg != null: canvas.draw_texture(bg, wp)
-	_draw_chrome(canvas, font, wp, "", false)
-	canvas.draw_string(font, wp + Vector2(32.0, 42.0), GameDB.tr_iface("TitreFenetreInventaire", "Inventaire"), HORIZONTAL_ALIGNMENT_LEFT, 150, 12, COL_INK)
+	_draw_chrome(canvas, font, wp, GameDB.tr_iface("TitreFenetreInventaire", "Inventaire"), TITRE_INVENTAIRE)
 	canvas.draw_string(font, wp + Vector2(32.0, 64.0), "%s : %d" % [GameDB.tr_ui("EtiquetteArgent", "Argent"), int(floor(p.gold))], HORIZONTAL_ALIGNMENT_LEFT, 140, 11, COL_INK)
 
 	# Determine item being hovered/carried for orange equip slot highlight
@@ -1383,7 +1456,7 @@ func _max_defilement_bestiaire() -> int:
 
 func _draw_win_map(canvas: CanvasItem, font: Font, wp: Vector2, p: VendettaCharacter) -> void:
 	if _tex_carte != null: canvas.draw_texture(_tex_carte, wp)
-	_draw_chrome(canvas, font, wp, GameDB.tr_iface("TitreFenetreCarte", "Carte"))
+	_draw_chrome(canvas, font, wp, GameDB.tr_iface("TitreFenetreCarte", "Carte"), TITRE_CARTE)
 	var mr: Rect2 = _map_fit_rect()
 	var abs_mr := Rect2(wp + mr.position, mr.size)
 	if _map_terrain_tex != null:

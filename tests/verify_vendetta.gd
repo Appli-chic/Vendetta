@@ -840,26 +840,42 @@ func _test_affichage() -> void:
 	_assert(r.position_affichee(p).is_equal_approx(Vector2(p.x, p.y)), "Smooth motion off: raw positions")
 	r._lisser = true
 
-	# Builders are drawn over the house they are building (MaisonEnConstruction)
+	# FrmMoteur2D layers: every building is drawn before every character
+	# (Afficher_Batiments then Afficher_Persos), so a unit standing in front
+	# of, inside or above a house footprint is never hidden by it
 	var h: VendettaBuilding = sim.houses[p.id]
-	h.x = int(p.x)
-	h.y = int(p.y)
-	h.max_hp = 100
-	h.hp = 40.0
-	h.built = false
-	p.target_house_id = h.id
-	p.action = 6
-	_assert(r._chantier_de(p) == h, "Building (action 6): on the site")
-	p.action = 7
-	_assert(r._chantier_de(p) == h, "Walking to build (action 7): on the site")
+	var h_avant := {"x": h.x, "y": h.y, "built": h.built, "hp": h.hp, "max_hp": h.max_hp}
+	var p_avant := [p.in_own_house, p.in_other_house, p.in_own_castle, p.in_other_castle]
+	p.in_own_house = false   # out in the world (the hero starts in its castle)
+	p.in_other_house = false
+	p.in_own_castle = false
+	p.in_other_castle = false
 	h.built = true
-	_assert(r._chantier_de(p) == h, "Repairing a damaged house: on the site")
+	h.max_hp = 100
 	h.hp = 100.0
-	_assert(r._chantier_de(p) == null, "A finished, full-life house is no building site")
-	h.built = false
-	h.hp = 40.0
-	p.action = 0
-	_assert(r._chantier_de(p) == null, "Standing still: not building")
+	h.x = int(p.x) - 8
+	h.y = int(p.y) - 16
+	r.avant_tick()
+	var vue: Rect2 = Rect2(Vector2(p.x, p.y) - Vector2(400.0, 400.0), Vector2(800.0, 800.0))
+	_assert(p.y + float(p.height) < float(h.y + h.height), "Staging: the unit's feet are above the house's bottom edge")
+	_assert(r._batiments_a_dessiner(vue).has(h), "The house is in the building layer")
+	var persos_dessines: Array = r._persos_a_dessiner(vue).map(func(e: Dictionary) -> VendettaCharacter: return e["obj"])
+	_assert(persos_dessines.has(p), "The unit is in the character layer, drawn after every building")
+	var bats: Array[VendettaBuilding] = r._batiments_a_dessiner(Rect2(-1e6, -1e6, 2e6, 2e6))
+	var ordre_ok := true
+	for i in range(1, bats.size()):
+		if bats[i - 1].y + bats[i - 1].height > bats[i].y + bats[i].height:
+			ordre_ok = false
+	_assert(ordre_ok, "Buildings are drawn back to front among themselves")
+	h.x = int(h_avant["x"])
+	h.y = int(h_avant["y"])
+	h.built = bool(h_avant["built"])
+	h.hp = float(h_avant["hp"])
+	h.max_hp = int(h_avant["max_hp"])
+	p.in_own_house = p_avant[0]
+	p.in_other_house = p_avant[1]
+	p.in_own_castle = p_avant[2]
+	p.in_other_castle = p_avant[3]
 
 	# Hit flash after a tick that cost life
 	r._effets = true
@@ -1326,7 +1342,31 @@ func _test_scenes_instantiation() -> void:
 		main_inst._open_options_modal()
 		await get_tree().process_frame
 		var opt_rect: Rect2 = main_inst._options_modal.get_rect()
-		_assert(opt_rect.position.y >= 0.0 and opt_rect.end.y <= 768.0 and opt_rect.size.y < 700.0, "Options modal fits inside 1024x768 viewport (got %s)" % str(opt_rect))
+		# The headless viewport is 1024 x 1024 (64 x 64 window, stretch expand)
+		var vue_menu: Rect2 = main_inst.get_viewport_rect()
+		_assert(opt_rect.position.y >= 0.0 and opt_rect.end.y <= vue_menu.end.y and opt_rect.size.y < 700.0, "Options modal fits inside the viewport (got %s in %s)" % [str(opt_rect), str(vue_menu)])
+		# Every control of every frame stays inside the window, whatever its caption
+		var ow: OptionsWindow = main_inst._options_modal
+		var debordements: Array[String] = []
+		for j in range(ow._cadres.size()):
+			ow._selectionner(j)
+			await get_tree().process_frame
+			await get_tree().process_frame
+			var bord: Rect2 = ow.get_global_rect()
+			var controles: Array = ow._cadres[j].find_children("*", "Control", true, false)
+			controles.append(ow._cadres[j])
+			for c in controles:
+				var ctl := c as Control
+				if ctl.is_visible_in_tree():
+					var r: Rect2 = ctl.get_global_rect()
+					if r.position.x < bord.position.x - 0.5 or r.end.x > bord.end.x + 0.5:
+						debordements.append("%s/%s %s" % [OptionsWindow.CADRES[j], ctl.name, str(r)])
+			if bord.end.x > 1024.0 or bord.position.x < 0.0:
+				debordements.append("%s: window %s" % [OptionsWindow.CADRES[j], str(bord)])
+		_assert(debordements.is_empty(), "No options control sticks out of the window (%s)" % ", ".join(debordements))
+		var titre_options: String = (ow.get_child(0).get_child(0) as Label).text
+		_assert(not titre_options.contains("propos") and not titre_options.contains("About"), "Options window title is its own (got '%s')" % titre_options)
+		ow._selectionner(0)
 		# Simulate embedded-editor hint label with min width to ensure it never collapses to 1px and explodes vertically
 		var test_hint := Label.new()
 		test_hint.text = "Plein écran / taille OS indisponibles en fenêtre intégrée (désactivez 'Embed Game' dans l'éditeur)."
@@ -1336,7 +1376,7 @@ func _test_scenes_instantiation() -> void:
 		main_inst._recenter_modal(main_inst._options_modal)
 		await get_tree().process_frame
 		var opt_emb_rect: Rect2 = main_inst._options_modal.get_rect()
-		_assert(opt_emb_rect.position.y >= 0.0 and opt_emb_rect.end.y <= 768.0 and opt_emb_rect.size.y < 700.0, "Options modal with embedded hint fits inside 1024x768 viewport (got %s)" % str(opt_emb_rect))
+		_assert(opt_emb_rect.position.y >= 0.0 and opt_emb_rect.end.y <= vue_menu.end.y and opt_emb_rect.size.y < vue_menu.size.y - 20.0, "Options modal with embedded hint fits inside the viewport (got %s in %s)" % [str(opt_emb_rect), str(vue_menu)])
 		main_inst._open_help_modal()
 		main_inst._open_setup(0)
 		main_inst._open_setup(1)

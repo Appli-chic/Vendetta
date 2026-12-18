@@ -17,11 +17,24 @@ var _arbre: Tree
 var _notes: Array[Label] = []       # Label6, Label7, Label8 (EtiquetteNotes1..3)
 var _redemarrer: Label
 var _langue_initiale: int = 0
+var _pile: MarginContainer    # holds the frames; its height is the window's
+var _cadre_choisi: int = 0
+var _ini: VendettaIni   # Fenetre_Options.ini of the current language
+
+## Width of the frame column; every control wraps or clips inside it
+const LARGEUR_CADRE: float = 500.0
+const HAUTEUR_CADRE_MIN: float = 340.0
 
 
-static func _t(cle: String, defaut: String = "") -> String:
+## A caption of Fenetre_Options.ini. Read from that file first: GameDB.tr_ui
+## merges every form's file, where keys such as EtiquetteNomFenetre clash
+## (Fenetre_APropos.ini, read last, made this window "À propos de").
+func _t(cle: String, defaut: String = "") -> String:
+	var texte: String = _ini.get_str("Fenetre_Options", cle, "") if _ini != null else ""
+	if texte.is_empty():
+		texte = GameDB.tr_ui(cle, defaut)
 	# VB accelerators ("Accéder aux &bruitages") are not shown
-	return GameDB.tr_ui(cle, defaut).replace("&", "").replace("\n", " ")
+	return texte.replace("&", "").replace("\n", " ")
 
 
 ## Captions of the controls the port adds (no Fenetre_Options.ini key)
@@ -41,11 +54,36 @@ func ouvrir() -> void:
 	_controles.clear()
 	_cadres.clear()
 	_notes.clear()
+	_ini = SaveManager.lire_ini(GameDB.lang_dir + "Fenetre_Options.ini")
 	_valeurs = OptionsJeu.charger()
 	_langue_initiale = int(_valeurs["ComboLangues"])
 	_construire()
 	_selectionner(0)
 	show()
+	_ajuster_hauteur()
+
+
+## Makes the frame area as tall as the longest frame (Interface has 15
+## options), within the screen, so no frame scrolls when there is room. The
+## frames are measured laid out at their real width (wrapped captions), all
+## shown at once for two frames while the window is transparent.
+func _ajuster_hauteur() -> void:
+	if not is_inside_tree() or _pile == null:
+		return
+	modulate.a = 0.0
+	for c in _cadres:
+		c.get_parent().visible = true
+	await get_tree().process_frame
+	await get_tree().process_frame
+	if not is_instance_valid(_pile):
+		return
+	var haut: float = 0.0
+	for c in _cadres:
+		haut = maxf(haut, c.get_combined_minimum_size().y)
+	var reste: float = get_viewport_rect().size.y - (size.y - _pile.size.y) - 24.0
+	_pile.custom_minimum_size.y = clampf(haut + 4.0, HAUTEUR_CADRE_MIN, maxf(HAUTEUR_CADRE_MIN, reste))
+	_selectionner(_cadre_choisi)
+	modulate.a = 1.0
 
 
 func _construire() -> void:
@@ -84,14 +122,16 @@ func _construire() -> void:
 	var droite := VBoxContainer.new()
 	droite.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	h.add_child(droite)
-	var pile := Control.new()
-	pile.custom_minimum_size = Vector2(500, 340)
+	# A container (not a bare Control): the shown frame's minimum size is the
+	# window's, so no control can stick out of it
+	var pile := MarginContainer.new()
+	pile.custom_minimum_size = Vector2(LARGEUR_CADRE, HAUTEUR_CADRE_MIN)
 	pile.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	droite.add_child(pile)
+	_pile = pile
 	for i in range(CADRES.size()):
 		# One frame (Frame(i)); scrolls if its controls are taller than the window
 		var defil := ScrollContainer.new()
-		defil.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 		defil.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 		pile.add_child(defil)
 		var cadre := VBoxContainer.new()
@@ -107,7 +147,7 @@ func _construire() -> void:
 		var n := Label.new()
 		n.text = _t("EtiquetteNotes%d" % k)
 		n.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		n.custom_minimum_size = Vector2(500, 0)
+		n.custom_minimum_size = Vector2(LARGEUR_CADRE, 0)
 		n.add_theme_font_size_override("font_size", 11)
 		droite.add_child(n)
 		_notes.append(n)
@@ -115,7 +155,7 @@ func _construire() -> void:
 	_redemarrer.text = _t("EtiquetteAvertissementRedemarrer")
 	_redemarrer.add_theme_color_override("font_color", Color(0.85, 0.1, 0.1))
 	_redemarrer.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_redemarrer.custom_minimum_size = Vector2(500, 0)
+	_redemarrer.custom_minimum_size = Vector2(LARGEUR_CADRE, 0)
 	_redemarrer.visible = false
 	droite.add_child(_redemarrer)
 
@@ -137,6 +177,7 @@ func _construire() -> void:
 
 ## TreeViewOptions_NodeClick: one frame, and the notes of that frame
 func _selectionner(j: int) -> void:
+	_cadre_choisi = j
 	for i in range(_cadres.size()):
 		_cadres[i].get_parent().visible = i == j
 	if _notes.size() < 3:
@@ -150,6 +191,8 @@ func _selectionner(j: int) -> void:
 func _case(cadre: int, nom: String, legende: String) -> CheckBox:
 	var c := CheckBox.new()
 	c.text = legende
+	c.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	c.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	c.button_pressed = bool(_valeurs.get(nom, false))
 	c.toggled.connect(func(b: bool) -> void:
 		_valeurs[nom] = b
@@ -161,19 +204,19 @@ func _case(cadre: int, nom: String, legende: String) -> CheckBox:
 
 func _curseur(cadre: int, nom: String, legende: String, mini: int, maxi: int, affichage: Callable) -> HSlider:
 	var ligne := HBoxContainer.new()
-	var l := Label.new()
-	l.text = legende
-	l.custom_minimum_size = Vector2(150, 0)
-	ligne.add_child(l)
+	ligne.add_child(_legende(legende))
 	var s := HSlider.new()
 	s.min_value = mini
 	s.max_value = maxi
 	s.step = 1
 	s.value = clampi(int(_valeurs.get(nom, mini)), mini, maxi)
-	s.custom_minimum_size = Vector2(200, 0)
+	s.custom_minimum_size = Vector2(160, 0)
+	s.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	s.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	ligne.add_child(s)
 	var val := Label.new()
 	val.text = affichage.call(int(s.value))
+	val.custom_minimum_size = Vector2(64, 0)
 	ligne.add_child(val)
 	s.value_changed.connect(func(x: float) -> void:
 		_valeurs[nom] = int(x)
@@ -185,11 +228,14 @@ func _curseur(cadre: int, nom: String, legende: String, mini: int, maxi: int, af
 
 func _liste(cadre: int, nom: String, legende: String, choix: Array) -> OptionButton:
 	var ligne := HBoxContainer.new()
-	var l := Label.new()
-	l.text = legende
-	l.custom_minimum_size = Vector2(150, 0)
-	ligne.add_child(l)
+	ligne.add_child(_legende(legende))
 	var o := OptionButton.new()
+	# long choices ("DirectMusic.   (Rapide, ne lit que les MIDI)") are cut
+	# in the button and shown whole in its list
+	o.clip_text = true
+	o.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	o.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	o.custom_minimum_size = Vector2(160, 0)
 	for c in choix:
 		o.add_item(str(c))
 	var i: int = int(_valeurs.get(nom, 0))
@@ -201,6 +247,16 @@ func _liste(cadre: int, nom: String, legende: String, choix: Array) -> OptionBut
 	ligne.add_child(o)
 	_cadres[cadre].add_child(ligne)
 	return o
+
+
+## The caption left of a slider or a list: a fixed column, wrapped if longer
+func _legende(texte: String) -> Label:
+	var l := Label.new()
+	l.text = texte
+	l.custom_minimum_size = Vector2(170, 0)
+	l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	l.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	return l
 
 
 func _bouton(cadre: int, legende: String, action: Callable) -> void:
@@ -236,7 +292,7 @@ func _remplir_cadres() -> void:
 		note.text = _tl("Le jeu tourne dans l'onglet Jeu de l'éditeur Godot : le plein écran et la taille de la fenêtre n'y changent rien. Désactivez « Intégrer le jeu à la prochaine exécution » dans l'onglet Jeu, ou lancez le jeu hors de l'éditeur.",
 			"The game runs in the Godot editor's Game tab: full screen and window size have no effect there. Turn off \"Embed Game on Next Play\" in the Game tab, or run the game outside the editor.")
 		note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		note.custom_minimum_size = Vector2(480, 0)
+		note.custom_minimum_size = Vector2(LARGEUR_CADRE - 20.0, 0)
 		note.add_theme_color_override("font_color", Color(0.95, 0.45, 0.2))
 		_cadres[2].add_child(note)
 	_case(2, "CheckModeFenetre", _tl("Plein écran", "Full screen"))
@@ -272,6 +328,7 @@ func _remplir_cadres() -> void:
 	_case(4, "CheckMessagesAfficher", _t("EtiquetteAfficherInformations"))
 	var details := Label.new()
 	details.text = _t("BandeDetailsInformations")
+	details.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_cadres[4].add_child(details)
 	_case(4, "CheckMessagesAfficherConseil", _t("EtiquetteInformationsConseil"))
 	_bouton(4, _t("BoutonInformationsConseil"), _consulter_conseils)
@@ -284,6 +341,7 @@ func _remplir_cadres() -> void:
 	_liste(5, "ComboPathfinding", _t("EtiquettePathfinding1"), [_t("OptionPathfinding1"), _t("OptionPathfinding2"), _t("OptionPathfinding3")])
 	var pf := Label.new()
 	pf.text = _t("EtiquettePathfinding2")
+	pf.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_cadres[5].add_child(pf)
 	_case(5, "CheckAfficherDegats", _t("EtiquettePersonnagesDegats"))
 	_case(5, "CheckAfficherFantomes0", _t("EtiquettePersonnagesFantomes1"))
@@ -308,9 +366,7 @@ func _remplir_cadres() -> void:
 	_case(9, "CheckReseauActif", _t("EtiquetteReseauActif"))
 	_case(9, "CheckOuverturePort", _t("EtiquetteOuverturePort"))
 	var url := HBoxContainer.new()
-	var lu := Label.new()
-	lu.text = _t("EtiquetteURL_Serveur")
-	url.add_child(lu)
+	url.add_child(_legende(_t("EtiquetteURL_Serveur")))
 	var txt := LineEdit.new()
 	txt.text = str(_valeurs.get("TxtURL_Serveur", ""))
 	txt.size_flags_horizontal = Control.SIZE_EXPAND_FILL

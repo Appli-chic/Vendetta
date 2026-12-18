@@ -295,7 +295,10 @@ func _construire_personnage(parent: Control) -> void:
 	c.name = _t("BandeChargerPersonnage", "Charger personnage")
 	_onglets_perso.add_child(c)
 	_etiquette(c, _t("CadreSelectionnerPersonnage"))
+	# The free height goes to the character list (1 part) and to the
+	# Compétences / Bestiaire / Trésors tabs at the bottom of the card (2 parts)
 	var hl := HBoxContainer.new()
+	hl.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	c.add_child(hl)
 	_lst_perso = _liste(hl, 110)
 	_lst_perso.select_mode = ItemList.SELECT_MULTI   # MultiSelect = 2 (extended)
@@ -312,6 +315,8 @@ func _construire_personnage(parent: Control) -> void:
 	_btn_supprimer.pressed.connect(_supprimer_perso)
 	vb.add_child(_btn_supprimer)
 	_fiche = VBoxContainer.new()
+	_fiche.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_fiche.size_flags_stretch_ratio = 2.0
 	c.add_child(_fiche)
 	var ht := HBoxContainer.new()
 	_fiche.add_child(ht)
@@ -746,6 +751,7 @@ func _construire_cadre_monde() -> void:
 	_curseur(g, "hauteur", _t("EtiquetteMondeHauteur", "Hauteur :"), func(v: int) -> void: param.hauteur.z = v)
 	_curseur(g, "arbres", _t("EtiquetteMondeRessourcesNombre", "Ressources :"), func(v: int) -> void: param.nombre_arbres.z = v)
 	_cadre_carte_chargee = HBoxContainer.new()
+	_cadre_carte_chargee.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	_cadre_monde.add_child(_cadre_carte_chargee)
 	_lst_cartes = _liste(_cadre_carte_chargee, 110)
 	_lst_cartes.custom_minimum_size.x = 150
@@ -983,6 +989,8 @@ func _rafraichir() -> void:
 	_opt_carte[1].disabled = not param.option_carte_choisir_active
 	_cadre_carte_generee.visible = param.option_carte == 0
 	_cadre_carte_chargee.visible = param.option_carte == 1
+	# A loaded map's list shares the free height with the fiefs / armies
+	_cadre_monde.size_flags_vertical = Control.SIZE_EXPAND_FILL if param.option_carte == 1 else Control.SIZE_FILL
 	_remplir_liste(_lst_cartes, param.cartes, param.carte)
 	var ap: String = param.apercu_carte()
 	_img_carte.texture = load(ap) as Texture2D if ap != "" else null

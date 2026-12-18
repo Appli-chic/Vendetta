@@ -461,6 +461,11 @@ func _fermer_options() -> void:
 
 # ================================================================ windows
 func _center_modal(p: Control) -> void:
+	# A dialog sits over a page full of text: the theme's 95 % panel let it
+	# show through, so dialogs get an opaque background
+	var fond := ThemeFactory.COL_PANEL
+	fond.a = 1.0
+	p.add_theme_stylebox_override("panel", ThemeFactory.make_box(fond, ThemeFactory.COL_GOLD_DIM, 2, 6, 8))
 	p.grow_horizontal = Control.GROW_DIRECTION_BOTH
 	p.grow_vertical = Control.GROW_DIRECTION_BOTH
 	_recenter_modal(p)
