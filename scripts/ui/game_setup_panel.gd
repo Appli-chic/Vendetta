@@ -8,7 +8,6 @@ extends PanelContainer
 ## FrmParam's PopupMenu calls do.
 
 signal launch_requested()
-signal closed()
 signal open_char_creator_requested(selected_name: String)
 signal open_races_requested()
 signal open_options_requested()
@@ -113,7 +112,7 @@ func _process(delta: float) -> void:
 			_apercu.queue_redraw()
 
 
-## FrmChargement.CmdChoix(1..5): the tab, then FrmParam.Show
+## One of the game tabs (Campagne ... Charger partie), FrmParam shown
 func open_tab(i: int) -> void:
 	_selectionner_onglet(i)
 	show()
@@ -128,14 +127,14 @@ func refresh_all() -> void:
 	_rafraichir()
 
 
-## FrmChargement.TxtNom_Change: FrmParam.TxtNomPerso = TxtNom, returns LblErreurNom
+## TxtNomPerso = n, returns LblErreurNom
 func definir_nom_nouveau(n: String) -> String:
 	_txt_nom.text = n
 	_rafraichir_nouveau()
 	return param.erreur_nom
 
 
-## FrmChargement.LstRaces_Click: FrmParam.LstRaces.ListIndex
+## FrmInfoRaces.LstRaces_Click: FrmParam.LstRaces.ListIndex
 func choisir_race_nouveau(i: int) -> void:
 	param.choisir_race(i)
 	_rafraichir_nouveau()
@@ -164,16 +163,10 @@ func _construire() -> void:
 	racine.add_child(h)
 	_construire_personnage(h)
 	_construire_monde(h)
-	# CmdRetour / CmdCommencer (+ the MDIFrmMain menus the port shows as buttons)
+	# CmdCommencer (+ the MDIFrmMain menus the port shows as buttons). No
+	# CmdRetour: FrmChargement, where it led, is not in the port
 	var bas := HBoxContainer.new()
 	racine.add_child(bas)
-	var retour := Button.new()
-	retour.text = _t("BoutonRetour", "Retour")
-	retour.custom_minimum_size = Vector2(120, 34)
-	retour.pressed.connect(func() -> void:
-		hide()
-		closed.emit())
-	bas.add_child(retour)
 	for d in [[_t("MenuAideRaces", "Races"), open_races_requested], [_t("MenuOptions", "Options"), open_options_requested],
 			[_t("MenuAide", "?"), open_help_requested]]:
 		var b := Button.new()

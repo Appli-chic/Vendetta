@@ -30,7 +30,7 @@ func _run_all() -> void:
 	_test_audio_system()
 	_test_gameplay_fixes()
 	await _test_scenes_instantiation()
-	await _test_frm_chargement()
+	await _test_menu_principal()
 	AIScript.clear_cache()
 
 	if _failures.is_empty():
@@ -1200,53 +1200,40 @@ func _test_param_partie() -> void:
 	SaveManager.save_settings()
 
 
-func _test_frm_chargement() -> void:
-	print("[6b] FrmChargement: Afficher flag, the 8 buttons, the creation wizard, MDI menus...")
+func _test_menu_principal() -> void:
+	print("[6b] Main menu: FrmParam at once, MDI menus, FrmInfoRaces, FrmApparence...")
 	GameDB.set_language(0)
 	var sauve_settings: Dictionary = SaveManager.settings.duplicate(true)
 	var sauve_ini: Dictionary = SaveManager.options_ini.duplicate(true)
-	var menu_script: Script = load("res://scripts/ui/main_menu.gd")
-	SaveManager.options_ini.erase(GameDB.lang_dir + "Fenetre_Menu.ini")
 	var main_ps: PackedScene = load("res://scenes/main.tscn") as PackedScene
 	var m: Node = main_ps.instantiate()
 	get_tree().root.add_child(m)
 	await get_tree().process_frame
-	_assert(not m.afficher_chargement(), "The shipped Fenetre_Menu.ini has Afficher = 0")
-	_assert(m._setup_panel.visible and not m._chargement_frame.visible, "Afficher = 0: Rafraichir_Boutons hides FrmChargement and shows FrmParam")
+	# No FrmChargement: the menu opens on FrmParam, which has no Retour button
+	_assert(m._setup_panel.visible, "The menu opens on FrmParam")
+	_assert(not "_chargement_frame" in m, "FrmChargement (8 buttons, wizard) is gone")
+	var retour_vu := false
+	for b in m._setup_panel.find_children("*", "Button", true, false):
+		if (b as Button).text == GameDB.tr_ui("BoutonRetour", "Retour").replace("&", ""):
+			retour_vu = true
+	_assert(not retour_vu, "FrmParam has no Retour button")
+	_assert(not m._setup_panel.has_signal("closed"), "FrmParam cannot be closed to another screen")
 	_assert(not m.find_children("*", "MenuBar", true, false).is_empty(), "The MDIFrmMain menu bar is there")
-	# CmdRetour: back to FrmChargement, Afficher = True (kept for the next launch)
-	m._show_chargement()
-	_assert(m._chargement_frame.visible and not m._setup_panel.visible and m.afficher_chargement(), "CmdRetour shows FrmChargement and sets Afficher")
-	var heros: bool = not m._setup_panel.param.persos.is_empty()
-	for i in range(1, 6):
-		var b: Button = m._carte.find_child("CmdChoix%d" % i, true, false)
-		_assert(b != null and b.disabled == not heros, "CmdChoix(%d) is enabled only with heroes" % i)
-	# The wizard: a random name the first time
-	menu_script.set("_nom_change", false)
-	menu_script.set("_wiz_race", -1)
-	m._cmd_choix(0)
-	_assert(m._etape == 1 and str(menu_script.get("_txt_nom")) != "", "CmdChoix(0) opens step 1 with a random name")
-	_assert(m._carte.find_child("CmdChoix3", true, false) == null and (m._carte.find_child("CmdChoix0", true, false) as Button).disabled, "During the wizard CmdChoix(1..6) are hidden and CmdChoix(0) greyed")
-	m._txt_nom_change("a:b")
-	_assert((m._carte.find_child("CmdEtapeSuivant", true, false) as Button).disabled, "An invalid name disables Suite")
+	m._open_options_modal()
+	m._options_modal._ok()
+	_assert(m._setup_panel.visible and not m._options_modal.visible, "Closing the options shows FrmParam again")
+	# A hero from the Nouveau personnage frame (the wizard did the same)
 	SaveManager.delete_character("Zzwizard")
 	m._setup_panel.param.actualiser_liste_persos()
-	m._txt_nom_change("zzwizard")
-	_assert(not (m._carte.find_child("CmdEtapeSuivant", true, false) as Button).disabled, "A valid name enables Suite")
-	m._cmd_etape(1)
-	_assert(m._etape == 2 and m._setup_panel.param.race == 0, "Step 2: the race list starts on its first race")
-	m._cmd_etape(1)
-	_assert(m._etape == 3 and m._carte.find_child("CmdEtapeFin", true, false) != null, "Step 3 shows Terminer")
-	m._cmd_etape(2)
-	_assert(m._etape == 0 and SaveManager.has_character("Zzwizard"), "Terminer creates the hero (capitalised) and returns to the buttons")
-	# The name stays in TxtNom: the next creation starts with "name already taken"
-	m._cmd_choix(0)
-	_assert(str(menu_script.get("_txt_nom")) == "zzwizard" and m._setup_panel.param.erreur_nom == GameDB.tr_ui("ErreurNomPersonnage3"), "TxtNom keeps the last name, now refused (NomChange)")
-	m._cmd_choix(7)
-	_assert(m._etape == 0 and is_instance_valid(get_tree().root) and m.is_inside_tree(), "CmdChoix(7) during the wizard cancels it instead of quitting")
-	# A mode button: FrmParam on that tab, Afficher off
-	m._cmd_choix(3)
-	_assert(m._setup_panel.visible and m._setup_panel.param.type_partie == ParamPartie.NOUVELLE_BATAILLE and not m.afficher_chargement(), "CmdChoix(3) opens FrmParam on Champ de bataille and clears Afficher")
+	m._setup_panel.definir_nom_nouveau("zzwizard")
+	_assert(m._setup_panel.param.erreur_nom == "", "A valid name")
+	m._setup_panel.creer_perso()
+	_assert(SaveManager.has_character("Zzwizard"), "CmdCreerPerso creates the hero (capitalised)")
+	m._setup_panel.definir_nom_nouveau("zzwizard")
+	_assert(m._setup_panel.param.erreur_nom == GameDB.tr_ui("ErreurNomPersonnage3"), "The same name is then refused")
+	# A game tab
+	m._open_setup(ParamPartie.NOUVELLE_BATAILLE)
+	_assert(m._setup_panel.visible and m._setup_panel.param.type_partie == ParamPartie.NOUVELLE_BATAILLE, "FrmParam opens on Champ de bataille")
 	# MenuMonde follows the tab
 	m._setup_panel.open_tab(ParamPartie.CHARGER_SCENARIO)
 	m._setup_panel.actualiser_menus()
@@ -1301,7 +1288,7 @@ func _test_frm_chargement() -> void:
 	# FrmApparence (CmdApparence): FrmParam hides, one list per category, Unload saves
 	m._setup_panel.refresh_all()
 	var iz: int = pr.persos.find("Zzwizard")
-	_assert(iz >= 0, "The wizard hero is in FrmParam's list")
+	_assert(iz >= 0, "The new hero is in FrmParam's list")
 	if iz >= 0:
 		pr.cliquer_perso(iz)
 		var nc: int = int(VB.race(pr.perso.race_idx).get("appearance_categories", 0))
@@ -1341,9 +1328,6 @@ func _test_frm_chargement() -> void:
 	if r_sans >= 0 and r_sans < GameDB.races.size():
 		_assert(int(GameDB.races[r_sans]["attack_effect"]) == 0 and int(GameDB.races[r_sans]["attack_resistance"]) == 0, "A race without EffetAttaque/AttaqueResistance hits with effect 0 and resistance 0")
 	SaveManager.delete_character("Zzwizard")
-	menu_script.set("_nom_change", false)
-	menu_script.set("_txt_nom", "")
-	menu_script.set("_wiz_race", -1)
 	m.queue_free()
 	await get_tree().process_frame
 	SaveManager.settings = sauve_settings
