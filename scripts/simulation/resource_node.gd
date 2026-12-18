@@ -34,11 +34,19 @@ func set_terrain_resource_type(terrain_res_idx: int) -> void:
 	qty = max_qty
 
 
+## Definir_Type_Aleatoire
 func set_random_type() -> void:
-	if GameDB.terrain_resources.is_empty():
+	var n: int = GameDB.terrain_resources.size()
+	if n <= 0:
 		return
-	var idx: int = randi() % GameDB.terrain_resources.size()
+	var idx: int = VB.clng(VB.rnd() * n)
+	if idx >= n:
+		idx = 0
 	set_terrain_resource_type(idx)
+
+
+func is_visible() -> bool:
+	return qty > 0.0
 
 
 func to_dict() -> Dictionary:

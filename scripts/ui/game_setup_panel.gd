@@ -1,9 +1,11 @@
 class_name GameSetupPanel
 extends PanelContainer
-## Faithful 1-for-1 recreation of Vendetta's FrmParam unified setup window:
-## Left: Multi-hero checklist, animated hero preview, stats, Create/Appearance/Delete/Select All.
-## Right: Exact 5 tabs in original order (Campaign, Custom World, Battlefield, Scenarios, Load Save).
-## Bottom: <- Retour & Jouer buttons.
+## FrmParam view. ParamPartie (param) holds the state and runs the handlers;
+## this panel only shows it. Left: TabStripPersonnage (new hero / load heroes,
+## hero card, Apparence/IA and Compétences/Bestiaire/Trésors tabs). Right:
+## TabStripMonde2 (Campagne, Monde personnalisé, Champ de bataille, Charger
+## scénario, Charger partie). The MDIFrmMain menus open on right clicks, as
+## FrmParam's PopupMenu calls do.
 
 signal launch_requested()
 signal closed()
@@ -11,736 +13,1257 @@ signal open_char_creator_requested(selected_name: String)
 signal open_races_requested()
 signal open_options_requested()
 signal open_help_requested()
+signal quit_requested()
+signal about_requested()
 
-var _tabs: TabContainer
+var param: ParamPartie = ParamPartie.new()
 var _composer: AppearanceComposer = AppearanceComposer.new()
+var _maj: bool = false   # refreshing the controls (VB: EnregistrerPerso = False)
 
-# Left: Multi-Hero FrmParam Panel
-var _hero_checks_box: VBoxContainer
-var _hero_checkboxes: Array[CheckBox] = []
-var _active_hero_name: String = ""
-var _hero_portrait: TextureRect
-var _hero_preview_ctrl: Control
-var _hero_stats_lbl: Label
-var _hero_preview_step: int = 0
-var _hero_anim_accum: float = 0.0
+# --- personnage
+var _onglets_perso: TabContainer
+var _txt_nom: LineEdit
+var _lbl_erreur_nom: Label
+var _lst_races: ItemList
+var _lbl_race_description: Label
+var _opt_sexe: Array[CheckBox] = []
+var _lbl_sexe_impose: Label
+var _btn_creer: Button
+var _lst_perso: ItemList
+var _lbl_nombre_persos: Label
+var _btn_supprimer: Button
+var _fiche: Control
+var _lbl_nom: Label
+var _lbl_verrou: Label
+var _lbl_ia: Label
+var _lbl_infos: Label
+var _combo_equipe: OptionButton
+var _lbl_carac: Array[Label] = []
+var _apercu: Control
+var _pas_apercu: int = 0
+var _temps_apercu: float = 0.0
+var _onglets_fichiers: TabContainer
+var _opt_apparence: Array[CheckBox] = []
+var _btn_apparence: Button
+var _lst_fichiers_apparence: ItemList
+var _opt_ia: Array[CheckBox] = []
+var _lst_ia: ItemList
+var _onglets_comp: TabContainer
+var _lst_competences: ItemList
+var _lst_bestiaire: ItemList
+var _boite_tresors: VBoxContainer
+var _lbl_fortune: Label
+var _menu_perso: PopupMenu
+var _menu_competences: PopupMenu
+var _menu_options: PopupMenu
+var _menus: Array[PopupMenu] = []
 
-# Custom world controls
-var _map_mode_opt: OptionButton
-var _premade_list: OptionButton
-var _map_preview_rect: TextureRect
-var _map_desc_lbl: Label
-var _size_opt: OptionButton
-var _relief_opt: OptionButton
-var _res_density_opt: OptionButton
-var _start_age_opt: OptionButton
-var _start_res_opt: OptionButton
-var _age_speed_opt: OptionButton
-var _resurrect_opt: OptionButton
-var _day_night_chk: CheckBox
-var _fief_rows_box: VBoxContainer
+# --- monde
+var _onglets_monde: TabContainer
+var _pages: Array[VBoxContainer] = []
+var _lst_campagnes: ItemList
+var _lst_scenarios_campagne: ItemList
+var _lbl_desc_campagne: Label
+var _lbl_desc_scenario_campagne: Label
+var _cadre_monde: VBoxContainer
+var _opt_carte: Array[CheckBox] = []
+var _cadre_carte_generee: GridContainer
+var _cadre_carte_chargee: HBoxContainer
+var _lst_cartes: ItemList
+var _img_carte: TextureRect
+var _lbl_desc_carte: Label
+var _combos: Dictionary = {}       # name -> OptionButton
+var _curseurs: Dictionary = {}     # name -> [HSlider, Label]
+var _cadre_fiefs: VBoxContainer
+var _lignes_fiefs: Array[HBoxContainer] = []
+var _chk_equilibre: CheckBox
+var _lbl_total: Label
+var _cadre_armees: HBoxContainer
+var _cadre_charger_monde: HBoxContainer
+var _lst_mondes: ItemList
+var _lbl_desc_monde: Label
+var _img_monde: TextureRect
+var _menu_monde: PopupMenu
+var _btn_jouer: Button
 
-# Battlefield controls
-var _bf_p1_opt: OptionButton
-var _bf_p1_cnt: SpinBox
-var _bf_p2_opt: OptionButton
-var _bf_p2_cnt: SpinBox
-var _bf_equip_opt: OptionButton
 
-# Campaign controls
-var _camp_list: ItemList
-var _camp_missions_list: ItemList
-var _camp_desc: RichTextLabel
-
-# Scenario & Save controls
-var _scen_list: ItemList
-var _scen_desc: RichTextLabel
-var _saves_list: ItemList
+static func _t(cle: String, defaut: String = "") -> String:
+	return GameDB.tr_ui(cle, defaut).replace("&", "")
 
 
 func _ready() -> void:
 	custom_minimum_size = Vector2(640, 480)
-	_build_ui()
-	refresh_all()
+	param.charger()
+	_maj = true   # the TabContainers fire tab_changed while their pages are added
+	_construire()
+	_maj = false
+	_rafraichir()
 
 
 func _process(delta: float) -> void:
 	if not visible:
 		return
-	_hero_anim_accum += delta
-	if _hero_anim_accum >= 0.24:
-		_hero_anim_accum = 0.0
-		_hero_preview_step = (_hero_preview_step + 1) % 4
-		if _hero_preview_ctrl != null:
-			_hero_preview_ctrl.queue_redraw()
+	_temps_apercu += delta
+	if _temps_apercu >= 0.24:   # TimerApparence
+		_temps_apercu = 0.0
+		_pas_apercu = (_pas_apercu + 1) % 4
+		if _apercu != null:
+			_apercu.queue_redraw()
 
 
-func open_tab(tab_idx: int) -> void:
-	refresh_all()
-	_tabs.current_tab = clampi(tab_idx, 0, _tabs.get_tab_count() - 1)
+## FrmChargement.CmdChoix(1..5): the tab, then FrmParam.Show
+func open_tab(i: int) -> void:
+	_selectionner_onglet(i)
 	show()
 
 
-func _build_ui() -> void:
-	var root_v := VBoxContainer.new()
-	root_v.add_theme_constant_override("separation", 6)
-	add_child(root_v)
-
-	var main_h := HBoxContainer.new()
-	main_h.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	main_h.add_theme_constant_override("separation", 10)
-	root_v.add_child(main_h)
-
-	# LEFT PANEL: Hero List + Preview + Stats (FrmParam FrameChargerPersonnage)
-	var left_card := PanelContainer.new()
-	left_card.custom_minimum_size = Vector2(330, 0)
-	main_h.add_child(left_card)
-	var lv := VBoxContainer.new()
-	lv.add_theme_constant_override("separation", 6)
-	left_card.add_child(lv)
-
-	var l_hdr := Label.new()
-	l_hdr.text = GameDB.tr_ui("TitrePersonnages", "Sélectionnez un ou plusieurs personnages")
-	l_hdr.add_theme_color_override("font_color", ThemeFactory.COL_GOLD)
-	lv.add_child(l_hdr)
-
-	var char_scroll := ScrollContainer.new()
-	char_scroll.custom_minimum_size = Vector2(0, 175)
-	char_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	lv.add_child(char_scroll)
-	_hero_checks_box = VBoxContainer.new()
-	_hero_checks_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	char_scroll.add_child(_hero_checks_box)
-
-	var h_btns := HBoxContainer.new()
-	h_btns.add_theme_constant_override("separation", 4)
-	lv.add_child(h_btns)
-	var fr: bool = GameDB.lang_idx == 0
-
-	var b_sel_all := Button.new()
-	b_sel_all.text = "Tout" if fr else "All"
-	b_sel_all.pressed.connect(_on_select_all_heroes)
-	h_btns.add_child(b_sel_all)
-
-	var b_create := Button.new()
-	b_create.text = "Créer" if fr else "Create"
-	b_create.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	b_create.pressed.connect(func() -> void: open_char_creator_requested.emit(""))
-	h_btns.add_child(b_create)
-
-	var b_app := Button.new()
-	b_app.text = "Apparence" if fr else "Customize"
-	b_app.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	b_app.pressed.connect(func() -> void: open_char_creator_requested.emit(_active_hero_name))
-	h_btns.add_child(b_app)
-
-	var b_del := Button.new()
-	b_del.text = "Suppr." if fr else "Del"
-	b_del.pressed.connect(_on_delete_active_hero)
-	h_btns.add_child(b_del)
-
-	lv.add_child(HSeparator.new())
-
-	# Active hero visual preview & stats
-	var prev_h := HBoxContainer.new()
-	prev_h.add_theme_constant_override("separation", 10)
-	lv.add_child(prev_h)
-	_hero_portrait = TextureRect.new()
-	_hero_portrait.custom_minimum_size = Vector2(72, 72)
-	_hero_portrait.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-	prev_h.add_child(_hero_portrait)
-	_hero_preview_ctrl = Control.new()
-	_hero_preview_ctrl.custom_minimum_size = Vector2(64, 72)
-	_hero_preview_ctrl.draw.connect(_draw_hero_preview)
-	prev_h.add_child(_hero_preview_ctrl)
-
-	_hero_stats_lbl = Label.new()
-	_hero_stats_lbl.custom_minimum_size = Vector2(0, 150)
-	_hero_stats_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	lv.add_child(_hero_stats_lbl)
-
-	# RIGHT PANEL: Exact 5 FrmParam World Tabs
-	_tabs = TabContainer.new()
-	_tabs.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_tabs.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	main_h.add_child(_tabs)
-
-	_build_campaign_tab()     # 0: Campagne
-	_build_custom_tab()       # 1: Monde personnalisé
-	_build_battlefield_tab()  # 2: Champ de bataille
-	_build_scenario_tab()     # 3: Charger scénario
-	_build_save_tab()         # 4: Charger partie
-
-	# BOTTOM ROW: <- Retour | Jouer
-	var foot_h := HBoxContainer.new()
-	root_v.add_child(foot_h)
-	var btn_back := Button.new()
-	btn_back.custom_minimum_size = Vector2(140, 36)
-	btn_back.text = "<- " + ("Retour" if fr else "Back")
-	btn_back.pressed.connect(func() -> void:
-		hide()
-		closed.emit()
-	)
-	foot_h.add_child(btn_back)
-
-	for ub_spec in [
-		["Races", func() -> void: open_races_requested.emit()],
-		["Options", func() -> void: open_options_requested.emit()],
-		["Aide" if fr else "Help", func() -> void: open_help_requested.emit()],
-	]:
-		var ub := Button.new()
-		ub.custom_minimum_size = Vector2(84, 36)
-		ub.text = str(ub_spec[0])
-		var ucb: Callable = ub_spec[1]
-		ub.pressed.connect(ucb)
-		foot_h.add_child(ub)
-
-	var spacer := Control.new()
-	spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	foot_h.add_child(spacer)
-
-	var btn_launch := Button.new()
-	btn_launch.custom_minimum_size = Vector2(180, 36)
-	btn_launch.text = "Jouer ->" if fr else "Play ->"
-	btn_launch.pressed.connect(_on_launch_pressed)
-	foot_h.add_child(btn_launch)
+## The hero list changed outside (FrmApparence)
+func refresh_all() -> void:
+	param.actualiser_liste_persos()
+	if param.persos.size() > 0:
+		param.selection[clampi(param.indice_perso, 0, param.persos.size() - 1)] = true
+		param.cliquer_perso(clampi(param.indice_perso, 0, param.persos.size() - 1))
+	_rafraichir()
 
 
-func _build_custom_tab() -> void:
+## FrmChargement.TxtNom_Change: FrmParam.TxtNomPerso = TxtNom, returns LblErreurNom
+func definir_nom_nouveau(n: String) -> String:
+	_txt_nom.text = n
+	_rafraichir_nouveau()
+	return param.erreur_nom
+
+
+## FrmChargement.LstRaces_Click: FrmParam.LstRaces.ListIndex
+func choisir_race_nouveau(i: int) -> void:
+	param.choisir_race(i)
+	_rafraichir_nouveau()
+
+
+## CmdCreerPerso_Click (TxtNomPerso = "" once the hero is saved)
+func creer_perso() -> void:
+	if param.creer_perso(_txt_nom.text) != "":
+		_txt_nom.text = ""
+	_rafraichir()
+
+
+## Form_Unload (the values are kept for the next session)
+func enregistrer() -> void:
+	param.enregistrer()
+
+
+# ================================================================ construction
+func _construire() -> void:
+	var racine := VBoxContainer.new()
+	racine.add_theme_constant_override("separation", 6)
+	add_child(racine)
 	var h := HBoxContainer.new()
-	h.name = GameDB.tr_ui("BandePersonnaliser", "Monde personnalisé")
+	h.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	h.add_theme_constant_override("separation", 10)
-	_tabs.add_child(h)
-
-	var left := VBoxContainer.new()
-	left.custom_minimum_size = Vector2(310, 0)
-	left.add_theme_constant_override("separation", 5)
-	h.add_child(left)
-
-	_map_mode_opt = OptionButton.new()
-	_map_mode_opt.add_item("Générer carte procédurale" if GameDB.lang_idx == 0 else "Procedural World", 0)
-	_map_mode_opt.add_item("Carte précréée (Cartes/)" if GameDB.lang_idx == 0 else "Pre-made Map (Cartes/)", 1)
-	_map_mode_opt.item_selected.connect(func(_i: int) -> void: _update_map_mode_vis())
-	left.add_child(_map_mode_opt)
-
-	_premade_list = OptionButton.new()
-	_premade_list.item_selected.connect(func(_i: int) -> void: _update_premade_preview())
-	left.add_child(_premade_list)
-
-	var prev_h := HBoxContainer.new()
-	left.add_child(prev_h)
-	_map_preview_rect = TextureRect.new()
-	_map_preview_rect.custom_minimum_size = Vector2(100, 100)
-	_map_preview_rect.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-	prev_h.add_child(_map_preview_rect)
-	_map_desc_lbl = Label.new()
-	_map_desc_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_map_desc_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	prev_h.add_child(_map_desc_lbl)
-
-	var grid := GridContainer.new()
-	grid.columns = 2
-	grid.add_theme_constant_override("h_separation", 8)
-	grid.add_theme_constant_override("v_separation", 4)
-	left.add_child(grid)
-
-	_size_opt = _add_grid_opt(grid, "Taille:" if GameDB.lang_idx == 0 else "Size:")
-	_size_opt.item_selected.connect(_on_size_selected)
-
-	_relief_opt = _add_grid_opt(grid, "Relief:")
-	_res_density_opt = _add_grid_opt(grid, "Ressources:" if GameDB.lang_idx == 0 else "Resources:")
-
-	_start_age_opt = _add_grid_opt(grid, "Époque départ:" if GameDB.lang_idx == 0 else "Starting Age:")
-	_start_res_opt = _add_grid_opt(grid, "Ressources départ:" if GameDB.lang_idx == 0 else "Start Resources:")
-	_age_speed_opt = _add_grid_opt(grid, "Vitesse époques:" if GameDB.lang_idx == 0 else "Age Speed:")
-	_resurrect_opt = _add_grid_opt(grid, "Résurrections:" if GameDB.lang_idx == 0 else "Resurrections:")
-	for rv in [["Illimité", -1], ["0", 0], ["1", 1], ["3", 3], ["5", 5], ["10", 10]]:
-		_resurrect_opt.add_item(str(rv[0]), int(rv[1]))
-
-	_day_night_chk = CheckBox.new()
-	_day_night_chk.text = "Cycle Jour / Nuit" if GameDB.lang_idx == 0 else "Day / Night Cycle"
-	left.add_child(_day_night_chk)
-
-	var right := VBoxContainer.new()
-	right.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	right.add_theme_constant_override("separation", 6)
-	h.add_child(right)
-
-	var fief_hdr := HBoxContainer.new()
-	right.add_child(fief_hdr)
-	var fl := Label.new()
-	fl.text = "Fiefs / Peuples :" if GameDB.lang_idx == 0 else "Fiefs / Peoples:"
-	fl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	fief_hdr.add_child(fl)
-	var add_f_btn := Button.new()
-	add_f_btn.text = "+ Fief"
-	add_f_btn.pressed.connect(_on_add_fief)
-	fief_hdr.add_child(add_f_btn)
-	var bal_btn := Button.new()
-	bal_btn.text = "Équilibrer" if GameDB.lang_idx == 0 else "Balance"
-	bal_btn.pressed.connect(_on_balance_fiefs)
-	fief_hdr.add_child(bal_btn)
-
-	var scroll := ScrollContainer.new()
-	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	right.add_child(scroll)
-	_fief_rows_box = VBoxContainer.new()
-	_fief_rows_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	scroll.add_child(_fief_rows_box)
+	racine.add_child(h)
+	_construire_personnage(h)
+	_construire_monde(h)
+	# CmdRetour / CmdCommencer (+ the MDIFrmMain menus the port shows as buttons)
+	var bas := HBoxContainer.new()
+	racine.add_child(bas)
+	var retour := Button.new()
+	retour.text = _t("BoutonRetour", "Retour")
+	retour.custom_minimum_size = Vector2(120, 34)
+	retour.pressed.connect(func() -> void:
+		hide()
+		closed.emit())
+	bas.add_child(retour)
+	for d in [[_t("MenuAideRaces", "Races"), open_races_requested], [_t("MenuOptions", "Options"), open_options_requested],
+			[_t("MenuAide", "?"), open_help_requested]]:
+		var b := Button.new()
+		b.text = str(d[0])
+		b.custom_minimum_size = Vector2(84, 34)
+		var sig: Signal = d[1]
+		b.pressed.connect(func() -> void: sig.emit())
+		bas.add_child(b)
+	var vide := Control.new()
+	vide.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	bas.add_child(vide)
+	_btn_jouer = Button.new()
+	_btn_jouer.text = _t("BoutonJouer", "Jouer")
+	_btn_jouer.custom_minimum_size = Vector2(160, 34)
+	_btn_jouer.pressed.connect(_commencer)
+	bas.add_child(_btn_jouer)
 
 
-func _build_battlefield_tab() -> void:
-	var v := VBoxContainer.new()
-	v.name = GameDB.tr_ui("BandeBataille", "Champ de bataille")
-	v.add_theme_constant_override("separation", 10)
-	_tabs.add_child(v)
+func _etiquette(parent: Control, texte: String) -> Label:
+	var l := Label.new()
+	l.text = texte
+	parent.add_child(l)
+	return l
 
+
+func _liste(parent: Control, hauteur: float = 0.0) -> ItemList:
+	var l := ItemList.new()
+	l.custom_minimum_size = Vector2(0, hauteur)
+	l.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	parent.add_child(l)
+	return l
+
+
+func _radios(parent: Control, legendes: Array, action: Callable) -> Array[CheckBox]:
+	var g := ButtonGroup.new()
+	var out: Array[CheckBox] = []
+	for i in range(legendes.size()):
+		var c := CheckBox.new()
+		c.text = str(legendes[i])
+		c.button_group = g
+		var k: int = i
+		c.pressed.connect(func() -> void:
+			if not _maj:
+				action.call(k))
+		parent.add_child(c)
+		out.append(c)
+	return out
+
+
+# ---------------------------------------------------------------- personnage
+func _construire_personnage(parent: Control) -> void:
+	_onglets_perso = TabContainer.new()
+	_onglets_perso.custom_minimum_size = Vector2(380, 0)
+	parent.add_child(_onglets_perso)
+	_onglets_perso.tab_changed.connect(func(i: int) -> void:
+		if not _maj:
+			param.onglet_personnage = i
+			_rafraichir())
+	# FrameNouveauPersonnage
+	var n := VBoxContainer.new()
+	n.name = _t("BandeNouveauPersonnage", "Nouveau personnage")
+	_onglets_perso.add_child(n)
+	_etiquette(n, _t("CadreCreerPersonnage"))
+	_etiquette(n, _t("CadreNomPersonnage", "Nom :"))
+	var hn := HBoxContainer.new()
+	n.add_child(hn)
+	_txt_nom = LineEdit.new()
+	_txt_nom.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_txt_nom.text_changed.connect(func(_t2: String) -> void: _rafraichir_nouveau())
+	_txt_nom.gui_input.connect(func(e: InputEvent) -> void:
+		# TxtNomPerso_DblClick: a random name for the chosen sex
+		if e is InputEventMouseButton and e.double_click:
+			_txt_nom.text = GameDB.get_random_name(param.feminin)
+			_rafraichir_nouveau())
+	hn.add_child(_txt_nom)
+	_lbl_erreur_nom = _etiquette(n, "")
+	_lbl_erreur_nom.add_theme_color_override("font_color", Color(0.9, 0.2, 0.2))
+	_etiquette(n, _t("CadreRacePersonnage", "Race :"))
+	var hr := HBoxContainer.new()
+	hr.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	n.add_child(hr)
+	_lst_races = _liste(hr, 120)
+	_lst_races.custom_minimum_size.x = 140
+	_lst_races.item_selected.connect(func(i: int) -> void:
+		param.choisir_race(i)
+		_rafraichir_nouveau())
+	_lst_races.item_activated.connect(func(_i: int) -> void: open_races_requested.emit())   # LstRaces_DblClick
+	_lbl_race_description = Label.new()
+	_lbl_race_description.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_lbl_race_description.custom_minimum_size = Vector2(200, 0)
+	_lbl_race_description.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	hr.add_child(_lbl_race_description)
+	_etiquette(n, _t("CadreSexePersonnage", "Sexe :"))
+	var hs := HBoxContainer.new()
+	n.add_child(hs)
+	_opt_sexe = _radios(hs, [_t("BoutonSexePersonnage1", "Masculin"), _t("BoutonSexePersonnage2", "Féminin")],
+		func(i: int) -> void:
+			param.feminin = i == 1
+			_rafraichir_nouveau())
+	_lbl_sexe_impose = _etiquette(n, _t("ErreurSexePersonnage"))
+	_etiquette(n, _t("CadreValidationPersonnage"))
+	_btn_creer = Button.new()
+	_btn_creer.text = _t("BandeNouveauPersonnage", "Créer")
+	_btn_creer.pressed.connect(creer_perso)
+	n.add_child(_btn_creer)
+	_etiquette(n, _t("CadreGenerationPersonnage"))
+	var hg := HBoxContainer.new()
+	n.add_child(hg)
+	for i in range(3):
+		var b := Button.new()
+		b.text = _t("BoutonGenerationPersonnage%d" % (i + 1))
+		var k: int = i
+		b.pressed.connect(func() -> void:
+			param.generer_persos(k)
+			_rafraichir())
+		hg.add_child(b)
+
+	# FrameChargerPersonnage
+	var c := VBoxContainer.new()
+	c.name = _t("BandeChargerPersonnage", "Charger personnage")
+	_onglets_perso.add_child(c)
+	_etiquette(c, _t("CadreSelectionnerPersonnage"))
+	var hl := HBoxContainer.new()
+	c.add_child(hl)
+	_lst_perso = _liste(hl, 110)
+	_lst_perso.select_mode = ItemList.SELECT_MULTI   # MultiSelect = 2 (extended)
+	_lst_perso.multi_selected.connect(func(i: int, _sel: bool) -> void: _clic_perso(i))
+	_lst_perso.item_selected.connect(func(i: int) -> void: _clic_perso(i))
+	_lst_perso.item_clicked.connect(func(_i: int, pos: Vector2, bouton: int) -> void:
+		if bouton == MOUSE_BUTTON_RIGHT:
+			_popup(_menu_perso, _lst_perso, pos))
+	var vb := VBoxContainer.new()
+	hl.add_child(vb)
+	_lbl_nombre_persos = _etiquette(vb, "")
+	_btn_supprimer = Button.new()
+	_btn_supprimer.text = _t("MenuPersonnageSupprimer", "Supprimer")
+	_btn_supprimer.pressed.connect(_supprimer_perso)
+	vb.add_child(_btn_supprimer)
+	_fiche = VBoxContainer.new()
+	c.add_child(_fiche)
+	var ht := HBoxContainer.new()
+	_fiche.add_child(ht)
+	_lbl_nom = _etiquette(ht, "")
+	_lbl_nom.add_theme_color_override("font_color", ThemeFactory.COL_GOLD)
+	_lbl_verrou = _etiquette(ht, "")
+	_lbl_ia = _etiquette(ht, _t("EtiquetteIA", "IA"))
+	_lbl_ia.tooltip_text = _t("EtiquetteIAInfoBulle")
+	_lbl_ia.mouse_filter = Control.MOUSE_FILTER_PASS
+	var hi := HBoxContainer.new()
+	_fiche.add_child(hi)
+	_apercu = Control.new()
+	_apercu.custom_minimum_size = Vector2(64, 72)
+	_apercu.draw.connect(_dessiner_apercu)
+	hi.add_child(_apercu)
+	_lbl_infos = Label.new()
+	_lbl_infos.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	hi.add_child(_lbl_infos)
+	var g := GridContainer.new()
+	g.columns = 4
+	hi.add_child(g)
+	for cle in ["EtiquetteVie", "EtiquetteEnergie", "EtiquetteMagie", "EtiquetteMoral", "EtiquetteAttaque", "EtiquetteDefense"]:
+		_etiquette(g, GameDB.tr_ui(cle) + " :")
+		_lbl_carac.append(_etiquette(g, ""))
+	var he := HBoxContainer.new()
+	_fiche.add_child(he)
+	_etiquette(he, GameDB.tr_ui("EtiquetteEquipe", "Equipe") + " :")
+	_combo_equipe = OptionButton.new()
+	for i in range(param.fiefs.y):
+		_combo_equipe.add_item(str(i + 1))
+	_combo_equipe.item_selected.connect(func(i: int) -> void:
+		if not _maj:
+			param.changer_equipe(i))
+	he.add_child(_combo_equipe)
+
+	_onglets_fichiers = TabContainer.new()
+	_onglets_fichiers.custom_minimum_size = Vector2(0, 110)
+	_onglets_fichiers.tab_changed.connect(func(i: int) -> void:
+		if not _maj:
+			param.fichiers_selection = i)
+	_fiche.add_child(_onglets_fichiers)
+	var pa := VBoxContainer.new()
+	pa.name = _t("BandeApparencePersonnage", "Apparence")
+	_onglets_fichiers.add_child(pa)
+	var hap := HBoxContainer.new()
+	pa.add_child(hap)
+	_opt_apparence = _radios(hap, [_t("ChoixPersonnaliserApparencePersonnage"), _t("ChoixFixerApparencePersonnage")],
+		func(i: int) -> void:
+			param.choisir_apparence(i == 1)
+			_rafraichir_fiche())
+	_btn_apparence = Button.new()
+	_btn_apparence.text = _t("BoutonPersonnaliserApparencePersonnage", "Personnaliser")
+	_btn_apparence.pressed.connect(func() -> void: open_char_creator_requested.emit(param.nom))   # FrmApparence
+	hap.add_child(_btn_apparence)
+	_lst_fichiers_apparence = _liste(pa, 50)
+	_lst_fichiers_apparence.item_selected.connect(func(i: int) -> void:
+		if not _maj:
+			param.choisir_apparence(true, _lst_fichiers_apparence.get_item_text(i))
+			_apercu.queue_redraw())
+	var pi := VBoxContainer.new()
+	pi.name = _t("BandeAIPersonnage", "IA")
+	_onglets_fichiers.add_child(pi)
+	var hia := HBoxContainer.new()
+	pi.add_child(hia)
+	_opt_ia = _radios(hia, [_t("ChoixIA1"), _t("ChoixIA2"), _t("ChoixIA3")], func(i: int) -> void:
+		param.choisir_ia(i)
+		_rafraichir_fiche())
+	_lst_ia = _liste(pi, 50)
+	for f in GameDB.ai_player_list:
+		_lst_ia.add_item(f)
+	_lst_ia.item_selected.connect(func(i: int) -> void:
+		if not _maj:
+			param.choisir_ia(1 if not param.perso.choose_ai_script else 2, _lst_ia.get_item_text(i)))
+	_lst_ia.item_clicked.connect(func(_i: int, pos: Vector2, bouton: int) -> void:
+		if bouton == MOUSE_BUTTON_RIGHT:   # FileIA_MouseDown: PopupMenu MenuOptions
+			_popup(_menu_options, _lst_ia, pos))
+
+	_onglets_comp = TabContainer.new()
+	_onglets_comp.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_onglets_comp.custom_minimum_size = Vector2(0, 120)
+	_onglets_comp.tab_changed.connect(func(i: int) -> void:
+		if not _maj:
+			param.competences_selection = i)
+	_fiche.add_child(_onglets_comp)
+	_lst_competences = ItemList.new()
+	_lst_competences.name = _t("BandeCompetencesPersonnage", "Compétences")
+	_lst_competences.item_clicked.connect(func(_i: int, pos: Vector2, bouton: int) -> void:
+		if bouton == MOUSE_BUTTON_RIGHT:
+			_popup(_menu_competences, _lst_competences, pos))
+	_onglets_comp.add_child(_lst_competences)
+	_lst_bestiaire = ItemList.new()
+	_lst_bestiaire.name = _t("BandeBestiairePersonnage", "Bestiaire")
+	_onglets_comp.add_child(_lst_bestiaire)
+	var pt := HBoxContainer.new()
+	pt.name = _t("BandeTresorsPersonnage", "Trésors")
+	_onglets_comp.add_child(pt)
+	var defil := ScrollContainer.new()
+	defil.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	pt.add_child(defil)
+	_boite_tresors = VBoxContainer.new()
+	defil.add_child(_boite_tresors)
+	_lbl_fortune = _etiquette(pt, "")
+	_menu_perso = creer_menu("personnage")
+	add_child(_menu_perso)
+	_menu_competences = creer_menu("competences")
+	add_child(_menu_competences)
+	_menu_options = creer_menu("options")
+	add_child(_menu_options)
+
+
+# ================================================================ MDIFrmMain menus
+## One builder per MDIFrmMain menu. The menu bar and the right-click popups
+## (PopupMenu MDIFrmMain.MenuXxx) each get their own copy, and actualiser_menus
+## sets their state as FrmParam set the MDIFrmMain items.
+func creer_menu(genre: String) -> PopupMenu:
+	var m := PopupMenu.new()
+	m.set_meta("menu", genre)
+	match genre:
+		"partie":
+			m.name = _t("MenuPartie", "Partie")
+			var raccourcis: Array = [0, KEY_P, KEY_B, KEY_S, KEY_G]
+			for i in range(ParamPartie.NOMBRE_ONGLETS):   # MenuPartieMonde(5), Mode 2 joueurs: not ported
+				m.add_item(_t("MenuPartieMonde(%d)" % i), i, _touche(raccourcis[i], KEY_MASK_CTRL))
+			m.add_separator()
+			m.add_item(_t("MenuPartieCommencer", "Commencer"), 10, KEY_F5)
+			m.add_separator()
+			m.add_item(_t("MenuPartieQuitter", "Quitter"), 11, _touche(KEY_Q, KEY_MASK_CTRL))
+			m.id_pressed.connect(_menu_partie_choisi)
+		"monde":
+			m.name = _t("MenuMonde", "Mondes")
+			m.id_pressed.connect(_menu_monde_choisi)
+		"personnage":
+			m.name = _t("MenuPersonnage", "Personnages")
+			m.add_item(_t("MenuPersonnageNouveau"), 0, _touche(KEY_N, KEY_MASK_CTRL))
+			m.add_item(_t("MenuPersonnageCharger"), 1)
+			m.add_item(_t("MenuPersonnageExporter"), 2)
+			m.add_separator()
+			var sel := PopupMenu.new()
+			sel.add_item(_t("MenuPersonnageSelectionnerTous"), 0, _touche(KEY_A, KEY_MASK_CTRL))
+			sel.add_separator()
+			for i in range(7):
+				sel.add_item(_t("MenuPersonnageSelectionMeilleur(%d)" % i), 10 + i, _touche(KEY_I, KEY_MASK_CTRL) if i == 0 else KEY_NONE)
+			sel.id_pressed.connect(_menu_selection_choisi)
+			m.add_submenu_node_item(_t("MenuPersonnageSelectionner"), sel, 3)
+			m.add_separator()
+			m.add_submenu_node_item(_t("MenuPersonnageCompetences"), creer_menu("competences"), 4)
+			m.add_separator()
+			m.add_item(_t("MenuPersonnageSupprimer"), 5, _touche(KEY_DELETE, KEY_MASK_SHIFT))
+			m.id_pressed.connect(_menu_perso_choisi)
+		"competences":
+			m.name = _t("MenuPersonnageCompetences")
+			m.add_check_item(_t("MenuPersonnageCompetencesAfficherToutes"), 0)
+			m.add_separator()
+			for i in range(3):
+				m.add_radio_check_item(_t("MenuPersonnageCompetencesTri(%d)" % i), 10 + i)
+			m.add_separator()
+			for i in range(3):
+				m.add_radio_check_item(_t("MenuPersonnageCompetencesAffichage(%d)" % i), 20 + i)
+			m.id_pressed.connect(_menu_competences_choisi)
+		"listes":
+			m.name = _t("MenuListes", "Listes")
+			var cles: Array = ["MenuAideBatiments", "MenuAideBestiaire", "MenuAideObjets", "MenuAideRessources", "MenuAideRaces", "MenuAidePeuples"]
+			var touches: Array = [KEY_F1, KEY_F2, KEY_F3, KEY_F4, KEY_F6, KEY_F7]
+			for i in range(cles.size()):
+				m.add_item(_t(cles[i]), i, touches[i])
+			m.add_separator()
+			m.add_item(_t("MenuAideStastistiques", "Statistiques"), 6, KEY_F8)
+			m.add_separator()
+			m.add_item("Artworks", 7, KEY_F9)
+			m.id_pressed.connect(_menu_listes_choisi)
+		"options":
+			m.name = _t("MenuOptions", "Options")
+			m.add_item(_t("MenuOptionParametres", "Paramètres"), 0, _touche(KEY_O, KEY_MASK_CTRL))
+			m.add_check_item(_t("MenuOptionMusique", "Musique"), 1, _touche(KEY_M, KEY_MASK_CTRL))
+			# MenuOptionEditeurCartes is hidden; MenuOptionEditeurIA (FrmEditeurIA): not ported
+			m.id_pressed.connect(_menu_options_choisi)
+		"aide":
+			m.name = _t("MenuAide", "?")
+			m.add_item(_t("MenuAideResume", "Résumé"), 0, KEY_F11)
+			m.add_separator()
+			m.add_item(_t("MenuAideManuel", "Aide de jeu"), 1, KEY_F12)
+			m.add_separator()
+			m.add_item(_t("MenuAideAPropos", "A propos"), 2)
+			m.id_pressed.connect(_menu_aide_choisi)
+	m.about_to_popup.connect(actualiser_menus)
+	_menus.append(m)
+	return m
+
+
+static func _touche(k: Key, masque: int) -> Key:
+	return (k | masque) as Key if k != KEY_NONE else KEY_NONE
+
+
+## The MenuBar of MDIFrmMain (Partie, Mondes, Personnages, Listes, Options, ?)
+func creer_barre_menus() -> MenuBar:
+	var barre := MenuBar.new()
+	barre.prefer_global_menu = false
+	for genre in ["partie", "monde", "personnage", "listes", "options", "aide"]:
+		barre.add_child(creer_menu(genre))
+	actualiser_menus()
+	return barre
+
+
+## The MDIFrmMain items FrmParam enables, checks or hides
+func actualiser_menus() -> void:
+	var musique: bool = true
+	var audio: VendettaAudio = VendettaAudio.get_singleton()
+	if audio != null:
+		musique = audio.music_enabled   # Musique.Definir_JouerMusique
+	for m in _menus:
+		if not is_instance_valid(m):
+			continue
+		match str(m.get_meta("menu")):
+			"partie":
+				m.set_item_disabled(m.get_item_index(10), not param.commencer_actif())
+			"monde":
+				# TabStripMonde_Click: enabled on the two load tabs, Editer shown for scenarios
+				m.clear()
+				var actif: bool = param.type_partie == ParamPartie.CHARGER_SCENARIO or param.type_partie == ParamPartie.CHARGER_MONDE
+				m.add_item(_t("MenuMondeRenommer"), 0)
+				m.add_item(_t("MenuMondeCommentaires"), 1)
+				if param.type_partie == ParamPartie.CHARGER_SCENARIO:
+					m.add_item(_t("MenuMondeEditer"), 2)
+				m.add_separator()
+				m.add_item(_t("MenuMondeSupprimer"), 3)
+				for i in range(m.item_count):
+					m.set_item_disabled(i, not actif)
+			"personnage":
+				# Actualiser_Liste_Persos: Exporter / Sélectionner / Supprimer need a hero
+				for id in [2, 3, 5]:
+					m.set_item_disabled(m.get_item_index(id), param.persos.is_empty())
+			"competences":
+				m.set_item_checked(m.get_item_index(0), param.competences_afficher_toutes)
+				for i in range(3):
+					m.set_item_checked(m.get_item_index(10 + i), param.competences_tri == i)
+					m.set_item_checked(m.get_item_index(20 + i), param.competences_affichage == i)
+			"options":
+				m.set_item_checked(m.get_item_index(1), musique)
+
+
+func _menu_partie_choisi(id: int) -> void:
+	if id < ParamPartie.NOMBRE_ONGLETS:
+		_selectionner_onglet(id)   # MenuPartieMonde_Click: the tab only, FrmParam stays as it is
+	elif id == 10:
+		_commencer()
+	elif id == 11:
+		quit_requested.emit()
+
+
+func _menu_selection_choisi(id: int) -> void:
+	if id == 0:
+		param.selectionner_tous()
+	else:
+		param.selectionner_meilleur(id - 10)
+	_rafraichir()
+
+
+## MenuPersonnageNouveau / Charger / Exporter / Supprimer
+func _menu_perso_choisi(id: int) -> void:
+	match id:
+		0:
+			param.onglet_personnage = 0
+			_rafraichir_personnage()
+		1:
+			if not param.persos.is_empty():
+				param.onglet_personnage = 1
+				_rafraichir_personnage()
+		2:
+			DocumentsStastistiques.document_perso(param, self)
+		5:
+			_supprimer_perso()
+
+
+## MenuPersonnageCompetencesAfficherToutes / Tri / Affichage, then LstPerso_Click
+func _menu_competences_choisi(id: int) -> void:
+	if id == 0:
+		param.competences_afficher_toutes = not param.competences_afficher_toutes
+	elif id >= 20:
+		param.competences_affichage = id - 20
+	elif id >= 10:
+		param.competences_tri = id - 10
+	_rafraichir_fiche()
+	actualiser_menus()
+
+
+## MenuAideBatiments..MenuDocumentsArtWorks
+func _menu_listes_choisi(id: int) -> void:
+	match id:
+		0: Documents.batiments()
+		1: Documents.bestiaire()
+		2: Documents.objets()
+		3: Documents.ressources()
+		4: open_races_requested.emit()
+		5: Documents.peuples()
+		6: DocumentsStastistiques.afficher(self)
+		7: Documents.artworks()
+
+
+## MenuOptionParametres / MenuOptionMusique (the session only, as Definir_JouerMusique)
+func _menu_options_choisi(id: int) -> void:
+	if id == 0:
+		open_options_requested.emit()
+		return
+	var audio: VendettaAudio = VendettaAudio.get_singleton()
+	if audio == null:
+		return
+	var jouer: bool = not audio.music_enabled
+	VendettaAudio.apply_settings(jouer, audio.sfx_enabled, audio.music_volume_db, audio.sfx_volume_db)
+	if jouer:
+		VendettaAudio.play_music_mood("Menu", false, true)   # Musique.Jouer_Musique 0
+	actualiser_menus()
+
+
+## MenuAideResume (Document_Resume = LstPerso_Click) / Manuel / A propos
+func _menu_aide_choisi(id: int) -> void:
+	match id:
+		0:
+			if param.indice_perso >= 0:
+				param.cliquer_perso(param.indice_perso)
+			_rafraichir()
+		1:
+			open_help_requested.emit()
+		2:
+			about_requested.emit()
+
+
+func _popup(menu: PopupMenu, source: Control, pos: Vector2) -> void:
+	menu.position = Vector2i(source.get_screen_position() + pos)
+	menu.popup()
+
+
+# ---------------------------------------------------------------- monde
+func _construire_monde(parent: Control) -> void:
+	_onglets_monde = TabContainer.new()
+	_onglets_monde.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	parent.add_child(_onglets_monde)
+	for cle in ["BandeCampagne", "BandePersonnaliser", "BandeBataille", "BandeScenario", "BandeSauvegarde"]:
+		var p := VBoxContainer.new()
+		p.name = _t(cle, cle)
+		_onglets_monde.add_child(p)
+		_pages.append(p)
+	_onglets_monde.tab_changed.connect(func(i: int) -> void:
+		if not _maj:
+			_selectionner_onglet(i))
+	# FrameCampagnes
+	var hc := HBoxContainer.new()
+	hc.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_pages[0].add_child(hc)
+	var vc1 := VBoxContainer.new()
+	vc1.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	hc.add_child(vc1)
+	_etiquette(vc1, _t("CadreSelectionnerCampagne"))
+	_lst_campagnes = _liste(vc1, 100)
+	_lst_campagnes.item_selected.connect(func(i: int) -> void:
+		param.choisir_campagne(i)
+		_rafraichir())
+	_lbl_desc_campagne = _description(vc1)
+	var vc2 := VBoxContainer.new()
+	vc2.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	hc.add_child(vc2)
+	_etiquette(vc2, _t("CadreSelectionnerScenarioCampagne"))
+	_lst_scenarios_campagne = _liste(vc2, 100)
+	_lst_scenarios_campagne.item_selected.connect(func(i: int) -> void:
+		param.choisir_scenario_campagne(i)
+		_rafraichir())
+	_lbl_desc_scenario_campagne = _description(vc2)
+	_construire_cadre_monde()
+	_construire_cadre_fiefs()
+	_construire_cadre_armees()
+	_construire_cadre_charger_monde()
+
+
+func _description(parent: Control) -> Label:
+	var l := Label.new()
+	l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	l.custom_minimum_size = Vector2(200, 0)
+	l.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	parent.add_child(l)
+	return l
+
+
+func _combo(parent: Control, nom_c: String, legende: String, action: Callable) -> OptionButton:
+	_etiquette(parent, legende)
+	var o := OptionButton.new()
+	o.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	o.item_selected.connect(func(i: int) -> void:
+		if not _maj:
+			action.call(i)
+			_rafraichir())
+	parent.add_child(o)
+	_combos[nom_c] = o
+	return o
+
+
+func _curseur(parent: Control, nom_c: String, legende: String, action: Callable) -> void:
+	_etiquette(parent, legende)
+	var h := HBoxContainer.new()
+	h.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var s := HSlider.new()
+	s.step = 1
+	s.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	s.custom_minimum_size = Vector2(120, 0)
+	var l := Label.new()
+	l.custom_minimum_size = Vector2(44, 0)
+	s.value_changed.connect(func(v: float) -> void:
+		if not _maj:
+			action.call(int(v))
+			_rafraichir())
+	h.add_child(s)
+	h.add_child(l)
+	parent.add_child(h)
+	_curseurs[nom_c] = [s, l]
+
+
+## FrameMonde (shared by Monde personnalisé and Champ de bataille)
+func _construire_cadre_monde() -> void:
+	_cadre_monde = VBoxContainer.new()
+	var hc := HBoxContainer.new()
+	_cadre_monde.add_child(hc)
+	_etiquette(hc, _t("CadreCarte", "Carte"))
+	_opt_carte = _radios(hc, [_t("EtiquetteMondeGenerer", "Générer"), _t("EtiquetteMondeChoisir", "Charger")], func(i: int) -> void:
+		param.choisir_option_carte(i)
+		_rafraichir())
+	_cadre_carte_generee = GridContainer.new()
+	_cadre_carte_generee.columns = 2
+	_cadre_monde.add_child(_cadre_carte_generee)
+	var g := _cadre_carte_generee
+	_combo(g, "taille", _t("EtiquetteMondeTaille", "Taille :"), func(i: int) -> void: param.choisir_taille(i))
+	_combo(g, "terrain", _t("EtiquetteMondeTerrain", "Relief :"), func(i: int) -> void: param.terrain = i)
+	_combo(g, "ressources", _t("EtiquetteMondeRessources", "Ressources :"), func(i: int) -> void: param.choisir_ressources(i))
+	_curseur(g, "largeur", _t("EtiquetteMondeLargeur", "Largeur :"), func(v: int) -> void: param.largeur.z = v)
+	_curseur(g, "hauteur", _t("EtiquetteMondeHauteur", "Hauteur :"), func(v: int) -> void: param.hauteur.z = v)
+	_curseur(g, "arbres", _t("EtiquetteMondeRessourcesNombre", "Ressources :"), func(v: int) -> void: param.nombre_arbres.z = v)
+	_cadre_carte_chargee = HBoxContainer.new()
+	_cadre_monde.add_child(_cadre_carte_chargee)
+	_lst_cartes = _liste(_cadre_carte_chargee, 110)
+	_lst_cartes.custom_minimum_size.x = 150
+	_lst_cartes.item_selected.connect(func(i: int) -> void:
+		param.choisir_carte(i)
+		_rafraichir())
+	_img_carte = TextureRect.new()
+	_img_carte.custom_minimum_size = Vector2(110, 110)
+	_img_carte.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	_img_carte.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	_cadre_carte_chargee.add_child(_img_carte)
+	_lbl_desc_carte = _description(_cadre_carte_chargee)
+	_lbl_desc_carte.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var g2 := GridContainer.new()
+	g2.columns = 2
+	_cadre_monde.add_child(g2)
+	_combo(g2, "epoque", _t("EtiquetteMondeEpoqueDepart", "Epoque de départ :"), func(i: int) -> void: param.epoque = i)
+	_combo(g2, "ressources_depart", _t("EtiquetteMondeRessourcesDepart", "Ressources de départ :"), func(i: int) -> void: param.ressource_depart = i)
+	_combo(g2, "vitesse_epoque", _t("EtiquetteMondeChangementEpoque", "Changement d'époque :"), func(i: int) -> void: param.vitesse_epoque = i)
+	_combo(g2, "difficulte", _t("EtiquetteMondeDifficulte", "Difficulté :"), func(i: int) -> void: param.difficulte = i)
+	_combo(g2, "resurrection_nombre", _t("EtiquetteMondeResurrectionsNombre"), func(i: int) -> void: param.resurrection_nombre = i)
+	_combo(g2, "resurrection_vitesse", _t("EtiquetteMondeResurrectionsVitesse"), func(i: int) -> void: param.resurrection_vitesse = i)
+
+
+## FrameFiefs
+func _construire_cadre_fiefs() -> void:
+	_cadre_fiefs = VBoxContainer.new()
+	_cadre_fiefs.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	var g := GridContainer.new()
 	g.columns = 2
-	v.add_child(g)
-	_bf_p1_opt = _add_grid_opt(g, "Armée 1 (Alliée) Peuple:")
-	var l1 := Label.new(); l1.text = "Nombre de soldats Armée 1:"; g.add_child(l1)
-	_bf_p1_cnt = SpinBox.new(); _bf_p1_cnt.min_value = 2; _bf_p1_cnt.max_value = 60; _bf_p1_cnt.value = 12; g.add_child(_bf_p1_cnt)
+	_cadre_fiefs.add_child(g)
+	_curseur(g, "fiefs", _t("EtiquetteFiefsNombre", "Nombre de peuples :"), func(v: int) -> void: param.definir_fiefs(v))
+	_chk_equilibre = CheckBox.new()
+	_chk_equilibre.text = _t("BoutonFiefsEquilibrer")
+	_chk_equilibre.toggled.connect(func(b: bool) -> void:
+		if not _maj:
+			param.definir_equilibre(b)
+			_rafraichir())
+	_cadre_fiefs.add_child(_chk_equilibre)
+	var entete := HBoxContainer.new()
+	_cadre_fiefs.add_child(entete)
+	for d in [["EtiquetteFiefsNumero", 30], ["EtiquetteFiefsNombreVillageois", 190], ["EtiquetteFiefsPeuples", 140], ["EtiquetteFiefsEquipes", 60]]:
+		var l := _etiquette(entete, _t(d[0]))
+		l.custom_minimum_size.x = d[1]
+	var defil := ScrollContainer.new()
+	defil.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	defil.custom_minimum_size = Vector2(0, 120)
+	_cadre_fiefs.add_child(defil)
+	var lignes := VBoxContainer.new()
+	lignes.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	defil.add_child(lignes)
+	for i in range(param.fiefs.y):
+		var h := HBoxContainer.new()
+		lignes.add_child(h)
+		var n := _etiquette(h, str(i + 1))
+		n.custom_minimum_size.x = 30
+		var s := HSlider.new()
+		s.custom_minimum_size = Vector2(150, 0)
+		s.min_value = param.villageois_min
+		s.max_value = param.villageois_max
+		s.step = 1
+		var k: int = i
+		h.add_child(s)
+		var lv := _etiquette(h, "")
+		lv.custom_minimum_size.x = 40
+		s.value_changed.connect(func(v: float) -> void:
+			if not _maj:
+				param.definir_villageois(k, int(v))
+				_rafraichir())
+		var cp := OptionButton.new()
+		cp.custom_minimum_size.x = 140
+		for np in param.noms_peuples:
+			cp.add_item(np)
+		cp.item_selected.connect(func(x: int) -> void:
+			if not _maj:
+				param.peuples[k] = x)
+		h.add_child(cp)
+		var ce := OptionButton.new()
+		for j in range(param.fiefs.y):
+			ce.add_item(str(j + 1))
+		ce.disabled = i == 0   # ComboEquipe(0).Enabled = False
+		ce.item_selected.connect(func(x: int) -> void:
+			if not _maj:
+				param.equipes[k] = x)
+		h.add_child(ce)
+		_lignes_fiefs.append(h)
+	_lbl_total = _etiquette(_cadre_fiefs, "")
 
-	_bf_p2_opt = _add_grid_opt(g, "Armée 2 (Adverse) Peuple:")
-	var l2 := Label.new(); l2.text = "Nombre de soldats Armée 2:"; g.add_child(l2)
-	_bf_p2_cnt = SpinBox.new(); _bf_p2_cnt.min_value = 2; _bf_p2_cnt.max_value = 60; _bf_p2_cnt.value = 12; g.add_child(_bf_p2_cnt)
 
-	_bf_equip_opt = _add_grid_opt(g, "Équipement:")
-	for eq in ["Sans équipement", "Équipement léger", "Équipement de guerre"]:
-		_bf_equip_opt.add_item(eq)
-	_bf_equip_opt.select(2)
-
-
-func _build_campaign_tab() -> void:
-	var h := HBoxContainer.new()
-	h.name = GameDB.tr_ui("BandeCampagne", "Campagne")
-	h.add_theme_constant_override("separation", 10)
-	_tabs.add_child(h)
-
-	var left := VBoxContainer.new()
-	left.custom_minimum_size = Vector2(180, 0)
-	h.add_child(left)
-	_camp_list = ItemList.new()
-	_camp_list.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	_camp_list.item_selected.connect(_on_campaign_selected)
-	left.add_child(_camp_list)
-
-	var mid := VBoxContainer.new()
-	mid.custom_minimum_size = Vector2(200, 0)
-	h.add_child(mid)
-	_camp_missions_list = ItemList.new()
-	_camp_missions_list.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	_camp_missions_list.item_selected.connect(_on_mission_selected)
-	mid.add_child(_camp_missions_list)
-
-	_camp_desc = RichTextLabel.new()
-	_camp_desc.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	h.add_child(_camp_desc)
-
-
-func _build_scenario_tab() -> void:
-	var h := HBoxContainer.new()
-	h.name = GameDB.tr_ui("BandeScenario", "Charger scénario")
-	h.add_theme_constant_override("separation", 10)
-	_tabs.add_child(h)
-
-	_scen_list = ItemList.new()
-	_scen_list.custom_minimum_size = Vector2(260, 0)
-	_scen_list.item_selected.connect(_on_scenario_selected)
-	h.add_child(_scen_list)
-
-	_scen_desc = RichTextLabel.new()
-	_scen_desc.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	h.add_child(_scen_desc)
+## FrameArmees
+func _construire_cadre_armees() -> void:
+	_cadre_armees = HBoxContainer.new()
+	_cadre_armees.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	for i in range(param.armees.size()):
+		var v := VBoxContainer.new()
+		v.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		_cadre_armees.add_child(v)
+		_etiquette(v, _t("CadreArmee%d" % (i + 1)))
+		_etiquette(v, _t("EtiquetteArmeeEquipe") + str(i + 1))
+		var k: int = i
+		_curseur(v, "soldats%d" % i, _t("EtiquetteArmeeNombre"), func(x: int) -> void: param.definir_soldats(k, x))
+		var cp := _combo(v, "armee%d" % i, _t("EtiquetteArmeePeuple"), func(x: int) -> void: param.armees[k]["peuple"] = x)
+		for np in param.noms_peuples:
+			cp.add_item(np)
+		var eq := CheckBox.new()
+		eq.text = _t("EtiquetteArmeeEquipement")
+		eq.name = "Equipement"
+		eq.toggled.connect(func(b: bool) -> void:
+			if not _maj:
+				param.armees[k]["equipement"] = b
+				_rafraichir())
+		v.add_child(eq)
+		var defil := ScrollContainer.new()
+		defil.name = "Objets"
+		defil.size_flags_vertical = Control.SIZE_EXPAND_FILL
+		defil.custom_minimum_size = Vector2(0, 100)
+		v.add_child(defil)
+		var lo := VBoxContainer.new()
+		defil.add_child(lo)
+		for j in range(param.objets_armee.size()):
+			var c := CheckBox.new()
+			c.text = param.objets_armee[j]
+			var jj: int = j
+			c.toggled.connect(func(b: bool) -> void:
+				if not _maj:
+					param.armees[k]["objets"][jj] = b)
+			lo.add_child(c)
 
 
-func _build_save_tab() -> void:
+## FrameChargerMonde (Charger scénario / Charger partie)
+func _construire_cadre_charger_monde() -> void:
+	_cadre_charger_monde = HBoxContainer.new()
+	_cadre_charger_monde.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	var v := VBoxContainer.new()
-	v.name = GameDB.tr_ui("BandeSauvegarde", "Charger partie")
-	_tabs.add_child(v)
-	_saves_list = ItemList.new()
-	_saves_list.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	v.add_child(_saves_list)
-	var del_b := Button.new()
-	del_b.text = "Supprimer sauvegarde" if GameDB.lang_idx == 0 else "Delete Save"
-	del_b.pressed.connect(func() -> void:
-		var sel: PackedInt32Array = _saves_list.get_selected_items()
-		if not sel.is_empty():
-			SaveManager.delete_world(str(_saves_list.get_item_metadata(sel[0])))
-			refresh_all()
-	)
-	v.add_child(del_b)
+	v.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_cadre_charger_monde.add_child(v)
+	_etiquette(v, _t("CadreSelectionnerScenario"))
+	_lst_mondes = _liste(v, 160)
+	_lst_mondes.item_selected.connect(func(i: int) -> void:
+		param.choisir_monde(i)
+		_rafraichir())
+	_lst_mondes.item_clicked.connect(func(_i: int, pos: Vector2, bouton: int) -> void:
+		if bouton == MOUSE_BUTTON_RIGHT:   # LstMonde_MouseDown: PopupMenu MenuMonde
+			_popup(_menu_monde, _lst_mondes, pos))
+	var d := VBoxContainer.new()
+	d.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_cadre_charger_monde.add_child(d)
+	_img_monde = TextureRect.new()
+	_img_monde.custom_minimum_size = Vector2(200, 150)
+	_img_monde.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	_img_monde.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	d.add_child(_img_monde)
+	_lbl_desc_monde = _description(d)
+	_menu_monde = creer_menu("monde")
+	add_child(_menu_monde)
 
 
-func _add_grid_opt(grid: GridContainer, label_txt: String) -> OptionButton:
-	var l := Label.new()
-	l.text = label_txt
-	grid.add_child(l)
-	var opt := OptionButton.new()
-	opt.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	grid.add_child(opt)
-	return opt
+# ================================================================ rafraîchir
+func _selectionner_onglet(i: int) -> void:
+	param.selectionner_onglet(i)
+	# FrameMonde / FrameChargerMonde follow the selected tab
+	var page: VBoxContainer = _pages[param.type_partie]
+	for cadre in [_cadre_monde, _cadre_fiefs, _cadre_armees, _cadre_charger_monde]:
+		if cadre.get_parent() != null:
+			cadre.get_parent().remove_child(cadre)
+	match param.type_partie:
+		ParamPartie.NOUVEAU_MONDE:
+			page.add_child(_cadre_monde)
+			page.add_child(_cadre_fiefs)
+		ParamPartie.NOUVELLE_BATAILLE:
+			page.add_child(_cadre_monde)
+			page.add_child(_cadre_armees)
+		ParamPartie.CHARGER_SCENARIO, ParamPartie.CHARGER_MONDE:
+			page.add_child(_cadre_charger_monde)
+	_rafraichir()
 
 
-func refresh_all() -> void:
-	_refresh_hero_list()
-
-	_premade_list.clear()
-	for m in GameDB.premade_maps:
-		_premade_list.add_item(m)
-
-	_size_opt.clear()
-	for si in range(GameDB.world_sizes.size()):
-		var sz: Dictionary = GameDB.world_sizes[si]
-		_size_opt.add_item("%s (%dx%d)" % [str(sz.get("name", "")), int(sz.get("width", 256)), int(sz.get("height", 256))], si)
-	if _size_opt.item_count > 0:
-		_size_opt.select(clampi(GameDB.default_size_idx, 0, _size_opt.item_count - 1))
-
-	_relief_opt.clear()
-	for wp in GameDB.world_presets:
-		_relief_opt.add_item(str(wp.get("name", "")))
-	if _relief_opt.item_count > 0:
-		_relief_opt.select(clampi(GameDB.default_terrain_idx, 0, _relief_opt.item_count - 1))
-
-	_res_density_opt.clear()
-	for rm in GameDB.resource_multipliers:
-		_res_density_opt.add_item(str(rm.get("name", "")))
-	if _res_density_opt.item_count > 0:
-		_res_density_opt.select(clampi(GameDB.default_resource_mult_idx, 0, _res_density_opt.item_count - 1))
-
-	_start_age_opt.clear()
-	for a_i in range(mini(GameDB.num_official_ages, GameDB.fief_ages.size())):
-		_start_age_opt.add_item(str(GameDB.fief_ages[a_i].get("name", "")))
-
-	_start_res_opt.clear()
-	for sr in GameDB.starting_resources:
-		_start_res_opt.add_item(str(sr.get("name", "")))
-	if _start_res_opt.item_count > 1:
-		_start_res_opt.select(1)
-
-	_age_speed_opt.clear()
-	for sp in GameDB.age_speeds:
-		_age_speed_opt.add_item(str(sp.get("name", "")))
-	if GameDB.default_age_speed_idx < _age_speed_opt.item_count:
-		_age_speed_opt.select(GameDB.default_age_speed_idx)
-
-	_bf_p1_opt.clear()
-	_bf_p2_opt.clear()
-	for pi in range(GameDB.peoples.size()):
-		var pnm: String = str(GameDB.peoples[pi].get("name", ""))
-		_bf_p1_opt.add_item(pnm, pi)
-		_bf_p2_opt.add_item(pnm, pi)
-	if _bf_p2_opt.item_count > 4:
-		_bf_p2_opt.select(4)
-
-	_rebuild_fief_rows()
-	_update_map_mode_vis()
-
-	_camp_list.clear()
-	var folder: String = "Francais" if GameDB.lang_idx == 0 else "English"
-	for c in GameDB.campaigns_list.get(folder, []):
-		var idx: int = _camp_list.add_item(str(c["name"]))
-		_camp_list.set_item_metadata(idx, c)
-	if _camp_list.item_count > 0:
-		_camp_list.select(0)
-		_on_campaign_selected(0)
-
-	_scen_list.clear()
-	for sc in GameDB.scenarios_list.get(folder, []):
-		_scen_list.add_item(str(sc))
-	if _scen_list.item_count > 0:
-		_scen_list.select(0)
-		_on_scenario_selected(0)
-
-	_saves_list.clear()
-	for sv in SaveManager.list_world_saves():
-		var idx: int = _saves_list.add_item("%s — %s (%s) [%s]" % [sv["name"], sv["player_name"], sv["map_size"], sv["saved_at"]])
-		_saves_list.set_item_metadata(idx, sv["name"])
+func _remplir_combo(o: OptionButton, items: Array, choix: int) -> void:
+	if o.item_count != items.size():
+		o.clear()
+		for it in items:
+			o.add_item(str(it.get("nom", "")) if it is Dictionary else str(it))
+	if choix >= 0 and choix < o.item_count:
+		o.select(choix)
 
 
-func _refresh_hero_list() -> void:
-	for c in _hero_checks_box.get_children():
-		c.queue_free()
-	_hero_checkboxes.clear()
-	var chars: Array[String] = SaveManager.list_characters()
-	if _active_hero_name.is_empty() or not chars.has(_active_hero_name):
-		if not GameConfig.selected_character_name.is_empty() and chars.has(GameConfig.selected_character_name):
-			_active_hero_name = GameConfig.selected_character_name
-		elif not chars.is_empty():
-			_active_hero_name = chars[0]
+func _remplir_liste(l: ItemList, items: Array, choix: int) -> void:
+	var meme: bool = l.item_count == items.size()
+	if meme:
+		for i in range(items.size()):
+			if l.get_item_text(i) != str(items[i]):
+				meme = false
+				break
+	if not meme:
+		l.clear()
+		for it in items:
+			l.add_item(str(it))
+	if choix >= 0 and choix < l.item_count:
+		l.select(choix)
+		l.ensure_current_is_visible()
+	else:
+		l.deselect_all()
+
+
+func _regler_curseur(nom_c: String, v: Vector3i) -> void:
+	var c: Array = _curseurs[nom_c]
+	var s: HSlider = c[0]
+	s.min_value = v.x
+	s.max_value = v.y
+	s.value = v.z
+	(c[1] as Label).text = str(v.z)
+
+
+func _rafraichir() -> void:
+	_maj = true
+	if _onglets_monde.current_tab != param.type_partie:
+		_onglets_monde.current_tab = param.type_partie
+		if _cadre_monde.get_parent() == null and _cadre_charger_monde.get_parent() == null:
+			_maj = false
+			_selectionner_onglet(param.type_partie)
+			return
+	if _cadre_monde.get_parent() == null and _cadre_charger_monde.get_parent() == null and param.type_partie != ParamPartie.CAMPAGNES:
+		_maj = false
+		_selectionner_onglet(param.type_partie)
+		return
+	# Campagnes
+	_remplir_liste(_lst_campagnes, param.campagnes, param.campagne)
+	_remplir_liste(_lst_scenarios_campagne, param.scenarios_campagne, param.scenario_campagne)
+	_lbl_desc_campagne.text = param.description_campagne
+	_lbl_desc_scenario_campagne.text = param.description_scenario_campagne
+	# FrameMonde
+	_opt_carte[0].button_pressed = param.option_carte == 0
+	_opt_carte[1].button_pressed = param.option_carte == 1
+	_opt_carte[1].disabled = not param.option_carte_choisir_active
+	_cadre_carte_generee.visible = param.option_carte == 0
+	_cadre_carte_chargee.visible = param.option_carte == 1
+	_remplir_liste(_lst_cartes, param.cartes, param.carte)
+	var ap: String = param.apercu_carte()
+	_img_carte.texture = load(ap) as Texture2D if ap != "" else null
+	_lbl_desc_carte.text = param.description_carte
+	_remplir_combo(_combos["taille"], param.tailles, param.taille)
+	_remplir_combo(_combos["terrain"], param.terrains, param.terrain)
+	_remplir_combo(_combos["ressources"], param.ressources, param.ressource)
+	_remplir_combo(_combos["epoque"], param.epoques, param.epoque)
+	_remplir_combo(_combos["ressources_depart"], param.ressources_depart, param.ressource_depart)
+	_remplir_combo(_combos["vitesse_epoque"], param.vitesses_epoque, param.vitesse_epoque)
+	_remplir_combo(_combos["difficulte"], param.difficultes, param.difficulte)
+	_remplir_combo(_combos["resurrection_nombre"], param.resurrections_nombre, param.resurrection_nombre)
+	_remplir_combo(_combos["resurrection_vitesse"], param.resurrections_vitesse, param.resurrection_vitesse)
+	_regler_curseur("largeur", param.largeur)
+	_regler_curseur("hauteur", param.hauteur)
+	_regler_curseur("arbres", param.nombre_arbres)
+	# FrameFiefs
+	_regler_curseur("fiefs", param.fiefs)
+	(_curseurs["fiefs"][0] as HSlider).editable = param.fiefs_actif
+	_chk_equilibre.button_pressed = param.equilibre
+	for i in range(_lignes_fiefs.size()):
+		var h: HBoxContainer = _lignes_fiefs[i]
+		h.visible = i < param.fiefs.z
+		(h.get_child(1) as HSlider).value = param.villageois[i]
+		(h.get_child(2) as Label).text = str(param.villageois[i])
+		(h.get_child(3) as OptionButton).select(param.peuples[i])
+		(h.get_child(4) as OptionButton).select(param.equipes[i])
+	_lbl_total.text = _t("EtiquetteFiefsTotal", "Total : ") + str(param.total_villageois())
+	# FrameArmees
+	for i in range(param.armees.size()):
+		var a: Dictionary = param.armees[i]
+		_regler_curseur("soldats%d" % i, a["soldats"])
+		(_combos["armee%d" % i] as OptionButton).select(int(a["peuple"]))
+		var v: VBoxContainer = _cadre_armees.get_child(i)
+		(v.get_node("Equipement") as CheckBox).button_pressed = bool(a["equipement"])
+		var objets: ScrollContainer = v.get_node("Objets")
+		objets.visible = bool(a["equipement"])   # CheckEquipementArmee_Click
+		var lo: VBoxContainer = objets.get_child(0)
+		for j in range(lo.get_child_count()):
+			(lo.get_child(j) as CheckBox).button_pressed = bool(a["objets"][j])
+	# FrameChargerMonde
+	_remplir_liste(_lst_mondes, param.mondes, param.monde)
+	_lbl_desc_monde.text = param.description_monde
+	var am: String = param.apercu_monde()
+	_img_monde.texture = ImageTexture.create_from_image(Image.load_from_file(am)) if am != "" else null
+	_btn_jouer.disabled = not param.commencer_actif()
+	_maj = false
+	_rafraichir_personnage()
+
+
+func _rafraichir_personnage() -> void:
+	_maj = true
+	_onglets_perso.set_tab_disabled(1, param.persos.is_empty())
+	_onglets_perso.current_tab = param.onglet_personnage
+	# LstPerso
+	var meme: bool = _lst_perso.item_count == param.persos.size()
+	if meme:
+		for i in range(param.persos.size()):
+			meme = meme and _lst_perso.get_item_text(i) == param.persos[i]
+	if not meme:
+		_lst_perso.clear()
+		for p in param.persos:
+			_lst_perso.add_item(p)
+	for i in range(param.persos.size()):
+		if param.selection[i]:
+			_lst_perso.select(i, false)
 		else:
-			_active_hero_name = ""
-
-	for cname in chars:
-		var chk := CheckBox.new()
-		chk.text = cname
-		chk.button_pressed = (cname == _active_hero_name) or GameConfig.selected_character_names.has(cname)
-		var this_name: String = cname
-		chk.pressed.connect(func() -> void:
-			_active_hero_name = this_name
-			_refresh_hero_preview()
-		)
-		_hero_checks_box.add_child(chk)
-		_hero_checkboxes.append(chk)
-	_refresh_hero_preview()
+			_lst_perso.deselect(i)
+	var n: int = param.nombre_personnages()
+	_lbl_nombre_persos.visible = n > 1
+	_lbl_nombre_persos.text = "%d %s" % [n, GameDB.tr_ui("EtiquettePersonnages")]
+	_btn_supprimer.disabled = param.persos.is_empty()
+	_maj = false
+	_rafraichir_fiche()
+	_rafraichir_nouveau()
+	actualiser_menus()
 
 
-func _refresh_hero_preview() -> void:
-	if _active_hero_name.is_empty():
-		var ri: int = int(GameConfig.quick_hero.get("race_idx", 0))
-		_hero_portrait.texture = _composer.get_portrait(ri)
-		_hero_stats_lbl.text = "%s\nRace: %s\nVie: 20 | Attaque: 20 | Défense: 20" % [str(GameConfig.quick_hero.get("name", "Héros")), GameDB.get_race_name(ri, false)]
-		_hero_preview_ctrl.queue_redraw()
+func _rafraichir_fiche() -> void:
+	_maj = true
+	_fiche.visible = param.nom != "" and not param.persos.is_empty()
+	if _fiche.visible:
+		var p: VendettaCharacter = param.perso
+		_lbl_nom.text = param.nom
+		# ImgLocker(1) for a protected hero, ImgLocker(0) otherwise
+		_lbl_verrou.text = "🔒" if p.protege else "🔓"
+		_lbl_verrou.tooltip_text = _t("ImageCadenatOuvert") if p.protege else _t("ImageCadenatFerme")
+		_lbl_verrou.mouse_filter = Control.MOUSE_FILTER_PASS
+		_lbl_ia.visible = p.choose_ai
+		var niv: Array[String] = param.niveau_texte()
+		_lbl_infos.text = "%s %s   %s %s\n%s %s\n%s %s\n%s %s" % [
+			GameDB.tr_ui("EtiquetteNiveau") + " :", niv[0], GameDB.tr_ui("EtiquetteNivPlus"), niv[1],
+			GameDB.tr_ui("EtiquetteRace") + " :", GameDB.get_race_name(p.race_idx, p.female),
+			GameDB.tr_ui("EtiquetteSexe") + " :", GameDB.tr_ui("EtiquetteFeminin" if p.female else "EtiquetteMasculin"),
+			GameDB.tr_ui("EtiquetteMetier") + " :", p.metier()]
+		var c: Array[String] = param.caracteristiques()
+		for i in range(6):
+			_lbl_carac[i].text = c[i]
+		_combo_equipe.select(clampi(p.fief_id, 0, _combo_equipe.item_count - 1))
+		_onglets_fichiers.current_tab = param.fichiers_selection
+		var imposee: bool = param.apparence_imposee()
+		_opt_apparence[0].button_pressed = not (p.choose_appearance or imposee)
+		_opt_apparence[1].button_pressed = p.choose_appearance or imposee
+		_opt_apparence[0].disabled = imposee
+		_opt_apparence[1].disabled = imposee
+		_btn_apparence.disabled = _opt_apparence[1].button_pressed
+		var fichiers: Array[String] = param.fichiers_apparence()
+		_remplir_liste(_lst_fichiers_apparence, fichiers, fichiers.find(p.race_sprite_file))
+		_lst_fichiers_apparence.visible = _opt_apparence[1].button_pressed
+		var choix_ia: int = 2 if p.choose_ai_script else (1 if p.choose_ai else 0)
+		for i in range(3):
+			_opt_ia[i].button_pressed = i == choix_ia
+		_opt_ia[2].visible = false   # FichiersIAScripts: no IAScripts folder
+		_lst_ia.visible = choix_ia == 1
+		var ia: int = GameDB.ai_player_list.find(p.ai_file)
+		if ia >= 0:
+			_lst_ia.select(ia)
+		_onglets_comp.current_tab = param.competences_selection
+		_remplir_liste(_lst_competences, param.lignes_competences(), -1)
+		_remplir_liste(_lst_bestiaire, param.lignes_bestiaire(), -1)
+		var lt: Array[String] = param.lignes_tresors()
+		for ch in _boite_tresors.get_children():
+			_boite_tresors.remove_child(ch)
+			ch.queue_free()
+		for i in range(lt.size()):
+			var cb := CheckBox.new()
+			cb.text = lt[i]
+			cb.button_pressed = i < param.tresors.size() and param.tresors[i]
+			var k: int = i
+			cb.toggled.connect(func(b: bool) -> void:
+				if not _maj:
+					param.definir_tresor(k, b)
+					if param.message_fortune != "":
+						_message(param.message_fortune, param.nom)
+					_rafraichir_fiche())
+			_boite_tresors.add_child(cb)
+		var f: Vector2i = param.fortune()
+		_lbl_fortune.text = "%s : %d\n%s : %d" % [GameDB.tr_ui("EtiquetteFortuneTotale"), f.x, GameDB.tr_ui("EtiquetteFortuneRestante"), f.y]
+		_apercu.queue_redraw()
+	_maj = false
+
+
+func _rafraichir_nouveau() -> void:
+	_maj = true
+	var noms: Array = []
+	for r in param.races_jouables:
+		noms.append(GameDB.get_race_name(r, false))
+	_remplir_liste(_lst_races, noms, param.race)
+	if not param.races_jouables.is_empty():
+		_lbl_race_description.text = str(GameDB.races[param.races_jouables[param.race]].get("description", ""))
+	_opt_sexe[0].button_pressed = not param.feminin
+	_opt_sexe[1].button_pressed = param.feminin
+	_opt_sexe[0].disabled = param.sexe_impose
+	_opt_sexe[1].disabled = param.sexe_impose
+	_lbl_sexe_impose.visible = param.sexe_impose
+	_lbl_erreur_nom.text = param.valider_nom(_txt_nom.text)
+	_btn_creer.disabled = _lbl_erreur_nom.text != ""
+	_maj = false
+
+
+# ================================================================ actions
+## LstPerso_Click
+func _clic_perso(i: int) -> void:
+	if _maj:
 		return
-	var d: Dictionary = SaveManager.load_character(_active_hero_name)
-	if d.is_empty():
+	for k in range(param.persos.size()):
+		param.selection[k] = _lst_perso.is_selected(k)
+	param.cliquer_perso(i)
+	_rafraichir()
+
+
+## CmdSupprimerPerso_Click: one hero, or the selected ones, after a confirmation
+func _supprimer_perso() -> void:
+	if param.persos.is_empty():
 		return
-	var ri: int = int(d.get("race_idx", 0))
-	var fem: bool = bool(d.get("female", false))
-	_hero_portrait.texture = _composer.get_portrait(ri)
-	var sx: String = "Féminin" if fem else "Masculin"
-	_hero_stats_lbl.text = "%s\nRace: %s (%s)\nVie: %d | Énergie: %d | Magie: %d\nAttaque: %d | Défense: %d | Or: %d" % [
-		str(d.get("name", _active_hero_name)),
-		GameDB.get_race_name(ri, fem), sx,
-		int(d.get("max_hp", 20)), int(d.get("max_energy", 20)), int(d.get("max_magic", 20)),
-		int(d.get("max_attack", 20)), int(d.get("max_defense", 20)), int(d.get("gold", 0)),
-	]
-	_hero_preview_ctrl.queue_redraw()
-
-
-func _draw_hero_preview() -> void:
-	var dummy := VendettaCharacter.new()
-	if _active_hero_name.is_empty():
-		dummy.init_from_race(0, int(GameConfig.quick_hero.get("race_idx", 0)), bool(GameConfig.quick_hero.get("female", false)), 0, 1)
+	var d := ConfirmationDialog.new()
+	d.title = "Confirmation de la suppression du personnage"
+	if param.nombre_personnages() <= 1:
+		d.dialog_text = "Etes-vous sûr de vouloir effacer %s ?" % param.persos[param.indice_perso]
 	else:
-		var d: Dictionary = SaveManager.load_character(_active_hero_name)
-		if not d.is_empty():
-			dummy.init_from_race(0, int(d.get("race_idx", 0)), bool(d.get("female", false)), 0, 1)
-			dummy.apply_persistent_dict(d)
-	dummy.facing = 3
-	dummy.walk_step = _hero_preview_step
-	_hero_preview_ctrl.draw_set_transform(Vector2(8, 4), 0.0, Vector2(2.0, 2.0))
-	_composer.draw_character(_hero_preview_ctrl, dummy, Vector2.ZERO, 1.0, 0)
+		d.dialog_text = "Etes-vous sûr de vouloir effacer les personnages sélectionés  ?"
+	d.confirmed.connect(func() -> void:
+		param.supprimer_persos()
+		_rafraichir()
+		d.queue_free())
+	d.canceled.connect(d.queue_free)
+	add_child(d)
+	d.popup_centered()
 
 
-func _on_select_all_heroes() -> void:
-	for chk in _hero_checkboxes:
-		chk.button_pressed = true
+func _message(texte: String, titre: String) -> void:
+	var d := AcceptDialog.new()
+	d.title = titre
+	d.dialog_text = texte
+	d.confirmed.connect(d.queue_free)
+	add_child(d)
+	d.popup_centered()
 
 
-func _on_delete_active_hero() -> void:
-	if _active_hero_name.is_empty():
+## MDIFrmMain.MenuMonde
+func _menu_monde_choisi(id: int) -> void:
+	if param.monde < 0 or param.monde >= param.mondes.size():
 		return
-	SaveManager.delete_character(_active_hero_name)
-	_active_hero_name = ""
-	refresh_all()
+	var n: String = param.mondes[param.monde]
+	var scenario: bool = param.type_partie == ParamPartie.CHARGER_SCENARIO
+	match id:
+		0:   # Monde_Changer_Nom (InputBox). For a scenario VB copies from CheminScenario,
+			# which lacks the language folder: the copy and the deletion fail, nothing changes.
+			var d := ConfirmationDialog.new()
+			d.title = "Changer le nom du monde"
+			var v := VBoxContainer.new()
+			var l := Label.new()
+			l.text = "Entrez le nouveau nom du monde : \n" + n
+			v.add_child(l)
+			var e := LineEdit.new()
+			e.text = n
+			v.add_child(e)
+			d.add_child(v)
+			d.confirmed.connect(func() -> void:
+				if not scenario:
+					SaveManager.renommer_monde(n, e.text)
+				param.actualiser_liste_mondes()
+				_rafraichir()
+				d.queue_free())
+			d.canceled.connect(d.queue_free)
+			add_child(d)
+			d.popup_centered(Vector2i(360, 120))
+		1:   # Monde_Changer_Commentaires (Editer_Texte); a scenario's path is wrong: an empty new text
+			_editer_texte("" if scenario else SaveManager.lire_texte_monde(n), func(t: String) -> void:
+				if not scenario:
+					SaveManager.ecrire_texte_monde(n, t)
+					param.choisir_monde(param.monde)
+				_rafraichir())
+		2:   # Scenario_Editer
+			var f := FileAccess.open(GameDB.get_scenario_path(n), FileAccess.READ)
+			_editer_texte(f.get_as_text() if f != null else "", Callable())
+		3:   # MenuMondeSupprimer (Monde_Supprimer fails on a scenario's path)
+			var d := ConfirmationDialog.new()
+			d.title = _t("TitreEffacerMonde")
+			d.dialog_text = _t("MessageEffacerMonde") + " " + n + " ?"
+			d.confirmed.connect(func() -> void:
+				if not scenario:
+					SaveManager.delete_world(n)
+				param.actualiser_liste_mondes()
+				_rafraichir()
+				d.queue_free())
+			d.canceled.connect(d.queue_free)
+			add_child(d)
+			d.popup_centered()
 
 
-func _rebuild_fief_rows() -> void:
-	for c in _fief_rows_box.get_children():
-		c.queue_free()
-	for fi in range(GameConfig.fief_configs.size()):
-		var fc: Dictionary = GameConfig.fief_configs[fi]
-		var row := HBoxContainer.new()
-		_fief_rows_box.add_child(row)
-
-		var num_l := Label.new()
-		num_l.text = "#%d" % (fi + 1)
-		num_l.custom_minimum_size = Vector2(26, 0)
-		row.add_child(num_l)
-
-		var ppl_opt := OptionButton.new()
-		ppl_opt.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		for pi in range(GameDB.peoples.size()):
-			ppl_opt.add_item(str(GameDB.peoples[pi].get("name", "")), pi)
-		ppl_opt.select(clampi(int(fc.get("people_idx", 0)), 0, maxi(0, ppl_opt.item_count - 1)))
-		var f_idx: int = fi
-		ppl_opt.item_selected.connect(func(sel: int) -> void:
-			GameConfig.fief_configs[f_idx]["people_idx"] = sel
-			GameConfig.fief_configs[f_idx]["name"] = str(GameDB.peoples[sel].get("name", "Fief %d" % (f_idx + 1)))
-		)
-		row.add_child(ppl_opt)
-
-		var team_sb := SpinBox.new()
-		team_sb.min_value = 1; team_sb.max_value = 16; team_sb.prefix = "Eq "
-		team_sb.value = int(fc.get("team_id", fi + 1))
-		team_sb.value_changed.connect(func(v: float) -> void:
-			GameConfig.fief_configs[f_idx]["team_id"] = int(v)
-		)
-		row.add_child(team_sb)
-
-		var cit_sb := SpinBox.new()
-		cit_sb.min_value = 1; cit_sb.max_value = 40; cit_sb.prefix = "Pop "
-		cit_sb.value = int(fc.get("citizens", 10))
-		cit_sb.value_changed.connect(func(v: float) -> void:
-			GameConfig.fief_configs[f_idx]["citizens"] = int(v)
-		)
-		row.add_child(cit_sb)
-
-		if GameConfig.fief_configs.size() > 2:
-			var rem_b := Button.new()
-			rem_b.text = "✕"
-			rem_b.pressed.connect(func() -> void:
-				GameConfig.fief_configs.remove_at(f_idx)
-				_rebuild_fief_rows()
-			)
-			row.add_child(rem_b)
+## Editer_Texte (Notepad): editable when a callback saves it
+func _editer_texte(texte: String, enregistrer_texte: Callable) -> void:
+	var d := ConfirmationDialog.new() if enregistrer_texte.is_valid() else AcceptDialog.new()
+	var t := TextEdit.new()
+	t.text = texte
+	t.editable = enregistrer_texte.is_valid()
+	t.custom_minimum_size = Vector2(560, 360)
+	d.add_child(t)
+	d.confirmed.connect(func() -> void:
+		if enregistrer_texte.is_valid():
+			enregistrer_texte.call(t.text)
+		d.queue_free())
+	d.canceled.connect(d.queue_free)
+	add_child(d)
+	d.popup_centered()
 
 
-func _sync_fief_count(target_count: int) -> void:
-	var n: int = clampi(target_count, 2, 16)
-	while GameConfig.fief_configs.size() < n:
-		var next_t: int = GameConfig.fief_configs.size() + 1
-		GameConfig.fief_configs.append({"people_idx": 0, "team_id": next_t, "citizens": 10, "name": "Fief %d" % next_t})
-	while GameConfig.fief_configs.size() > n:
-		GameConfig.fief_configs.pop_back()
-	_rebuild_fief_rows()
-
-
-func _on_size_selected(idx: int) -> void:
-	if idx >= 0 and idx < GameDB.world_sizes.size():
-		_sync_fief_count(int(GameDB.world_sizes[idx].get("fiefs", 4)))
-
-
-func _on_add_fief() -> void:
-	if GameConfig.fief_configs.size() >= 16: return
-	_sync_fief_count(GameConfig.fief_configs.size() + 1)
-
-
-func _on_balance_fiefs() -> void:
-	for i in range(GameConfig.fief_configs.size()):
-		GameConfig.fief_configs[i]["citizens"] = 12
-	_rebuild_fief_rows()
-
-
-func _update_map_mode_vis() -> void:
-	var premade: bool = (_map_mode_opt.selected == 1)
-	_premade_list.visible = premade
-	_map_preview_rect.visible = premade
-	_map_desc_lbl.visible = premade
-	_size_opt.disabled = premade
-	_relief_opt.disabled = premade
-	if premade:
-		_update_premade_preview()
-
-
-func _update_premade_preview() -> void:
-	if _premade_list.selected < 0: return
-	var mname: String = _premade_list.get_item_text(_premade_list.selected)
-	var mdir: String = GameDB.get_map_dir(mname)
-	var img_p: String = mdir + "Apercu.png"
-	if not ResourceLoader.exists(img_p): img_p = mdir + "Terrain.png"
-	if ResourceLoader.exists(img_p):
-		_map_preview_rect.texture = load(img_p) as Texture2D
-	var desc_p: String = mdir + ("Description%s.txt" % GameDB.lang_suffix)
-	if not FileAccess.file_exists(desc_p): desc_p = mdir + "Description.txt"
-	var desc_txt: String = FileAccess.open(desc_p, FileAccess.READ).get_as_text().strip_edges() if FileAccess.file_exists(desc_p) else mname
-	var info_p: String = mdir + "Informations.ini"
-	var nc: int = 0
-	if FileAccess.file_exists(info_p):
-		var info_ini := VendettaIni.load_file(info_p)
-		nc = info_ini.get_int("Chateaux", "NombreChateaux", 0)
-	var dim_str: String = ""
-	var t_img: Image = WorldMap._load_png_image(mdir + "Terrain.png")
-	if t_img != null:
-		dim_str = "%dx%d" % [t_img.get_width(), t_img.get_height()]
-	if nc > 0:
-		if _map_mode_opt.selected == 1:
-			_sync_fief_count(nc)
-		var hdr: String = "[%s | %d Châteaux]" % [dim_str, nc] if not dim_str.is_empty() else "[%d Châteaux]" % nc
-		_map_desc_lbl.text = "%s\n%s" % [hdr, desc_txt]
-	else:
-		_map_desc_lbl.text = ("%s\n%s" % [dim_str, desc_txt]) if not dim_str.is_empty() else desc_txt
-
-
-func _on_campaign_selected(idx: int) -> void:
-	var c: Dictionary = _camp_list.get_item_metadata(idx)
-	_camp_missions_list.clear()
-	for m in c.get("missions", []): _camp_missions_list.add_item(str(m))
-	if _camp_missions_list.item_count > 0:
-		_camp_missions_list.select(0)
-		_on_mission_selected(0)
-
-
-func _on_mission_selected(idx: int) -> void:
-	var c_sel: PackedInt32Array = _camp_list.get_selected_items()
-	if c_sel.is_empty(): return
-	var c_name: String = _camp_list.get_item_text(c_sel[0])
-	var m_name: String = _camp_missions_list.get_item_text(idx)
-	var folder: String = "Francais" if GameDB.lang_idx == 0 else "English"
-	var txt_p: String = "res://data/sauvegardes/Campagnes/%s/%s/%s.txt" % [folder, c_name, m_name]
-	_camp_desc.text = FileAccess.open(txt_p, FileAccess.READ).get_as_text() if FileAccess.file_exists(txt_p) else m_name
-
-
-func _on_scenario_selected(idx: int) -> void:
-	var s_name: String = _scen_list.get_item_text(idx)
-	var folder: String = "Francais" if GameDB.lang_idx == 0 else "English"
-	var txt_p: String = "res://data/sauvegardes/Scenarios/%s/%s.txt" % [folder, s_name]
-	_scen_desc.text = FileAccess.open(txt_p, FileAccess.READ).get_as_text() if FileAccess.file_exists(txt_p) else s_name
-
-
-func _apply_map_size_to_config() -> void:
-	GameConfig.use_premade_map = (_map_mode_opt.selected == 1)
-	if GameConfig.use_premade_map and _premade_list.selected >= 0:
-		GameConfig.premade_map_name = _premade_list.get_item_text(_premade_list.selected)
-	if not GameDB.world_sizes.is_empty():
-		var sz: Dictionary = GameDB.world_sizes[clampi(_size_opt.selected, 0, GameDB.world_sizes.size() - 1)]
-		var mult: float = 1.0
-		if not GameDB.resource_multipliers.is_empty():
-			mult = float(GameDB.resource_multipliers[clampi(_res_density_opt.selected, 0, GameDB.resource_multipliers.size() - 1)].get("mult", 1.0))
-		GameConfig.world_width = int(sz.get("width", 256))
-		GameConfig.world_height = int(sz.get("height", 256))
-		GameConfig.resource_count = maxi(20, int(round(float(sz.get("resources", 200)) * mult)))
-	else:
-		GameConfig.world_width = 256
-		GameConfig.world_height = 256
-		GameConfig.resource_count = 200
-	GameConfig.world_preset_idx = maxi(0, _relief_opt.selected)
-
-
-func _on_launch_pressed() -> void:
-	var chosen: Array[String] = []
-	if not _active_hero_name.is_empty():
-		chosen.append(_active_hero_name)
-	for chk in _hero_checkboxes:
-		if chk.button_pressed and not chosen.has(chk.text):
-			chosen.append(chk.text)
-	GameConfig.set_selected_characters(chosen)
-
-	match _tabs.current_tab:
-		0:  # Campaign
-			var cs: PackedInt32Array = _camp_list.get_selected_items()
-			var ms: PackedInt32Array = _camp_missions_list.get_selected_items()
-			if cs.is_empty() or ms.is_empty(): return
-			GameConfig.mode = GameConfig.LaunchMode.CAMPAIGN
-			GameConfig.campaign_name = _camp_list.get_item_text(cs[0])
-			GameConfig.campaign_mission = _camp_missions_list.get_item_text(ms[0])
-		1:  # Custom World
-			GameConfig.mode = GameConfig.LaunchMode.CUSTOM_WORLD
-			_apply_map_size_to_config()
-			GameConfig.starting_age = maxi(0, _start_age_opt.selected)
-			GameConfig.starting_resources_tier = maxi(0, _start_res_opt.selected)
-			GameConfig.age_speed_idx = maxi(0, _age_speed_opt.selected)
-			GameConfig.resurrection_lives = _resurrect_opt.get_selected_id()
-			GameConfig.day_night_enabled = _day_night_chk.button_pressed
-		2:  # Battlefield
-			GameConfig.mode = GameConfig.LaunchMode.BATTLEFIELD
-			_apply_map_size_to_config()
-			GameConfig.fief_configs = [
-				{"people_idx": maxi(0, _bf_p1_opt.selected), "team_id": 1, "citizens": int(_bf_p1_cnt.value), "name": "Armée Alliée"},
-				{"people_idx": maxi(0, _bf_p2_opt.selected), "team_id": 2, "citizens": int(_bf_p2_cnt.value), "name": "Armée Adverse"},
-			]
-			GameConfig.battlefield_equip_tier = maxi(0, _bf_equip_opt.selected)
-		3:  # Scenarios
-			var ss: PackedInt32Array = _scen_list.get_selected_items()
-			if ss.is_empty(): return
-			GameConfig.mode = GameConfig.LaunchMode.SCENARIO
-			GameConfig.scenario_name = _scen_list.get_item_text(ss[0])
-		4:  # Load Save
-			var sv: PackedInt32Array = _saves_list.get_selected_items()
-			if sv.is_empty(): return
-			GameConfig.mode = GameConfig.LaunchMode.LOAD_SAVE
-			GameConfig.save_name = str(_saves_list.get_item_metadata(sv[0]))
-
+## CmdCommencer_Click
+func _commencer() -> void:
+	if not param.commencer_actif():
+		return
+	param.remplir_config(GameConfig)
+	param.enregistrer()
 	launch_requested.emit()
+
+
+func _dessiner_apercu() -> void:
+	if param.nom == "":
+		return
+	var p: VendettaCharacter = param.perso
+	p.facing = 3
+	p.walk_step = _pas_apercu
+	_apercu.draw_set_transform(Vector2(8, 4), 0.0, Vector2(2.0, 2.0))
+	_composer.draw_character(_apercu, p, Vector2.ZERO, 1.0, 0)

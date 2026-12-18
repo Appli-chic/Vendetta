@@ -1,240 +1,427 @@
 class_name VendettaMessages
 extends RefCounted
-## Faithful port of ClsJeuMessages.cls:
-## Tracks player progression deltas (HP/Energy/Magic/Morale/Attack/Defense/Skills/Gold/Resources/
-## Bestiary/Soldiers/Items/Emperor/Alive) and manages fading white messages & tips at (60, 30).
+## Port of ClsJeuMessages.cls (+ the ClsIntMessage text drawing it uses).
+##
+## - actualiser_messages(): Actualiser_Messages, run once per game tick from
+##   Interface.ActualiserLent; diffs the player against a snapshot taken when
+##   the player number changes and queues "- Vous avez gagné ..." lines.
+## - preparer_affichage(): the list handling of Afficher_Messages, every frame:
+##   trim to NombreMaxMessages, remove the first line once it has been shown
+##   Len(line) * Duree seconds, and keep Jeu's chrono as the first line.
+## - draw(): the white text at (PositionX, PositionY + DecalageY * i), "#" or
+##   Chr(13) breaking lines, a leading "&" / "$" switching to red / blue.
 
-const MAX_MESSAGES: int = 12
-const POS_X: float = 60.0
-const POS_Y: float = 34.0
-const LINE_H: float = 16.0
+const CARACTERE_RETOUR_LIGNE: String = "#"
+const INTERLIGNE_Y: float = 16.0
 
-var messages: Array[Dictionary] = []  # { "text": String, "life": float, "max_life": float }
+var sim: GameSimulation
+var messages: Array[String] = []
+var temps_dernier_message: float = 0.0
 
-var _tracked_id: int = -1
-var _alive: bool = true
-var _gold: float = 0.0
-var _soldiers: int = 0
-var _lvl_hp: int = 0
-var _lvl_en: int = 0
-var _lvl_mg: int = 0
-var _lvl_mo: int = 0
-var _lvl_atk: int = 0
-var _lvl_def: int = 0
-var _resources: Array[float] = []
-var _bestiary: Dictionary = {}
-var _spec_skills: Array[int] = []
-var _res_skills: Array[int] = []
-var _srv_skills: Array[int] = []
-var _obj_skills: Array[int] = []
-var _item_counts: Dictionary = {}
-var _fief_emperors: Dictionary = {}
+# Messages.ini [Messages]
+var afficher: bool = true
+var nombre_max_messages: int = 12
+var afficher_conseil: bool = true
+var afficher_vie: bool = true
+var afficher_bestiaire: bool = true
+var afficher_argent: bool = true
+var afficher_ressources: bool = true
+var afficher_objets: bool = true
+var afficher_soldats: bool = true
+var afficher_experience: bool = true
+var afficher_empereur: bool = true
+var duree: float = 0.16
+var couleur: Color = Color.WHITE
+var position_x: float = 60.0
+var position_y: float = 30.0
+var decalage_x: float = 0.0
+var decalage_y: float = 16.0
 
-
-func reset_tracking(sim: GameSimulation) -> void:
-	_tracked_id = -1
-	_fief_emperors.clear()
-	if sim != null:
-		for fi in range(sim.fiefs.size()):
-			_fief_emperors[fi] = sim.fiefs[fi].emperor_id
-		var p: VendettaCharacter = sim.get_player()
-		if p != null:
-			_snapshot_player(p)
-
-
-func _snapshot_player(p: VendettaCharacter) -> void:
-	_tracked_id = p.id
-	_alive = p.alive
-	_gold = p.gold + p.selected_gold
-	_soldiers = p.soldiers_count
-	_lvl_hp = p.lvl_hp
-	_lvl_en = p.lvl_energy
-	_lvl_mg = p.lvl_magic
-	_lvl_mo = p.lvl_morale
-	_lvl_atk = p.lvl_attack
-	_lvl_def = p.lvl_defense
-	_resources.clear()
-	for v in p.resources:
-		_resources.append(float(v))
-	_bestiary = p.bestiary.duplicate()
-	_spec_skills.clear()
-	for v in p.special_skills: _spec_skills.append(int(v))
-	_res_skills.clear()
-	for v in p.resource_skills: _res_skills.append(int(v))
-	_srv_skills.clear()
-	for v in p.service_skills: _srv_skills.append(int(v))
-	_obj_skills.clear()
-	for v in p.object_skills: _obj_skills.append(int(v))
-	_item_counts = _count_items(p)
+# Snapshot of the followed player
+var _numero: int = -1
+var _vivant: bool = false
+var _argent: float = 0.0
+var _ressources: Array[float] = []
+var _objets: Array[int] = []
+var _bestiaire: Array[int] = []
+var _soldats: int = 0
+var _max_vie: int = 0
+var _max_energie: int = 0
+var _max_magie: int = 0
+var _max_moral: int = 0
+var _max_attaque: int = 0
+var _max_defense: int = 0
+var _niv_speciales: Array[int] = []
+var _niv_ressources: Array[int] = []
+var _niv_services: Array[int] = []
+var _niv_objets: Array[int] = []
+var _empereur: int = -1
 
 
-func _count_items(p: VendettaCharacter) -> Dictionary:
-	var counts: Dictionary = {}
-	if p.selected_obj_idx >= 0:
-		counts[p.selected_obj_idx] = 1
-	for oi in p.equipped:
-		if oi >= 0:
-			counts[oi] = int(counts.get(oi, 0)) + 1
-	for s in p.inventory:
-		var oi: int = int(s["obj_idx"])
-		if oi >= 0:
-			counts[oi] = int(counts.get(oi, 0)) + int(s["count"])
-	return counts
+func _init() -> void:
+	afficher = _option("Afficher", true)
+	nombre_max_messages = int(_ini("nombremaxmessages", "12"))
+	afficher_conseil = _option("AfficherConseil", true)
+	afficher_vie = _option("AfficherVie", true)
+	afficher_bestiaire = _option("AfficherBestiaire", true)
+	afficher_argent = _option("AfficherArgent", true)
+	afficher_ressources = _option("AfficherRessources", true)
+	afficher_objets = _option("AfficherObjets", true)
+	afficher_soldats = _option("AfficherSoldats", true)
+	afficher_experience = _option("AfficherExperience", true)
+	afficher_empereur = _option("AfficherEmpereur", true)
+	duree = float(_ini("duree", "0.16"))
+	couleur = _couleur_vb(_ini("couleur", "&HFFFFFF"))
+	position_x = float(_ini("positionx", "60"))
+	position_y = float(_ini("positiony", "30"))
+	decalage_x = float(_ini("decalagex", "0"))
+	decalage_y = float(_ini("decalagey", "16"))
 
 
-func add_message(txt: String, duration: float = 9.0) -> void:
-	if txt.is_empty():
-		return
-	for raw_ln in txt.split("\n"):
-		var ln: String = raw_ln.strip_edges(false, true)
-		if ln.is_empty():
-			continue
-		messages.append({"text": ln, "life": duration, "max_life": duration})
-		while messages.size() > MAX_MESSAGES:
-			messages.pop_front()
+static func _ini(cle: String, defaut: String) -> String:
+	return str(GameDB.messages_strings.get(cle, defaut))
 
 
-func show_tip() -> void:
-	if not bool(SaveManager.settings.get("show_tips", true)):
-		return
-	var tip: String = GameDB.get_random_tip()
-	if not tip.is_empty():
-		add_message("- " + tip, 14.0)
+## Messages.ini flag (the options window values are laid over the file)
+func _option(nom: String, defaut: bool) -> bool:
+	return float(_ini(nom.to_lower(), "1" if defaut else "0")) != 0.0
 
 
+## VB colour literal (&HBBGGRR) to Color
+static func _couleur_vb(s: String) -> Color:
+	var t: String = s.strip_edges().to_upper()
+	var n: int = t.substr(2).hex_to_int() if t.begins_with("&H") else int(t)
+	return Color8(n & 0xFF, (n >> 8) & 0xFF, (n >> 16) & 0xFF)
+
+
+static func _timer() -> float:
+	return float(Time.get_ticks_msec()) / 1000.0
+
+
+func _chrono_actif() -> bool:
+	return sim != null and sim.chrono_label != "" and sim.chrono > 0
+
+
+## Ajouter_Message: a message of n lines also pushes n empty lines
+func add_message(message: String) -> void:
+	if messages.size() == 0 or (messages.size() == 1 and _chrono_actif()):
+		temps_dernier_message = _timer()
+	messages.append(message)
+	var n: int = nombre_lignes(message)
+	if n > 1:
+		for _i in range(n):
+			messages.append("")
+
+
+static func nombre_lignes(chaine: String) -> int:
+	return chaine.count(CARACTERE_RETOUR_LIGNE) + 1
+
+
+## Effacer
 func clear() -> void:
 	messages.clear()
 
 
-func update(delta: float, sim: GameSimulation) -> void:
-	for i in range(messages.size() - 1, -1, -1):
-		messages[i]["life"] = float(messages[i]["life"]) - delta
-		if float(messages[i]["life"]) <= 0.0:
-			messages.remove_at(i)
-	if sim == null:
+## Afficher_Conseil: one random tip of Info_Conseils.txt (first line = prefix,
+## "#" lines are comments, a line starting with PrefixeConseil opens a tip,
+## other lines continue it after a line break)
+func show_tip() -> void:
+	if not afficher_conseil:
 		return
-	var p: VendettaCharacter = sim.get_player()
-	if p == null:
+	var chemin: String = GameDB.DONNEES_DIR + GameDB.lang_dir + _ini("fichierconseil", "Info_Conseils.txt")
+	var f := FileAccess.open(chemin, FileAccess.READ)
+	if f == null:
 		return
-	if _tracked_id != p.id:
-		_snapshot_player(p)
+	var lignes: PackedStringArray = f.get_as_text().split("\n")
+	if lignes.is_empty():
 		return
+	var prefixe: String = lignes[0].trim_suffix("\r")
+	var prefixe_conseil: String = _ini("prefixeconseil", "-")
+	var conseils: Array[String] = []
+	for k in range(1, lignes.size()):
+		var temp: String = lignes[k].trim_suffix("\r")
+		if temp.left(1) != "#" and temp.length() > 0:
+			if temp.left(1) == prefixe_conseil:
+				conseils.append(temp)
+			elif not conseils.is_empty():
+				conseils[conseils.size() - 1] += CARACTERE_RETOUR_LIGNE + temp
+	if conseils.is_empty():
+		return
+	# Temp = Rnd * (i - 1): Conseils(Val(Temp)) rounds the index
+	var indice: int = clampi(VB.clng(VB.rnd() * float(conseils.size() - 1)), 0, conseils.size() - 1)
+	add_message(prefixe + " " + conseils[indice])
 
-	var pref_msg: String = str(GameDB.messages_strings.get("prefixemessage", "-")) + " "
-	var pref_xp: String = str(GameDB.messages_strings.get("prefixeexperience", "+")) + " "
-	var gain_w: String = str(GameDB.messages_strings.get("messagegain", "Vous avez gagné"))
-	var loss_w: String = str(GameDB.messages_strings.get("messageperte", "Vous avez perdu"))
 
-	if p.alive != _alive:
-		if p.alive:
-			add_message(pref_msg + str(GameDB.messages_strings.get("messagevivant", "Vous êtes ressuscité.")))
-		else:
-			add_message(pref_msg + str(GameDB.messages_strings.get("messagemort", "Vous êtes mort.")))
-		_alive = p.alive
+## Ajouter_Message_SauvegardeMonde
+func ajouter_message_sauvegarde_monde() -> void:
+	add_message(_ini("messagesauvegardemonde", ""))
 
-	var cur_gold: float = p.gold + p.selected_gold
-	var g_diff: int = int(floor(cur_gold - _gold))
-	if g_diff >= 1:
-		add_message(pref_msg + "%s %d %s" % [gain_w, g_diff, str(GameDB.messages_strings.get("messageargent", "pièces d'argent."))])
-	elif g_diff <= -1:
-		add_message(pref_msg + "%s %d %s" % [loss_w, -g_diff, str(GameDB.messages_strings.get("messageargent", "pièces d'argent."))])
-	_gold = cur_gold
 
-	if p.soldiers_count > _soldiers:
-		var sd: int = p.soldiers_count - _soldiers
-		add_message(pref_msg + "%s %d %s" % [gain_w, sd, str(GameDB.messages_strings.get("messagesoldat" if sd == 1 else "messagesoldats", "soldat."))])
-	elif p.soldiers_count < _soldiers:
-		var sd: int = _soldiers - p.soldiers_count
-		add_message(pref_msg + "%s %d %s" % [loss_w, sd, str(GameDB.messages_strings.get("messagesoldat" if sd == 1 else "messagesoldats", "soldat."))])
-	_soldiers = p.soldiers_count
+## The next Actualiser_Messages takes a new snapshot (player changed)
+func reset_tracking(s: GameSimulation) -> void:
+	sim = s
+	_numero = -1
 
-	# Bestiary kills
-	for rk in p.bestiary.keys():
-		var old_k: int = int(_bestiary.get(rk, 0))
-		var new_k: int = int(p.bestiary[rk])
-		if new_k > old_k:
-			var kd: int = new_k - old_k
-			var ri: int = int(rk)
-			var rname: String = GameDB.get_race_name(ri, false)
-			add_message(pref_msg + "%s %d %s." % [str(GameDB.messages_strings.get("messagebestiaire", "Vous avez vaincu")), kd, rname.to_lower()])
-	_bestiary = p.bestiary.duplicate()
 
-	for ri in range(mini(p.resources.size(), _resources.size())):
-		_resources[ri] = float(p.resources[ri])
+## Actualiser_Messages (once per game tick)
+func actualiser_messages(p: VendettaCharacter) -> void:
+	if not afficher or p == null or sim == null:
+		return
+	var fief: Fief = sim.fiefs[p.fief_id] if p.fief_id >= 0 and p.fief_id < sim.fiefs.size() else null
+	if _numero != p.id:
+		_prendre_instantane(p, fief)
+		return
+	var pref_msg: String = _ini("prefixemessage", "-") + " "
+	var pref_exp: String = _ini("prefixeexperience", "+") + " "
+	var gain: String = _ini("messagegain", "Vous avez gagné") + " "
+	var perte: String = _ini("messageperte", "Vous avez perdu") + " "
+	var message: String = ""
 
-	# Item deltas
-	var new_items: Dictionary = _count_items(p)
-	for oi_k in new_items.keys():
-		var oi: int = int(oi_k)
-		var d_it: int = int(new_items[oi_k]) - int(_item_counts.get(oi_k, 0))
-		if d_it > 0 and oi >= 0 and oi < GameDB.objects.size():
-			var iname: String = str(GameDB.objects[oi].get("name_plural" if d_it > 1 else "name", ""))
-			add_message(pref_msg + "%s %d %s." % [gain_w, d_it, iname.to_lower()])
-	for oi_k in _item_counts.keys():
-		var oi: int = int(oi_k)
-		var d_it: int = int(_item_counts[oi_k]) - int(new_items.get(oi_k, 0))
-		if d_it > 0 and oi >= 0 and oi < GameDB.objects.size():
-			var iname: String = str(GameDB.objects[oi].get("name_plural" if d_it > 1 else "name", ""))
-			add_message(pref_msg + "%s %d %s." % [loss_w, d_it, iname.to_lower()])
-	_item_counts = new_items
+	if afficher_vie and p.alive == (not _vivant):
+		add_message(pref_msg + _ini("messagevivant" if p.alive else "messagemort", ""))
+		_vivant = p.alive
 
-	# XP stat level-ups
-	if p.lvl_hp > _lvl_hp:
-		add_message(pref_xp + "%d %s" % [p.lvl_hp - _lvl_hp, str(GameDB.messages_strings.get("messagevie", "niveau supplémentaire en vie."))])
-	_lvl_hp = p.lvl_hp
-	if p.lvl_energy > _lvl_en:
-		add_message(pref_xp + "%d %s" % [p.lvl_energy - _lvl_en, str(GameDB.messages_strings.get("messageenergie", "niveau supplémentaire en énergie."))])
-	_lvl_en = p.lvl_energy
-	if p.lvl_magic > _lvl_mg:
-		add_message(pref_xp + "%d %s" % [p.lvl_magic - _lvl_mg, str(GameDB.messages_strings.get("messagemagie", "niveau supplémentaire en magie."))])
-	_lvl_mg = p.lvl_magic
-	if p.lvl_morale > _lvl_mo:
-		add_message(pref_xp + "%d %s" % [p.lvl_morale - _lvl_mo, str(GameDB.messages_strings.get("messagemoral", "niveau supplémentaire en moral."))])
-	_lvl_mo = p.lvl_morale
-	if p.lvl_attack > _lvl_atk:
-		add_message(pref_xp + "%d %s" % [p.lvl_attack - _lvl_atk, str(GameDB.messages_strings.get("messageattaque", "niveau supplémentaire en attaque."))])
-	_lvl_atk = p.lvl_attack
-	if p.lvl_defense > _lvl_def:
-		add_message(pref_xp + "%d %s" % [p.lvl_defense - _lvl_def, str(GameDB.messages_strings.get("messagedefense", "niveau supplémentaire en défense."))])
-	_lvl_def = p.lvl_defense
+	if afficher_bestiaire:
+		for i in range(_bestiaire.size()):
+			var b: int = int(p.bestiary.get(i, 0))
+			if b - _bestiaire[i] >= 1:
+				var d: int = b - _bestiaire[i]
+				var race: Dictionary = GameDB.races[i] if i < GameDB.races.size() else {}
+				var nom: String = str(race.get("name_m_plural" if d > 1 else "name_m", ""))
+				add_message(pref_msg + _ini("messagebestiaire", "Vous avez vaincu") + " " + str(d) + " " + nom.to_lower() + ".")
+			_bestiaire[i] = b
 
-	# Skill level-ups
-	var comp_word: String = str(GameDB.messages_strings.get("messagecompetence", "niveau à la compétence"))
-	for i in range(mini(p.special_skills.size(), _spec_skills.size())):
-		if int(p.special_skills[i]) > _spec_skills[i] and i < GameDB.special_skills.size():
-			add_message(pref_xp + "%d %s %s." % [int(p.special_skills[i]) - _spec_skills[i], comp_word, GameDB.special_skills[i].to_lower()])
-		_spec_skills[i] = int(p.special_skills[i])
-	for i in range(mini(p.resource_skills.size(), _res_skills.size())):
-		if int(p.resource_skills[i]) > _res_skills[i] and i < GameDB.resources.size():
-			add_message(pref_xp + "%d %s %s." % [int(p.resource_skills[i]) - _res_skills[i], comp_word, str(GameDB.resources[i].get("skill_name", "")).to_lower()])
-		_res_skills[i] = int(p.resource_skills[i])
-	for i in range(mini(p.service_skills.size(), _srv_skills.size())):
-		if int(p.service_skills[i]) > _srv_skills[i] and i + 1 < GameDB.services.size():
-			add_message(pref_xp + "%d %s %s." % [int(p.service_skills[i]) - _srv_skills[i], comp_word, str(GameDB.services[i + 1].get("skill_name", "")).to_lower()])
-		_srv_skills[i] = int(p.service_skills[i])
-	for i in range(mini(p.object_skills.size(), _obj_skills.size())):
-		if int(p.object_skills[i]) > _obj_skills[i] and i < GameDB.object_skills.size():
-			add_message(pref_xp + "%d %s %s." % [int(p.object_skills[i]) - _obj_skills[i], comp_word, str(GameDB.object_skills[i].get("name", "")).to_lower()])
-		_obj_skills[i] = int(p.object_skills[i])
+	if afficher_soldats:
+		var msg_soldat: String = " " + _ini("messagesoldat", "soldat.")
+		var msg_soldats: String = " " + _ini("messagesoldats", "soldats.")
+		if p.soldiers_count - _soldats >= 1:
+			var d: int = p.soldiers_count - _soldats
+			add_message(pref_msg + gain + str(d) + (msg_soldat if d == 1 else msg_soldats))
+		elif _soldats - p.soldiers_count >= 1:
+			var d: int = _soldats - p.soldiers_count
+			add_message(pref_msg + perte + str(d) + (msg_soldat if d == 1 else msg_soldats))
+		_soldats = p.soldiers_count
 
-	# Emperor announcements
-	for fi in range(sim.fiefs.size()):
-		var f: Fief = sim.fiefs[fi]
-		var prev_emp: int = int(_fief_emperors.get(fi, -1))
-		if f.emperor_id != prev_emp:
-			if f.emperor_id >= 0 and f.emperor_id < sim.characters.size():
-				var ec: VendettaCharacter = sim.characters[f.emperor_id]
-				var age_d: Dictionary = GameDB.fief_ages[clampi(f.age, 0, GameDB.fief_ages.size() - 1)]
-				var ttl: String = str(age_d["emperor_title_f"] if ec.female else age_d["emperor_title_m"])
-				var v_str: String = str(GameDB.messages_strings.get("messageempereurviem" if not ec.female else "messageempereurvief", " est devenu "))
-				add_message(pref_msg + "%s%s%s (%s)." % [ec.name, v_str, ttl, f.name])
-			_fief_emperors[fi] = f.emperor_id
+	if afficher_argent:
+		var msg_argent: String = " " + _ini("messageargent", "pièces d'argent.")
+		var generation: float = p.gen_gold if p.alive else 0.0
+		if p.gold - _argent - generation >= 1.0:
+			add_message(pref_msg + gain + str(VB.vint(p.gold - _argent - generation)) + msg_argent)
+		elif _argent + generation - p.gold >= 1.0:
+			add_message(pref_msg + perte + str(VB.vint(_argent - p.gold + generation)) + msg_argent)
+		_argent = p.gold
+
+	if afficher_ressources:
+		var n_res: int = _ressources.size()
+		for i in range(n_res):
+			var d: float = p.get_ressource(i) - _ressources[i] - _generation_ressource(p, i)
+			if d >= 1.0 and i != p.current_resource:
+				message = (gain if message == "" else message + ", ") + str(VB.vint(d)) + " " + _nom_ressource(i).to_lower()
+		if message != "":
+			add_message(pref_msg + message + ".")
+			message = ""
+		for i in range(n_res):
+			if _ressources[i] - p.get_ressource(i) - _generation_ressource(p, i) >= 1.0:
+				var exclue: bool = false
+				if p.current_resource >= 0:
+					exclue = i == int(GameDB.resources[p.current_resource].get("raw_material", -1))
+				if not exclue:
+					message = (perte if message == "" else message + ", ") + str(VB.vint(_ressources[i] - p.get_ressource(i) + _generation_ressource(p, i))) + " " + _nom_ressource(i).to_lower()
+			_ressources[i] = p.get_ressource(i)
+		if message != "":
+			add_message(pref_msg + message + ".")
+			message = ""
+
+	if afficher_objets:
+		var n_obj: int = _objets.size()
+		for i in range(n_obj):
+			var d: int = p.objet_nombre_type(i) - _objets[i] + (1 if p.selected_obj_idx == i else 0)
+			if d >= 1:
+				message = (gain if message == "" else message + ", ") + str(d) + " " + _nom_objet(i, d >= 2)
+		if message != "":
+			add_message(pref_msg + message + ".")
+			message = ""
+		for i in range(n_obj):
+			var nb: int = p.objet_nombre_type(i)
+			if _objets[i] - nb - (1 if p.selected_obj_idx == i else 0) >= 1:
+				# the lost count leaves the selected object out, as in VB
+				message = (perte if message == "" else message + ", ") + str(_objets[i] - nb) + " " + _nom_objet(i, _objets[i] - nb >= 2)
+			_objets[i] = nb + (1 if p.selected_obj_idx == i else 0)
+		if message != "":
+			add_message(pref_msg + message + ".")
+			message = ""
+
+	if afficher_experience:
+		var pref_gain: String = pref_exp + gain
+		if p.max_hp - _max_vie >= 1:
+			add_message(pref_gain + str(p.max_hp - _max_vie) + " " + _ini("messagevie", ""))
+		_max_vie = p.max_hp
+		if p.max_energy - _max_energie >= 1:
+			add_message(pref_gain + str(p.max_energy - _max_energie) + " " + _ini("messageenergie", ""))
+		_max_energie = p.max_energy
+		if p.max_magic - _max_magie >= 1:
+			add_message(pref_gain + str(p.max_magic - _max_magie) + " " + _ini("messagemagie", ""))
+		_max_magie = p.max_magic
+		if p.max_morale - _max_moral >= 1:
+			add_message(pref_gain + str(p.max_morale - _max_moral) + " " + _ini("messagemoral", ""))
+		_max_moral = p.max_morale
+		if p.max_attack - _max_attaque >= 1:
+			add_message(pref_gain + str(p.max_attack - _max_attaque) + " " + _ini("messageattaque", ""))
+		_max_attaque = p.max_attack
+		if p.max_defense - _max_defense >= 1:
+			add_message(pref_gain + str(p.max_defense - _max_defense) + " " + _ini("messagedefense", ""))
+		_max_defense = p.max_defense
+		var competence: String = " " + _ini("messagecompetence", "niveau à la compétence") + " "
+		for i in range(_niv_speciales.size()):
+			var n: int = _niv(p.lvl_special_skills, i)
+			if n - _niv_speciales[i] >= 1:
+				add_message(pref_gain + str(n - _niv_speciales[i]) + competence + _texte(GameDB.special_skills, i).to_lower() + ".")
+			_niv_speciales[i] = n
+		for i in range(_niv_ressources.size()):
+			var n: int = _niv(p.resource_skills, i)
+			if n - _niv_ressources[i] >= 1:
+				add_message(pref_gain + str(n - _niv_ressources[i]) + competence + str(GameDB.resources[i].get("skill_name", "")).to_lower() + ".")
+			_niv_ressources[i] = n
+		for i in range(_niv_services.size()):
+			var n: int = _niv(p.lvl_service_skills, i)
+			if n - _niv_services[i] >= 1:
+				var srv: Dictionary = GameDB.services[i + 1] if i + 1 < GameDB.services.size() else {}
+				add_message(pref_gain + str(n - _niv_services[i]) + competence + str(srv.get("skill_name", "")).to_lower() + ".")
+			_niv_services[i] = n
+		for i in range(_niv_objets.size()):
+			var n: int = _niv(p.lvl_object_skills, i)
+			if n - _niv_objets[i] >= 1:
+				var co: Dictionary = GameDB.object_skills[i] if i < GameDB.object_skills.size() else {}
+				add_message(pref_gain + str(n - _niv_objets[i]) + competence + str(co.get("name", "")).to_lower() + ".")
+			_niv_objets[i] = n
+
+	if afficher_empereur and fief != null and _empereur != fief.emperor_id:
+		if fief.emperor_id == -1:
+			var e: VendettaCharacter = sim.characters[_empereur] if _empereur >= 0 and _empereur < sim.characters.size() else null
+			if e != null:
+				add_message(pref_msg + (_titre_empereur(fief, e.female) + " " + e.name + _ini("messageempereurmortf" if e.female else "messageempereurmortm", "")).to_upper())
+		elif fief.emperor_id < sim.characters.size():
+			var e: VendettaCharacter = sim.characters[fief.emperor_id]
+			add_message(pref_msg + (e.name + _ini("messageempereurvief" if e.female else "messageempereurviem", "") + _titre_empereur(fief, e.female)).to_upper())
+		_empereur = fief.emperor_id
+
+
+func _prendre_instantane(p: VendettaCharacter, fief: Fief) -> void:
+	_numero = p.id
+	_vivant = p.alive
+	_argent = p.gold
+	_ressources.clear()
+	for i in range(GameDB.resources.size()):
+		_ressources.append(p.get_ressource(i))
+	_bestiaire.clear()
+	for i in range(GameDB.races.size()):
+		_bestiaire.append(int(p.bestiary.get(i, 0)))
+	_soldats = p.soldiers_count
+	_max_vie = p.max_hp
+	_max_energie = p.max_energy
+	_max_magie = p.max_magic
+	_max_moral = p.max_morale
+	_max_attaque = p.max_attack
+	_max_defense = p.max_defense
+	_niv_speciales.clear()
+	for i in range(GameDB.special_skills.size()):
+		_niv_speciales.append(_niv(p.lvl_special_skills, i))
+	_niv_ressources.clear()
+	for i in range(GameDB.resources.size()):
+		_niv_ressources.append(_niv(p.resource_skills, i))
+	# VB counts one per active inventory slot here (not the stack size) and
+	# leaves the selected object out: the next tick reports the difference
+	_objets.clear()
+	_objets.resize(GameDB.objects.size())
+	_objets.fill(0)
+	for o in p.equipped:
+		if o >= 0 and o < _objets.size():
+			_objets[o] += 1
+	for s in p.inventory:
+		var o: int = int(s["obj_idx"])
+		if o >= 0 and o < _objets.size() and int(s["count"]) > 0:
+			_objets[o] += 1
+	_niv_services.clear()
+	for i in range(maxi(0, GameDB.services.size() - 1)):
+		_niv_services.append(_niv(p.lvl_service_skills, i))
+	_niv_objets.clear()
+	for i in range(GameDB.object_skills.size()):
+		_niv_objets.append(_niv(p.lvl_object_skills, i))
+	_empereur = fief.emperor_id if fief != null else -1
+
+
+static func _niv(a, i: int) -> int:
+	return int(a[i]) if i < a.size() else 0
+
+
+static func _texte(a: Array, i: int) -> String:
+	return str(a[i]) if i < a.size() else ""
+
+
+static func _generation_ressource(p: VendettaCharacter, i: int) -> float:
+	if not p.alive or i >= p.gen_resources.size():
+		return 0.0
+	return p.gen_resources[i]
+
+
+static func _nom_ressource(i: int) -> String:
+	return str(GameDB.resources[i].get("name", ""))
+
+
+static func _nom_objet(i: int, pluriel: bool) -> String:
+	var o: Dictionary = GameDB.objects[i]
+	return str(o.get("name_plural", "") if pluriel else o.get("name", ""))
+
+
+func _titre_empereur(fief: Fief, feminin: bool) -> String:
+	var age: Dictionary = GameDB.fief_ages[clampi(fief.age, 0, GameDB.fief_ages.size() - 1)]
+	return str(age["emperor_title_f"] if feminin else age["emperor_title_m"])
+
+
+## List handling of Afficher_Messages (every displayed frame)
+func preparer_affichage() -> void:
+	if not afficher:
+		return
+	var temps: float = _timer()
+	while messages.size() > nombre_max_messages:
+		messages.remove_at(0)
+		temps_dernier_message = temps
+	var chrono: bool = _chrono_actif()
+	if chrono and messages.size() > 0:
+		messages.remove_at(0)
+	if messages.size() > 0:
+		if absf(temps - temps_dernier_message) > float(messages[0].length()) * duree:
+			messages.remove_at(0)
+			temps_dernier_message = temps
+	if chrono:
+		messages.insert(0, sim.chrono_label + sim.definir_chrono())
 
 
 func draw(canvas: CanvasItem, font: Font) -> void:
+	if not afficher:
+		return
 	for i in range(messages.size()):
-		var m: Dictionary = messages[i]
-		var alpha: float = clampf(float(m["life"]) / 1.5, 0.0, 1.0)
-		var pos := Vector2(POS_X, POS_Y + float(i) * LINE_H)
-		canvas.draw_string(font, pos + Vector2(1.0, 1.0), str(m["text"]), HORIZONTAL_ALIGNMENT_LEFT, 900, 12, Color(0.0, 0.0, 0.0, alpha * 0.75))
-		canvas.draw_string(font, pos, str(m["text"]), HORIZONTAL_ALIGNMENT_LEFT, 900, 12, Color(1.0, 1.0, 1.0, alpha))
+		afficher_texte(canvas, font, Vector2(position_x + decalage_x * i, position_y + decalage_y * i), messages[i], couleur)
+
+
+## ClsIntMessage.Afficher: (x, y) is the top-left of the first line
+static func afficher_texte(canvas: CanvasItem, font: Font, pos: Vector2, message: String, c: Color) -> void:
+	if message == "":
+		return
+	var base: Color = c
+	match message.left(1):
+		"&":
+			message = message.substr(1)
+			c = Color8(255, 0, 0)
+		"$":
+			message = message.substr(1)
+			c = Color8(0, 0, 255)
+	var coupure: int = message.find("\r")
+	if coupure < 0:
+		coupure = message.find("\n")  # GameDB stores the ini "#" as "\n"
+	if coupure < 0:
+		coupure = message.find(CARACTERE_RETOUR_LIGNE)
+	var ligne: String = message if coupure < 0 else message.left(coupure)
+	canvas.draw_string(font, pos + Vector2(0.0, 12.0), ligne, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, c)
+	if coupure >= 0:
+		afficher_texte(canvas, font, pos + Vector2(0.0, INTERLIGNE_Y), message.substr(coupure + 1), base)

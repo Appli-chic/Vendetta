@@ -17,7 +17,44 @@ static func load_file(res_path: String) -> VendettaIni:
 		push_warning("VendettaIni: cannot open " + res_path)
 		return ini
 	ini.parse_text(f.get_as_text())
+	ini._appliquer_options(res_path)
 	return ini
+
+
+const DOSSIER_DONNEES: String = "res://data/donnees/"
+
+
+## Lays the options window values (SaveManager.options_ini) over the file,
+## as VB rewrote the INI file itself
+func _appliquer_options(res_path: String) -> void:
+	if not res_path.begins_with(DOSSIER_DONNEES):
+		return
+	var arbre := Engine.get_main_loop() as SceneTree
+	if arbre == null:
+		return
+	var sm: Node = arbre.root.get_node_or_null("SaveManager")
+	if sm == null:
+		return
+	var o: Dictionary = (sm.get("options_ini") as Dictionary).get(res_path.substr(DOSSIER_DONNEES.length()), {})
+	for section in o.keys():
+		for cle in o[section].keys():
+			definir(section, cle, str(o[section][cle]))
+
+
+## FicIni.Parametre(cle) = valeur for the loaded copy
+func definir(section: String, key: String, value: String) -> void:
+	var s_low: String = section.to_lower()
+	if not _sections.has(s_low):
+		sections_order.append(section)
+		_sections[s_low] = {"name": section, "keys": {}, "indexed": {}, "entries": []}
+	var sec: Dictionary = _sections[s_low]
+	var k_low: String = key.to_lower()
+	sec["keys"][k_low] = value
+	for e in sec["entries"]:
+		if e["key"] == k_low and int(e["idx"]) == -1:
+			e["val"] = value
+			return
+	sec["entries"].append({"key": k_low, "idx": -1, "raw_key": key, "val": value})
 
 
 func parse_text(text: String) -> void:
@@ -92,7 +129,8 @@ func get_int(section: String, key: String, default_val: int = 0) -> int:
 	var s: String = get_str(section, key, "")
 	if s.is_empty():
 		return default_val
-	return int(float(s))
+	# VB: Integer/Long = Val(x) rounds half-to-even (CLng)
+	return VB.clng(float(s))
 
 
 func get_float(section: String, key: String, default_val: float = 0.0) -> float:
@@ -106,7 +144,15 @@ func get_bool(section: String, key: String, default_val: bool = false) -> bool:
 	var s: String = get_str(section, key, "")
 	if s.is_empty():
 		return default_val
-	return int(float(s)) != 0
+	# VB: Boolean = Val(x) is True for any nonzero value
+	return float(s) != 0.0
+
+
+func has_key(section: String, key: String) -> bool:
+	var s_low: String = section.to_lower()
+	if not _sections.has(s_low):
+		return false
+	return (_sections[s_low]["keys"] as Dictionary).has(key.to_lower())
 
 
 func get_indexed_map(section: String, base_key: String) -> Dictionary:

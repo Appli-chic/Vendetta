@@ -1,401 +1,459 @@
 class_name ScenarioLoader
 extends RefCounted
-## Parses and applies Vendetta .snr scenario files (faithful port of ModScenario.bas).
+## Faithful port of ModScenario.Charger_Scenario (Vendetta III).
+## Every line is lower-cased before parsing (so "Fief(i)_Nom" never matches the
+## VB "Nom" case), X / Y keep their string nature (Y = "0" without a comma) and
+## each "terrain_carre*" / "decor*" line re-runs Placer_Ressources, as in VB.
+
+const INTERVAL_SOLDATS_X: int = 24
+const INTERVAL_SOLDATS_Y: int = 24
+const MAX_ESSAIS: int = 100000  # safety guard for Do/Loop Until searches
 
 
-static func load_snr(res_path: String, sim, hero_override: Dictionary = {}) -> bool:
+## VB implicit String -> Double conversion (lenient: leading number, else 0)
+static func _num(s) -> float:
+	var t: String = str(s).strip_edges()
+	if t.is_valid_float():
+		return float(t)
+	var out: String = ""
+	for ch in t:
+		if ch in "0123456789.-+":
+			out += ch
+		else:
+			break
+	return float(out) if out.is_valid_float() else 0.0
+
+
+static func _lng(s) -> int:
+	return VB.clng(_num(s))
+
+
+static func _bool(s) -> bool:
+	var t: String = str(s).strip_edges().to_lower()
+	if t == "true" or t == "vrai":
+		return true
+	return _num(t) != 0.0
+
+
+## VB Val(): leading numeric part only
+static func _val(s: String) -> float:
+	return _num(s)
+
+
+static func load_snr(res_path: String, sim, _hero_override: Dictionary = {}) -> bool:
 	if not FileAccess.file_exists(res_path):
 		push_error("ScenarioLoader: missing file " + res_path)
 		return false
 	var f := FileAccess.open(res_path, FileAccess.READ)
 	if f == null:
 		return false
+	var texte: String = f.get_as_text()
+	f.close()
+	var lignes: PackedStringArray = texte.replace("\r\n", "\n").replace("\r", "\n").split("\n")
+	if lignes.size() > 0 and lignes[lignes.size() - 1] == "":
+		lignes.remove_at(lignes.size() - 1)
 
-	var lines: PackedStringArray = f.get_as_text().split("\n")
-	var num_fiefs: int = 2
-	var num_resources: int = 20
-	var num_persos: int = 10
-	var map_w: int = 100
-	var map_h: int = 75
-	var terrain_preset: int = 0
-	var start_age: int = 0
+	var no_perso: int = int(sim.no_perso)
+	var rangees: int = 1
+	var choix_terrain: int = 0
+	var mini_: int = 0
+	var maxi_: int = 0
+	var prop: String = ""
+	var ai: AIController = sim.ai
+	sim.age_speed_coef = float(VB.dget(GameDB.age_speeds, GameDB.default_age_speed_idx, {}).get("coef", 1.0))
 
-	# Pass 1: header before DEBUT
-	for raw in lines:
-		var line: String = raw.strip_edges()
-		if line.is_empty() or line.begins_with("#"):
-			continue
-		var low: String = line.to_lower()
-		if low == "debut":
-			break
-		var eq: int = low.find("=")
-		if eq < 0:
-			continue
-		var k: String = low.substr(0, eq).strip_edges()
-		var v: String = line.substr(eq + 1).strip_edges()
-		match k:
-			"nombre_fiefs": num_fiefs = maxi(1, int(float(v)))
-			"nombre_ressources": num_resources = maxi(0, int(float(v)))
-			"nombre_persos": num_persos = maxi(1, int(float(v)))
-			"monde_largeur": map_w = maxi(32, int(float(v)))
-			"monde_hauteur": map_h = maxi(32, int(float(v)))
-			"choix_terrain": terrain_preset = maxi(0, int(float(v)))
-			"epoque": start_age = maxi(0, int(float(v)) - 1)
-
-	sim.reset_empty()
-	sim.world.init_size(map_w, map_h, terrain_preset)
-	sim.world.generate_procedural(terrain_preset)
-
-	# Initialize fiefs & castles
-	for fi in range(num_fiefs):
-		var fief := Fief.new()
-		fief.init_fief(fi, 0, fi + 1)
-		fief.age = start_age
-		sim.fiefs.append(fief)
-		var castle := VendettaBuilding.new()
-		castle.init_as_castle(fi, 0, fi + 1, 0, 0, start_age)
-		sim.castles.append(castle)
-	sim.place_castles_procedurally()
-
-	# Initialize resources
-	for ri in range(num_resources):
-		var rn := ResourceNode.new()
-		var pos: Vector2i = sim.find_free_resource_spot()
-		rn.init_node(ri, randi() % maxi(1, GameDB.terrain_resources.size()), pos.x, pos.y)
-		sim.resources.append(rn)
-
-	# Initialize characters & empty houses
-	for ci in range(num_persos):
-		var ch := VendettaCharacter.new()
-		ch.init_from_race(ci, 0, false, 0, 1)
-		ch.x = float(randi_range(32, maxi(64, sim.world.pixel_w - 64)))
-		ch.y = float(randi_range(32, maxi(64, sim.world.pixel_h - 64)))
-		ch.dir_x = ch.x
-		ch.dir_y = ch.y
-		ch.is_player = (ci == 0)
-		ch.is_ai = (ci != 0)
-		sim.characters.append(ch)
-		var h := VendettaBuilding.new()
-		h.id = ci
-		h.owner_id = ci
-		h.hp = 0.0
-		sim.houses.append(h)
-
-	# Apply player hero customization on char 0 if provided
-	if not hero_override.is_empty() and not sim.characters.is_empty():
-		sim.apply_hero_override(sim.characters[0], hero_override)
-
-	# Pass 2: parse directives between DEBUT and FIN
-	var in_body: bool = false
-	var row_cols: int = 1
-	var col_idx: int = 0
-	for raw in lines:
-		var line: String = raw.strip_edges()
-		if line.is_empty() or line.begins_with("#"):
-			continue
-		var low: String = line.to_lower()
-		if low == "debut":
-			in_body = true
-			continue
-		if low == "fin":
-			break
-		if not in_body:
-			continue
-
-		var eq: int = low.find("=")
-		if eq < 0:
-			continue
-		var lhs_low: String = low.substr(0, eq).strip_edges()
-		var rhs: String = line.substr(eq + 1).strip_edges()
-		var val_x: String = rhs
-		var val_y: String = "0"
-		var comma: int = rhs.find(",")
-		if comma >= 0:
-			val_x = rhs.substr(0, comma).strip_edges()
-			val_y = rhs.substr(comma + 1).strip_edges()
-
-		# Global settings inside DEBUT
-		if lhs_low == "rangees":
-			row_cols = maxi(1, int(float(val_x)))
-			continue
-		elif lhs_low == "vitesseepoque":
-			var spd_i: int = clampi(int(float(val_x)) - 1, 0, maxi(0, GameDB.age_speeds.size() - 1))
-			if spd_i < GameDB.age_speeds.size():
-				sim.age_speed_coef = float(GameDB.age_speeds[spd_i].get("coef", 1.0))
-			continue
-
-		# Parse range Target(min-max)_prop
-		var p_open: int = lhs_low.find("(")
-		var p_close: int = lhs_low.find(")")
-		var under: int = lhs_low.find("_", p_close if p_close >= 0 else 0)
-		var prop: String = lhs_low.substr(under + 1) if under >= 0 else ""
-
-		var r_min: int = 0
-		var r_max: int = 0
-		if p_open >= 0 and p_close > p_open:
-			var rng_str: String = lhs_low.substr(p_open + 1, p_close - p_open - 1).strip_edges()
-			if rng_str == "tous":
-				r_min = 0
-				if lhs_low.begins_with("fief"):
-					r_max = sim.fiefs.size() - 1
-				elif lhs_low.begins_with("maison"):
-					r_max = sim.houses.size() - 1
-				elif lhs_low.begins_with("ressource"):
-					r_max = sim.resources.size() - 1
-				else:
-					r_max = sim.characters.size() - 1
-			elif "-" in rng_str:
-				var parts: PackedStringArray = rng_str.split("-")
-				r_min = maxi(0, int(float(parts[0])) - 1)
-				r_max = maxi(r_min, int(float(parts[1])) - 1)
+	for brut in lignes:
+		var temp: String = brut.to_lower()
+		var p_eq: int = temp.find("=")
+		if p_eq >= 0 and not temp.begins_with("#"):
+			var x: String
+			var y: String
+			var p_virg: int = temp.find(",")
+			if p_virg >= 0:
+				x = temp.substr(p_eq + 1, p_virg - p_eq - 1)
+				y = temp.substr(p_virg + 1)
 			else:
-				r_min = maxi(0, int(float(rng_str)) - 1)
-				r_max = r_min
-
-		if lhs_low.begins_with("terrain"):
-			var t_val: int = clampi(int(float(val_x)) - 1, 0, GameDB.terrains.size() - 1)
-			var tx0: int = clampi(r_min, 0, sim.world.width - 1)
-			var ty0: int = clampi(int(float(val_y)), 0, sim.world.height - 1)
-			for tx in range(tx0, mini(sim.world.width, r_max + 1)):
-				for ty in range(ty0, mini(sim.world.height, int(float(val_y)) + 1)):
-					sim.world.set_tile(tx, ty, t_val)
-		elif lhs_low.begins_with("decor"):
-			var dec := Decor.new()
-			dec.init_decor(maxi(0, r_min), int(float(val_x)), int(float(val_y)))
-			sim.decors.append(dec)
-		elif lhs_low.begins_with("fief"):
-			for fi in range(r_min, mini(r_max + 1, sim.fiefs.size())):
-				_apply_fief_prop(fi, prop, val_x, val_y, sim)
-		elif lhs_low.begins_with("perso"):
-			var px_cur: float = float(val_x)
-			var py_cur: float = float(val_y)
-			col_idx = 0
-			for ci in range(r_min, mini(r_max + 1, sim.characters.size())):
-				if prop == "position":
-					_apply_perso_prop(ci, prop, str(px_cur), str(py_cur), sim)
-					col_idx += 1
-					py_cur += 32.0
-					if col_idx % row_cols == 0:
-						py_cur -= 32.0 * float(row_cols)
-						px_cur += 28.0
-				elif prop == "attaquerpersos":
-					_apply_perso_prop(ci, "attaquerperso", str(int(float(val_x)) + (ci - r_min)), val_y, sim)
+				x = temp.substr(p_eq + 1)
+				y = "0"
+			var p_par: int = temp.find("(")
+			if p_par >= 0:
+				var p_fer: int = temp.find(")")
+				var p_tiret: int = temp.find("-")
+				if p_tiret >= 0 and p_tiret < p_fer:
+					mini_ = int(_val(temp.substr(p_par + 1, p_tiret - p_par - 1))) - 1
+					maxi_ = int(_val(temp.substr(p_tiret + 1, p_fer - p_tiret - 1))) - 1
 				else:
-					_apply_perso_prop(ci, prop, val_x, val_y, sim)
-		elif lhs_low.begins_with("maison"):
-			for hi in range(r_min, mini(r_max + 1, sim.houses.size())):
-				_apply_maison_prop(hi, prop, val_x, val_y, sim)
-		elif lhs_low.begins_with("ressource"):
-			for ri in range(r_min, mini(r_max + 1, sim.resources.size())):
-				_apply_ressource_prop(ri, prop, val_x, val_y, sim)
+					var contenu: String = temp.substr(p_par + 1, p_fer - p_par - 1)
+					if contenu == "tous":
+						mini_ = 0
+						if temp.begins_with("fief"):
+							maxi_ = sim.fiefs.size() - 1
+						else:
+							maxi_ = sim.characters.size() - 1
+					else:
+						mini_ = int(_val(contenu)) - 1
+						maxi_ = mini_
+			var p_us: int = temp.find("_")
+			if p_us >= 0:
+				prop = temp.substr(p_us + 1, p_eq - p_us - 1)
+			var cle: String = temp.substr(0, p_eq)
+			match cle:
+				"nombre_fiefs":
+					var n: int = _lng(x)
+					sim.fiefs.clear()
+					sim.castles.clear()
+					for i in range(n):
+						var fi := Fief.new()
+						fi.init(i)
+						sim.fiefs.append(fi)
+						sim.castles.append(VendettaBuilding.new())
+				"nombre_ressources":
+					sim.resources.clear()
+					for _i in range(_lng(x)):
+						sim.resources.append(ResourceNode.new())
+				"nombre_persos":
+					var n: int = _lng(x)
+					sim.characters.clear()
+					sim.houses.clear()
+					sim.effets_persos.clear()
+					sim.effets_maisons.clear()
+					for i in range(n):
+						var p := VendettaCharacter.new()
+						sim.characters.append(p)
+						sim.effets_persos.append(VisualEffect.new())
+					for i in range(n):
+						sim.characters[i].init(i)
+					for i in range(n):
+						var h := VendettaBuilding.new()
+						h.id = i
+						h.numero = i
+						sim.houses.append(h)
+						sim.effets_maisons.append(VisualEffect.new())
+				"monde_largeur":
+					sim.world.width = _lng(x)
+					sim.world.pixel_w = sim.world.width * sim.world.tile_w
+				"monde_hauteur":
+					sim.world.height = _lng(x)
+					sim.world.pixel_h = sim.world.height * sim.world.tile_h
+				"type_terrain":
+					sim.world.world_preset_idx = _lng(x)
+				"epoque":
+					for fi in sim.fiefs:
+						fi.age = _lng(x) - 1
+				"rangees":
+					rangees = _lng(x)
+				"choix_terrain":
+					choix_terrain = _lng(x)
 
-	sim.world.recompute_autotiles()
-	sim.recount_fief_citizens()
+			if temp.begins_with("terrain_carrevide"):
+				var w: int = sim.world.width
+				for i in range(mini_ + 1, _lng(x) + 1):
+					_set_cat(sim, i + w * (maxi_ + 1), choix_terrain)
+					_set_cat(sim, i + w * _lng(y), choix_terrain)
+				for i in range(maxi_ + 1, _lng(y) + 1):
+					_set_cat(sim, mini_ + 1 + w * i, choix_terrain)
+					_set_cat(sim, _lng(x) + w * i, choix_terrain)
+				sim.placer_ressources()
+			if temp.begins_with("terrain_carreplein"):
+				var w2: int = sim.world.width
+				for i in range(mini_ + 1, _lng(x) + 1):
+					for j in range(maxi_ + 1, _lng(y) + 1):
+						_set_cat(sim, i + w2 * j, choix_terrain)
+				sim.placer_ressources()
+			if temp.begins_with("decor"):
+				sim.decor_creer(mini_, _lng(x), _lng(y))
+				sim.placer_ressources()
+			if temp.begins_with("fief"):
+				for i in range(mini_, maxi_ + 1):
+					_prop_fief(sim, i, prop, x, y)
+			if temp.begins_with("perso"):
+				var xs: String = x
+				var ys: String = y
+				for i in range(mini_, maxi_ + 1):
+					var r: Array = _prop_perso(sim, ai, i, mini_, prop, xs, ys, rangees, no_perso)
+					xs = r[0]
+					ys = r[1]
+			if temp.begins_with("maison"):
+				for i in range(mini_, maxi_ + 1):
+					_prop_maison(sim, ai, i, prop, x)
+			if temp.begins_with("ressource"):
+				for i in range(mini_, maxi_ + 1):
+					var rn: ResourceNode = sim.resources[i]
+					match prop:
+						"type":
+							var tr: Dictionary = VB.dget(GameDB.terrain_resources, _lng(x) - 1, {})
+							rn.resource_type = int(tr.get("resource_type", 0))
+							rn.name = str(tr.get("name", ""))
+							rn.appearance = _lng(x) - 1
+						"position":
+							rn.x = _lng(x)
+							rn.y = _lng(y)
+		else:
+			match temp:
+				"debut":
+					sim.world.generate_procedural(choix_terrain)
+					sim.placer_chateaux()
+					sim.placer_ressources()
+					sim.ai.ia_init()
+					var c0: VendettaBuilding = sim.castles[0]
+					for p in sim.characters:
+						p.x = VB.clng(VB.rnd() * (sim.world.width * sim.world.tile_w - c0.width))
+						p.y = VB.clng(VB.rnd() * (sim.world.height * sim.world.tile_h - c0.height))
+						p.arreter()
+				"fin":
+					sim.world.reformer_terrain()
+
+	actualiser_infos_fiefs(sim)
+	for p in sim.characters:
+		if p.is_summon:
+			var chef: VendettaCharacter = sim.characters[p.master_id]
+			chef.soldiers_count += 1
+			p.choose_ai = false
+		if p.hp > p.get_max_vie():
+			p.hp = p.get_max_vie()
+		if p.energy > p.get_max_energie():
+			p.energy = p.get_max_energie()
+		if p.magic > p.get_max_magie():
+			p.magic = p.get_max_magie()
+		if p.morale > p.get_max_moral():
+			p.morale = p.get_max_moral()
+		if p.attack > p.get_max_attaque():
+			p.attack = p.get_max_attaque()
+		if p.defense > p.get_max_defense():
+			p.defense = p.get_max_defense()
 	return true
 
 
-static func _apply_fief_prop(fi: int, prop: String, val_x: String, val_y: String, sim) -> void:
-	var fief: Fief = sim.fiefs[fi]
-	var cs: VendettaBuilding = sim.castles[fi]
+## ClsJeuMonde.Param_TerrainCategorie (Let) grows the array when needed
+static func _set_cat(sim, i: int, v: int) -> void:
+	if i < 0:
+		return
+	var w: WorldMap = sim.world
+	if i > w.terrain_type.size() - 1:
+		w.terrain_type.resize(i + 1)
+		w.terrain_appearance.resize(i + 1)
+	w.terrain_type[i] = v
+
+
+static func _prop_fief(sim, i: int, prop: String, x: String, y: String) -> void:
+	var fi: Fief = sim.fiefs[i]
+	var c: VendettaBuilding = sim.castles[i]
 	match prop:
-		"nom":
-			fief.name = val_x
-		"peuple":
-			var p_idx: int = clampi(int(float(val_x)) - 1, 0, GameDB.peoples.size() - 1)
-			fief.people_idx = p_idx
-			cs.init_as_castle(fi, p_idx, fief.team_id, cs.x, cs.y, fief.age)
-		"equipe":
-			var t_id: int = int(float(val_x))
-			fief.team_id = t_id
-			cs.team_id = t_id
-			for c in sim.characters:
-				if c.fief_id == fi:
-					c.team_id = t_id
-		"epoque":
-			fief.age = clampi(int(float(val_x)) - 1, 0, GameDB.num_official_ages - 1)
+		"peuple": fi.set_type_peuple(_lng(x) - 1)
+		"equipe": fi.team_id = _lng(x)
+		"epoque": fi.age = _lng(x) - 1
 		"maxvie":
-			cs.max_hp = int(float(val_x))
-			cs.hp = float(cs.max_hp)
-		"vie":
-			cs.hp = float(val_x)
-			if cs.hp <= 0.0:
-				cs.built = false
+			c.max_hp = _lng(x)
+			c.hp = _num(x)
+		"vie": c.hp = _num(x)
 		"ressources":
-			var amt: float = float(val_x)
-			for ri in range(GameDB.resources.size()):
-				if int(GameDB.resources[ri].get("age", 0)) <= fief.age:
-					fief.set_resource(ri, amt)
+			for j in range(GameDB.resources.size()):
+				if int(VB.res(j).get("age", 0)) <= fi.age:
+					fi.set_ressource(j, _num(x))
 		"position":
-			cs.x = int(float(val_x))
-			cs.y = int(float(val_y))
+			c.x = _lng(x)
+			c.y = _lng(y)
 
 
-static func _apply_perso_prop(ci: int, prop: String, val_x: String, val_y: String, sim) -> void:
-	var c: VendettaCharacter = sim.characters[ci]
+## Returns the (possibly modified) X / Y strings: "position" and "attaquerpersos"
+## update them from one character to the next, as the VB loop does.
+static func _prop_perso(sim, ai: AIController, i: int, mini_: int, prop: String, x: String, y: String, rangees: int, no_perso: int) -> Array:
+	var p: VendettaCharacter = sim.characters[i]
 	match prop:
-		"ia":
-			c.is_ai = int(float(val_x)) != 0
+		"ia": p.is_ai = _bool(x)
 		"ia_equiper":
-			if not c.is_player: c.equip_level = int(float(val_x))
+			if i != no_perso: p.equip_level = _lng(x)
 		"ia_manger":
-			if not c.is_player: c.ai_eat = int(float(val_x)) != 0
+			if i != no_perso: p.ai_eat = _bool(x)
 		"ia_pacifique":
-			if not c.is_player: c.ai_pacific = int(float(val_x)) != 0
+			if i != no_perso: p.ai_pacific = _bool(x)
 		"ia_temeraire":
-			if not c.is_player: c.ai_reckless = int(float(val_x)) != 0
+			if i != no_perso: p.ai_reckless = _bool(x)
 		"fichier_ia":
-			if not c.is_player:
-				c.ai_script_name = val_x
-				c.use_ai_script = true
+			if i != no_perso:
+				p.ai_file = x
+				p.choose_ai = true
+		"fichier_iascript":
+			if i != no_perso:
+				p.ai_script_file = x
+				p.choose_ai_script = true
 		"position":
-			c.x = float(val_x)
-			c.y = float(val_y)
-			c.dir_x = c.x
-			c.dir_y = c.y
-		"direction":
-			c.go_to(c.x + float(val_x), c.y + float(val_y))
-		"allerchateau":
-			var cs_i: int = clampi(int(float(val_x)) - 1, 0, sim.castles.size() - 1)
-			c.go_enter_castle(sim.castles[cs_i], false)
-		"allermaison":
-			var h_i: int = clampi(int(float(val_x)) - 1, 0, sim.houses.size() - 1)
-			c.go_enter_house(sim.houses[h_i], false)
-		"attaquerperso":
-			c.go_attack_char(int(float(val_x)) - 1)
-		"attaquermaison":
-			c.go_attack_house(int(float(val_x)) - 1)
-		"attaquerchateau":
-			c.go_attack_castle(int(float(val_x)) - 1)
+			p.x = _lng(x)
+			p.y = _lng(y)
+			p.dir_x = _lng(x)
+			p.dir_y = _lng(y)
+			y = str(_num(y) + INTERVAL_SOLDATS_Y)
+			if rangees != 0 and (i - mini_ + 1) % rangees == 0:
+				y = str(_num(y) - INTERVAL_SOLDATS_Y * rangees)
+				x = str(_num(x) + INTERVAL_SOLDATS_X)
+		"direction": p.aller_a(VB.clng(p.x + _num(x)), VB.clng(p.y + _num(y)))
+		"allerchateau": p.aller_chateau(sim.castles[_lng(x) - 1], _lng(x) - 1)
+		"allermaison": p.aller_maison(sim.houses[_lng(x) - 1])
+		"attaquerperso": p.attaquer_perso(_lng(x) - 1)
+		"attaquerpersos":
+			p.attaquer_perso(_lng(x) - 1)
+			x = str(_num(x) + 1)
+		"attaquermaison": p.attaquer_maison(_lng(x) - 1)
+		"attaquerchateau": p.attaquer_chateau(_lng(x) - 1)
 		"nom":
-			if not c.is_player and not val_x.is_empty():
-				c.name = val_x.substr(0, 1).to_upper() + val_x.substr(1)
+			if i != no_perso and x.length() > 0:
+				p.name = x.substr(0, 1).to_upper() + x.substr(1)
 		"chef":
-			c.master_id = int(float(val_x)) - 1
-			c.is_summon = true
-			if c.master_id >= 0 and c.master_id < sim.characters.size():
-				var m: VendettaCharacter = sim.characters[c.master_id]
-				c.master_offset_x = c.x - m.x
-				c.master_offset_y = c.y - m.y
-				m.soldiers_count += 1
-				c.use_ai_script = false
-		"maxvie": c.max_hp = int(float(val_x)); c.recalculate_bonuses(); c.hp = float(val_x)
-		"vie": c.hp = float(val_x); c.alive = c.hp > 0.0
-		"maxenergie": c.max_energy = int(float(val_x)); c.recalculate_bonuses(); c.energy = float(val_x)
-		"energie": c.energy = float(val_x)
-		"maxmagie": c.max_magic = int(float(val_x)); c.recalculate_bonuses(); c.magic = float(val_x)
-		"magie": c.magic = float(val_x)
-		"maxmoral": c.max_morale = int(float(val_x)); c.recalculate_bonuses(); c.morale = float(val_x)
-		"moral": c.morale = float(val_x)
-		"maxattaque": c.max_attack = int(float(val_x)); c.recalculate_bonuses(); c.attack = float(val_x)
-		"attaque": c.attack = float(val_x)
-		"maxdefense": c.max_defense = int(float(val_x)); c.recalculate_bonuses(); c.defense = float(val_x)
-		"defense": c.defense = float(val_x)
-		"vitesse": c.max_step_len = float(val_x); c.recalculate_bonuses()
-		"effetattaque": c.attack_effect = int(float(val_x)) - 1; c.recalculate_bonuses()
-		"parole": c.speech_enabled = int(float(val_x)) != 0
+			p.master_id = _lng(x) - 1
+			var chef: VendettaCharacter = sim.characters[p.master_id]
+			p.master_offset_x = VB.clng(p.x - chef.x)
+			p.master_offset_y = VB.clng(p.y - chef.y)
+		"maxvie":
+			p.max_hp = _lng(x)
+			p.ajuster_bonus()
+			p.hp = _num(x)
+		"vie": p.hp = _num(x)
+		"maxenergie":
+			p.max_energy = _lng(x)
+			p.ajuster_bonus()
+			p.energy = _num(x)
+		"energie": p.energy = _num(x)
+		"maxmagie":
+			p.max_magic = _lng(x)
+			p.ajuster_bonus()
+			p.magic = _num(x)
+		"magie": p.magic = _num(x)
+		"maxmoral":
+			p.max_morale = _lng(x)
+			p.ajuster_bonus()
+			p.morale = _num(x)
+		"moral": p.morale = _num(x)
+		"maxattaque":
+			p.max_attack = _lng(x)
+			p.ajuster_bonus()
+			p.attack = _num(x)
+		"attaque": p.attack = _num(x)
+		"maxdefense":
+			p.max_defense = _lng(x)
+			p.ajuster_bonus()
+			p.defense = _num(x)
+		"defense": p.defense = _num(x)
+		"vitesse":
+			p.base_step = _lng(x)
+			p.ajuster_bonus()
+		"effetattaque": p.attack_effect = _lng(x) - 1
+		"parole": p.speech_enabled = _bool(x)
 		"grade":
-			var grade: int = int(float(val_x)) - 1
-			var ppl_idx: int = sim.fiefs[c.fief_id].people_idx if c.fief_id < sim.fiefs.size() else 0
-			sim.apply_people_monster(c, ppl_idx, grade)
+			sim.tirer_monstre_aleatoire(i, sim.fiefs[p.fief_id].people_idx, _lng(x) - 1)
+			p.actualiser_bonus()
 		"race":
-			var r_idx: int = clampi(int(float(val_x)) - 1, 0, GameDB.races.size() - 1)
-			c.init_from_race(c.id, r_idx, c.female, c.fief_id, c.team_id)
-			c.give_race_starting_equipment(true)
+			p.changer_race_personnage(_lng(x) - 1)
+			p.actualiser_bonus()
 		"sexe":
-			if not c.is_player:
-				c.female = int(float(val_x)) != 0
+			if i != no_perso: p.female = _bool(x)
 		"fief":
-			var fi: int = clampi(int(float(val_x)) - 1, 0, sim.fiefs.size() - 1)
-			c.fief_id = fi
-			c.team_id = sim.fiefs[fi].team_id
-			if not c.is_player:
-				sim.apply_people_monster(c, sim.fiefs[fi].people_idx, -1)
+			p.fief_id = _lng(x) - 1
+			p.team_id = sim.fiefs[p.fief_id].team_id
+			if i != no_perso:
+				sim.tirer_monstre_aleatoire(i, sim.fiefs[p.fief_id].people_idx)
+			p.actualiser_bonus()
+			p.set_attaque(p.get_max_attaque())
+			p.set_defense(p.get_max_defense())
 		"dansunchateau":
-			var cs_i: int = clampi(int(float(val_x)) - 1, 0, sim.castles.size() - 1)
-			var cs: VendettaBuilding = sim.castles[cs_i]
-			var ep: Vector2 = cs.entry_world_pos(c.width, c.height)
-			c.x = ep.x
-			c.y = ep.y
-			c.dir_x = ep.x
-			c.dir_y = ep.y
-			c.stop_action()
-			if cs_i == c.fief_id:
-				c.in_own_castle = true
+			var c: VendettaBuilding = sim.castles[_lng(x) - 1]
+			p.x = VB.clng(c.x + c.width / 2.0 - p.width / 2.0 + c.entry_x)
+			p.y = VB.clng(c.y + c.height / 2.0 - p.height / 2.0 + c.entry_y)
+			if _lng(x) - 1 == p.fief_id:
+				p.in_own_castle = true
 			else:
-				c.in_other_castle = true
+				p.in_other_castle = true
+			p.arreter()
 		"argent":
-			var base_g: float = float(val_x)
-			var var_p: float = float(val_y)
-			c.gold = base_g if var_p == 0.0 else (base_g * (1.0 - var_p / 100.0) + randf() * (base_g * var_p / 100.0))
+			var xv: float = _num(x)
+			var yv: float = _num(y)
+			if yv == 0.0:
+				p.set_argent(xv)
+			else:
+				var a: float = xv - xv * yv / 100.0
+				p.set_argent(a + VB.rnd() * (xv * yv / 100.0))
 		"ressource":
-			var r_i: int = int(float(val_x))
-			var qty: float = float(val_y)
-			if r_i == 0:
+			if _num(x) == 0.0:
+				var ep: int = sim.fiefs[p.fief_id].age
+				var bt: int = sim.houses[i].building_type
 				for j in range(GameDB.resources.size()):
-					if bool(GameDB.resources[j].get("edible", false)) or bool(GameDB.resources[j].get("needed_build", false)):
-						c.set_resource(j, qty)
+					var mp: int = ai._bat_mp(bt)
+					var rj: Dictionary = VB.res(j)
+					if (bool(rj.get("edible", false)) or bool(rj.get("needed_build", false)) or mp == j) \
+							and int(rj.get("age", 0)) <= ep:
+						p.set_ressource(j, p.get_ressource(j) + VB.rnd() * _num(y))
 			else:
-				c.set_resource(r_i - 1, qty)
+				p.set_ressource(_lng(x) - 1, _num(y))
 		"objet":
-			var oi: int = int(float(val_x)) - 1
-			if oi >= 0 and oi < GameDB.objects.size():
-				c.add_inventory_item(oi, 1)
-				c.equip_best_slot_from_inventory_item(oi)
-		"equipe":
-			c.team_id = int(float(val_x))
+			var n: int = 1 if _num(y) == 0.0 else _lng(y)
+			for _j in range(n):
+				p.objet_ajouter_inventaire(_lng(x) - 1, true)
+		"equipement":
+			for _j in range(_lng(x) + 1):
+				_perso_tirer_equipement_hasard(p, _num(y))
+	return [x, y]
 
 
-static func _apply_maison_prop(hi: int, prop: String, val_x: String, val_y: String, sim) -> void:
-	var h: VendettaBuilding = sim.houses[hi]
-	var owner: VendettaCharacter = sim.characters[hi]
+static func _prop_maison(sim, ai: AIController, i: int, prop: String, x: String) -> void:
+	var h: VendettaBuilding = sim.houses[i]
 	match prop:
 		"type":
-			var b_type: int = -1
-			if val_x == "0":
-				var candidates: Array[int] = []
-				var f_age: int = sim.fiefs[owner.fief_id].age if owner.fief_id < sim.fiefs.size() else 0
-				for bi in range(GameDB.buildings.size()):
-					var bd: Dictionary = GameDB.buildings[bi]
-					if int(bd.get("age", 1)) - 1 <= f_age and not bool(bd.get("emperor_only", false)) and int(bd.get("create_owner", -1)) < 0:
-						candidates.append(bi)
-				if not candidates.is_empty():
-					b_type = candidates[randi() % candidates.size()]
+			var yb: int = 0
+			if _num(x) == 0.0:
+				var nb: int = GameDB.buildings.size()
+				var ep: int = sim.fiefs[sim.characters[i].fief_id].age
+				for _e in range(MAX_ESSAIS):
+					yb = VB.vint(VB.rnd() * (nb - 1)) + 1
+					var bd: Dictionary = VB.bat(yb - 1)
+					if int(bd.get("age", 0)) - 1 <= ep and not bool(bd.get("emperor_only", false)) \
+							and not (int(bd.get("create_owner", -1)) > 0):
+						break
+				yb -= 1
 			else:
-				b_type = int(GameDB.building_id_map.get(val_x.strip_edges(), -1))
-				if b_type < 0:
-					b_type = clampi(int(float(val_x)) - 1, 0, GameDB.buildings.size() - 1)
-			if b_type >= 0:
-				var bd: Dictionary = GameDB.buildings[b_type]
-				var pos: Vector2i = AIController.find_building_spot_near_castle(owner.fief_id, int(bd.get("width", 64)), int(bd.get("height", 64)), sim)
-				if pos.x < 0:
-					pos = Vector2i(200 + (hi % 10) * 80, 200 + (hi / 10) * 80)
-				h.setup_type(b_type, hi, owner.fief_id, owner.team_id, pos.x, pos.y)
-				h.set_hp(float(h.max_hp), sim)
+				yb = int(GameDB.building_id_map.get(x.strip_edges(), -1))
+			if yb < 0:
+				return  # VB: Batiment_Numero = -1 makes Creer fail
+			var res: Array = [false, 0, 0]
+			for _e in range(MAX_ESSAIS):
+				res = ai.trouver_emplacement_maison(i, yb)
+				if bool(res[0]):
+					break
+			h.creer(int(res[1]), int(res[2]), yb, i)
+			sim.characters[i].arreter()
+			h.set_vie(float(h.max_hp))
 		"position":
-			h.x = int(float(val_x))
-			h.y = int(float(val_y))
+			pass  # handled below with Y
 		"enfeu":
-			h.set_hp(maxf(1.0, randf() * float(h.max_hp) * 0.45), sim)
+			h.set_vie(float(VB.clng(VB.rnd() * h.max_hp * 0.45)))
 		"stock":
-			var pct: float = float(val_x) / 100.0
-			if h.max_stock > 0.0:
-				h.stock = floor(randf() * h.max_stock * pct)
-				if h.is_factory and not h.crafted_object_stock.is_empty():
-					var cnt: int = int(h.stock)
-					h.stock = 0.0
-					for _k in range(cnt):
-						var s_i: int = randi() % h.crafted_object_stock.size()
-						h.crafted_object_stock[s_i] += 1
-						h.stock += 1.0
+			if h.max_stock > 0:
+				h.set_stock(float(VB.vint(VB.rnd() * h.max_stock * _num(x) / 100.0)))
+				if h.is_factory:
+					var borne: int = VB.clng(h.get_stock())
+					for _j in range(borne):
+						var k: int = VB.vint(VB.rnd() * (h.nombre_stock_objet() + 1))
+						h.set_stock(h.get_stock() - 1.0)
+						h.set_stock_objets(k, h.get_stock_objets(k) + 1.0)
 
 
-static func _apply_ressource_prop(ri: int, prop: String, val_x: String, val_y: String, sim) -> void:
-	var rn: ResourceNode = sim.resources[ri]
-	match prop:
-		"type":
-			rn.set_terrain_resource_type(maxi(0, int(float(val_x)) - 1))
-		"position":
-			rn.x = int(float(val_x))
-			rn.y = int(float(val_y))
-		"quantite":
-			rn.qty = float(val_x)
+## Perso_Tirer_Equipement_Hasard
+static func _perso_tirer_equipement_hasard(p: VendettaCharacter, chance: float) -> void:
+	if VB.rnd() < chance / 100.0:
+		var xo: int = 0
+		for _e in range(MAX_ESSAIS):
+			xo = VB.vint(VB.rnd() * (GameDB.objects.size() - 1))
+			if not bool(VB.of(xo, "secret", false)):
+				break
+		p.objet_ajouter_inventaire(xo, true)
+
+
+## Actualiser_Infos_Fiefs
+static func actualiser_infos_fiefs(sim) -> void:
+	for i in range(sim.fiefs.size()):
+		var fi: Fief = sim.fiefs[i]
+		fi.citizen_count = 0
+		fi.dead_count = 0
+		for p in sim.characters:
+			if p.fief_id == i and not p.is_summon:
+				fi.citizen_count += 1
+				if not p.alive:
+					fi.dead_count += 1

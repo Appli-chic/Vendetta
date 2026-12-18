@@ -12,9 +12,6 @@ var settings: Dictionary = {
 	"music_volume_db": -6.0,
 	"sfx_volume_db": -4.0,
 	"default_speed": 10,
-	"day_night_enabled": false,
-	"show_damage_numbers": true,
-	"show_tips": true,
 	"auto_restore_threshold": 0.5,
 	"window_width": 1024,
 	"window_height": 768,
@@ -22,6 +19,48 @@ var settings: Dictionary = {
 	"max_fps": 60,
 	"vsync": true,
 }
+
+
+## Values written by the options window. VB stored them by rewriting its
+## own INI files (FicIni.Parametre(...) = ...); here they are kept per data
+## file ("Jeu.ini", "Francais/Messages.ini"...) and section, persisted in
+## settings.cfg, and VendettaIni.load_file lays them over the shipped file.
+var options_ini: Dictionary = {}   # fichier -> section -> cle -> String
+
+
+func definir_option_ini(fichier: String, section: String, cle: String, valeur) -> void:
+	if not options_ini.has(fichier):
+		options_ini[fichier] = {}
+	if not options_ini[fichier].has(section):
+		options_ini[fichier][section] = {}
+	options_ini[fichier][section][cle] = str(valeur)
+
+
+## AffDegat.AfficherDegats for this session (-1: not changed, read the ini)
+var afficher_degats_session: int = -1
+
+
+func afficher_degats() -> bool:
+	if afficher_degats_session >= 0:
+		return afficher_degats_session == 1
+	return lire_ini("Combat.ini").get_int("Degats", "AfficherDegats", 1) != 0
+
+
+## After the options window: drop what was read from the data files
+func recharger_options() -> void:
+	GameSimulation._cfg_loaded = false
+	InterfaceJoueur.touches.clear()
+	var db: Node = get_node_or_null("/root/GameDB")
+	if db != null and bool(db.get("is_loaded")):
+		if int(db.get("lang_idx")) != int(settings["language"]):
+			db.call("set_language", int(settings["language"]))
+		else:
+			db.call("_load_messages_and_ui")  # Messages.ini of the language
+
+
+## A data INI as the game reads it (shipped file + options)
+func lire_ini(fichier: String) -> VendettaIni:
+	return VendettaIni.load_file("res://data/donnees/" + fichier)
 
 
 func _ready() -> void:
@@ -36,9 +75,18 @@ func load_settings() -> void:
 		for k in settings.keys():
 			if cfg.has_section_key("vendetta", str(k)):
 				settings[k] = cfg.get_value("vendetta", str(k), settings[k])
+		options_ini.clear()
+		if cfg.has_section("options_ini"):
+			for k in cfg.get_section_keys("options_ini"):
+				var parts: PackedStringArray = str(k).split("|")
+				if parts.size() == 3:
+					definir_option_ini(parts[0], parts[1], parts[2], cfg.get_value("options_ini", k, ""))
 	var db: Node = get_node_or_null("/root/GameDB")
 	if db != null and bool(db.get("is_loaded")):
-		db.call("set_language", int(settings["language"]))
+		if int(db.get("lang_idx")) != int(settings["language"]):
+			db.call("set_language", int(settings["language"]))
+		else:
+			db.call("_load_messages_and_ui")  # Messages.ini of the language
 	VendettaAudio.apply_settings(
 		bool(settings["music_enabled"]),
 		bool(settings["sfx_enabled"]),
@@ -52,6 +100,10 @@ func save_settings() -> void:
 	var cfg := ConfigFile.new()
 	for k in settings.keys():
 		cfg.set_value("vendetta", str(k), settings[k])
+	for fichier in options_ini.keys():
+		for section in options_ini[fichier].keys():
+			for cle in options_ini[fichier][section].keys():
+				cfg.set_value("options_ini", "%s|%s|%s" % [fichier, section, cle], options_ini[fichier][section][cle])
 	cfg.save(SETTINGS_PATH)
 	VendettaAudio.apply_settings(
 		bool(settings["music_enabled"]),
@@ -120,15 +172,33 @@ func _sanitize_filename(name_str: String) -> String:
 	return res
 
 
-func save_character(char_data: Dictionary) -> bool:
+## Writes the given keys into the hero file and keeps the others, like the
+## key-by-key INI writes of ModSavPerso (Equipe, Tresor<i>, [Interface]...).
+func save_character(char_data: Dictionary, nom: String = "") -> bool:
+	if nom == "":
+		nom = str(char_data.get("name", ""))
+	if nom == "":
+		return false  # VB: If .Nom <> "" Then
 	DirAccess.make_dir_recursive_absolute(CHARS_DIR)
-	var cname: String = _sanitize_filename(str(char_data.get("name", "Hero")))
+	var cname: String = _sanitize_filename(nom)
 	var path: String = CHARS_DIR + "/" + cname + ".json"
+	var merged: Dictionary = load_character(nom)
+	for k in char_data.keys():
+		if char_data[k] is Dictionary and merged.get(k) is Dictionary:
+			var sub: Dictionary = merged[k]
+			for k2 in char_data[k].keys():
+				sub[k2] = char_data[k][k2]
+		else:
+			merged[k] = char_data[k]
 	var f := FileAccess.open(path, FileAccess.WRITE)
 	if f == null:
 		return false
-	f.store_string(JSON.stringify(char_data, "\t"))
+	f.store_string(JSON.stringify(merged, "\t"))
 	return true
+
+
+func has_character(nom: String) -> bool:
+	return nom != "" and FileAccess.file_exists(CHARS_DIR + "/" + _sanitize_filename(nom) + ".json")
 
 
 func load_character(cname: String) -> Dictionary:
@@ -175,13 +245,16 @@ func list_world_saves() -> Array[Dictionary]:
 			out.append(meta)
 		f = da.get_next()
 	da.list_dir_end()
+	# FileMonde lists the files by name
 	out.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
-		return str(a["saved_at"]) > str(b["saved_at"])
+		return str(a["name"]).nocasecmp_to(str(b["name"])) < 0
 	)
 	return out
 
 
-func save_world(save_name: String, world_dict: Dictionary) -> bool:
+## Enregistrer_Sauvegarde_Monde: the world, its Capture_Texte description
+## (.txt) and, with SavImageEnQuittant, its Capture_Ecran preview (.png)
+func save_world(save_name: String, world_dict: Dictionary, texte: String = "", image: Image = null) -> bool:
 	DirAccess.make_dir_recursive_absolute(WORLDS_DIR)
 	var safe: String = _sanitize_filename(save_name)
 	world_dict["saved_at"] = Time.get_datetime_string_from_system(false, true)
@@ -190,7 +263,51 @@ func save_world(save_name: String, world_dict: Dictionary) -> bool:
 	if f == null:
 		return false
 	f.store_string(JSON.stringify(world_dict))
+	f.close()
+	if texte != "":
+		ecrire_texte_monde(save_name, texte)
+	if image != null:
+		image.save_png(WORLDS_DIR + "/" + safe + ".png")
 	return true
+
+
+## FileMonde_Click: the description (first line empty = no description)
+func lire_texte_monde(save_name: String) -> String:
+	var path: String = WORLDS_DIR + "/" + _sanitize_filename(save_name) + ".txt"
+	if not FileAccess.file_exists(path):
+		return ""
+	var lignes: PackedStringArray = FileAccess.get_file_as_string(path).replace("\r\n", "\n").split("\n")
+	if lignes.is_empty() or lignes[0] == "":
+		return ""
+	if lignes[lignes.size() - 1] == "":
+		lignes.remove_at(lignes.size() - 1)
+	return "\n".join(lignes)
+
+
+## Monde_Changer_Commentaires (the .txt edited in place)
+func ecrire_texte_monde(save_name: String, texte: String) -> void:
+	DirAccess.make_dir_recursive_absolute(WORLDS_DIR)
+	var f := FileAccess.open(WORLDS_DIR + "/" + _sanitize_filename(save_name) + ".txt", FileAccess.WRITE)
+	if f != null:
+		f.store_string(texte)
+
+
+func chemin_apercu_monde(save_name: String) -> String:
+	var path: String = WORLDS_DIR + "/" + _sanitize_filename(save_name) + ".png"
+	return path if FileAccess.file_exists(path) else ""
+
+
+## Monde_Changer_Nom: every file of the world is copied, then the old ones deleted
+func renommer_monde(ancien: String, nouveau: String) -> void:
+	if nouveau == "":
+		return
+	var a: String = WORLDS_DIR + "/" + _sanitize_filename(ancien)
+	var n: String = WORLDS_DIR + "/" + _sanitize_filename(nouveau)
+	for ext in [".json", ".txt", ".png"]:
+		if FileAccess.file_exists(a + ext):
+			DirAccess.copy_absolute(a + ext, n + ext)
+	if a != n:
+		delete_world(ancien)
 
 
 func load_world(save_name: String) -> Dictionary:
@@ -207,9 +324,11 @@ func load_world(save_name: String) -> Dictionary:
 	return {}
 
 
+## Monde_Supprimer
 func delete_world(save_name: String) -> bool:
-	var safe: String = _sanitize_filename(save_name)
-	var path: String = WORLDS_DIR + "/" + safe + ".json"
-	if FileAccess.file_exists(path):
-		return DirAccess.remove_absolute(path) == OK
-	return false
+	var base: String = WORLDS_DIR + "/" + _sanitize_filename(save_name)
+	var ok: bool = false
+	for ext in [".json", ".txt", ".png"]:
+		if FileAccess.file_exists(base + ext):
+			ok = DirAccess.remove_absolute(base + ext) == OK or ok
+	return ok

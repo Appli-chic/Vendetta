@@ -1,185 +1,251 @@
 class_name Fief
 extends RefCounted
-## Represents a faction/village/monster lair (ClsJeuFief.cls).
+## Faithful port of ClsJeuFief.cls.
 
-const HP_PER_GOLD: float = 0.2
-const MARKET_TX_SPEED: float = 0.02 / 16.0
+const QuantiteVieParArgent: float = 0.2
+const VitesseTransaction: float = 0.02 / 4.0 / 4.0
 
-var id: int = 0
-var name: String = "Fief"
-var team_id: int = 1
-var people_idx: int = 0
-
-var age: int = 0  # 0-based (0 = Age de bois .. 4 = Ere impériale)
-var changing_age: bool = false
-var age_timer: float = 0.0
-var age_timer_max: float = 0.0
-
-var citizen_count: int = 0
-var dead_count: int = 0
-var emperor_id: int = -1
-
-var gold: float = 0.0
+var id: int = 0                      # Numero
+var name: String = "Fief"            # Nom
+var team_id: int = 1                 # NumeroEquipe
+var people_idx: int = 0              # TypePeuple
+var age: int = 0                     # Epoque
+var changing_age: bool = false       # ChangerEpoque
+var age_timer: int = 0               # TempsChangementEpoque (Long)
+var age_timer_max: int = 0           # display only
+var citizen_count: int = 0           # NombreCitoyens
+var dead_count: int = 0              # NombreMorts
+var emperor_id: int = -1             # Empereur
+var gold: float = 0.0                # Argent
 var resources: PackedFloat64Array = PackedFloat64Array()
-var market_building_ids: Array[int] = []
+var market_building_ids: Array[int] = []  # Marches (Collection)
+
+
+## Init
+func init(i: int) -> void:
+	id = i
+	resources.resize(GameDB.resources.size())
+	resources.fill(0.0)
+	empereur_changer(-1)
 
 
 func init_fief(p_id: int, p_people_idx: int, p_team: int, p_name: String = "") -> void:
-	id = p_id
-	people_idx = p_people_idx
+	init(p_id)
+	set_type_peuple(p_people_idx)
 	team_id = p_team
-	if p_name.is_empty() and people_idx >= 0 and people_idx < GameDB.peoples.size():
-		name = str(GameDB.peoples[people_idx].get("name", "Fief %d" % (id + 1)))
-	else:
-		name = p_name if not p_name.is_empty() else ("Fief %d" % (id + 1))
-	resources.resize(GameDB.resources.size())
-	resources.fill(0.0)
-	emperor_id = -1
+	if p_name != "":
+		name = p_name
 
 
-func get_resource(res_idx: int) -> float:
-	if res_idx < 0 or res_idx >= resources.size():
-		return 0.0
-	return resources[res_idx]
+func set_type_peuple(v: int) -> void:
+	people_idx = v
+	if v >= 0 and v < GameDB.peoples.size():
+		name = str(GameDB.peoples[v].get("name", ""))
 
 
-func set_resource(res_idx: int, val: float) -> void:
-	if res_idx < 0 or res_idx >= resources.size():
-		return
-	resources[res_idx] = maxf(0.0, val)
+## Changer_Epoque
+func changer_epoque(chateau: VendettaBuilding) -> void:
+	if not changing_age and age < GameDB.num_official_ages - 1:
+		changing_age = true
+		var bonus: int = int(GameDB.fief_ages[age + 1].get("castle_hp_bonus", 0))
+		chateau.max_hp += bonus
+		age_timer = VB.clng(float(GameDB.fief_ages[age + 1].get("duration", 0)) * _age_coef())
+		age_timer_max = age_timer
+		chateau.hp_regen_pool += bonus + 1
 
 
-func add_resource(res_idx: int, delta: float) -> void:
-	set_resource(res_idx, get_resource(res_idx) + delta)
+func _age_coef() -> float:
+	var S = VB.sim
+	if S != null:
+		return float(S.age_speed_coef)
+	return 1.0
 
 
-func start_age_upgrade(castle: VendettaBuilding, age_speed_coef: float) -> bool:
-	if changing_age or age >= GameDB.num_official_ages - 1:
-		return false
-	var next_age: Dictionary = GameDB.fief_ages[age + 1]
-	changing_age = true
-	var hp_bonus: int = int(next_age.get("castle_hp_bonus", 500))
-	castle.max_hp += hp_bonus
-	castle.hp_regen_pool += float(hp_bonus) + 1.0
-	age_timer_max = float(next_age.get("duration", 5000)) * age_speed_coef
-	age_timer = age_timer_max
-	return true
-
-
-func tick_age_upgrade() -> bool:
-	if not changing_age:
-		return false
-	age_timer -= 1.0
-	if age_timer <= 0.0:
-		changing_age = false
-		age += 1
-		return true
-	return false
+## Transaction_Ressources
+func transaction_ressources() -> void:
+	var imin: int = 0
+	var imax: int = 0
+	for i in range(resources.size()):
+		if VB.vint(resources[i]) < VB.vint(resources[imin]) and int(VB.res(i).get("age", 0)) <= age:
+			imin = i
+	for i in range(resources.size()):
+		if VB.vint(resources[i]) > VB.vint(resources[imax]):
+			imax = i
+	if resources.size() > 0 and absf(resources[imax] - resources[imin]) > 1.0:
+		resources[imin] += VitesseTransaction * citizen_count
+		resources[imax] -= VitesseTransaction * citizen_count
 
 
 func tick_market_rebalance() -> void:
-	if resources.is_empty() or citizen_count <= 0:
+	transaction_ressources()
+
+
+## Restaurer_Chateau (gives gold to the fief)
+func restaurer_chateau(quantite: float, perso: VendettaCharacter, restaurer_max: bool = false) -> void:
+	if restaurer_max or quantite > perso.get_argent():
+		quantite = perso.get_argent()
+	gold += quantite
+	perso.set_argent(perso.get_argent() - quantite)
+
+
+## Empereur_Changer
+func empereur_changer(i: int, payer: bool = false) -> void:
+	var S = VB.sim
+	if i >= 0 and S != null:
+		for j in range(S.characters.size()):
+			var p: VendettaCharacter = S.characters[j]
+			if p.fief_id == id:
+				if i == j:
+					p.set_empereur(true)
+				elif p.emperor:
+					p.set_empereur(false)
+		if payer:
+			S.characters[i].set_argent(S.characters[i].get_argent() - empereur_prix())
+	emperor_id = i
+
+
+func empereur_prix() -> int:
+	if age >= 0 and age < GameDB.fief_ages.size():
+		return int(GameDB.fief_ages[age].get("emperor_price", 0))
+	return 0
+
+
+## Restauration (every tick)
+func restauration(chateau: VendettaBuilding) -> void:
+	if chateau.get_vie() < chateau.max_hp:
+		var q: float = chateau.max_hp - chateau.get_vie() + 1.0
+		if q > gold * QuantiteVieParArgent:
+			q = gold * QuantiteVieParArgent
+		chateau.hp_regen_pool += q
+		gold -= q / QuantiteVieParArgent
+	if age < GameDB.num_official_ages - 1:
+		age_timer -= 1
+		if age_timer <= 0 and changing_age:
+			age += 1
+			changing_age = false
+
+
+## Vendre
+func vendre(indice_ressource: int, quantite: float, perso: VendettaCharacter, vendre_max: bool = false) -> void:
+	if vendre_max or quantite > perso.get_ressource(indice_ressource):
+		quantite = perso.get_ressource(indice_ressource)
+	quantite = VB.vint(quantite)
+	perso.set_ressource(indice_ressource, perso.get_ressource(indice_ressource) - quantite)
+	resources[indice_ressource] += quantite
+	perso.set_argent(perso.get_argent() + quantite * float(VB.res(indice_ressource).get("sell_price", 0.0)))
+
+
+## Vendre_ObjetsSelectionnees
+func vendre_objets_selectionnees(perso: VendettaCharacter) -> void:
+	var S = VB.sim
+	if perso.selected_gold > 0.0:
+		restaurer_chateau(perso.selected_gold, perso)
+	for i in range(GameDB.resources.size()):
+		if perso.get_sel_res(i) > 0.0:
+			vendre(i, perso.get_sel_res(i), perso)
+	if perso.selected_obj_idx >= 0:
+		if not bool(VB.of(perso.selected_obj_idx, "inseparable", false)):
+			perso.objet_vendre_chateau(perso.selected_obj_idx, S.fiefs[perso.fief_id], false)
+			perso.selected_obj_idx = -1
+	perso.clear_selection()
+
+
+## Acheter
+func acheter(indice_ressource: int, quantite: float, perso: VendettaCharacter, acheter_max: bool = false) -> void:
+	var coef: float = float(GameDB.persos_cfg.get("buy_multiplier", 2.0))
+	var pv: float = float(VB.res(indice_ressource).get("sell_price", 0.0))
+	if acheter_max or perso.get_argent() < quantite * pv * coef:
+		quantite = perso.get_argent() / (pv * coef) if pv * coef != 0.0 else INF
+	if quantite > resources[indice_ressource]:
+		quantite = resources[indice_ressource]
+	if quantite > perso.get_max_ressources(indice_ressource) - VB.vint(perso.get_ressource(indice_ressource)):
+		quantite = perso.get_max_ressources(indice_ressource) - VB.vint(perso.get_ressource(indice_ressource))
+	quantite = VB.vint(quantite)
+	perso.set_ressource(indice_ressource, perso.get_ressource(indice_ressource) + quantite)
+	set_ressource(indice_ressource, get_ressource(indice_ressource) - quantite)
+	perso.set_argent(perso.get_argent() - quantite * pv * coef)
+
+
+func get_ressource(i: int) -> float:
+	if i >= 0 and i < resources.size():
+		return resources[i]
+	return 0.0
+
+
+func set_ressource(i: int, v: float) -> void:
+	if i < 0 or i >= resources.size():
 		return
-	var min_idx: int = -1
-	var max_idx: int = -1
-	for i in range(resources.size()):
-		var r_age: int = int(GameDB.resources[i].get("age", 0))
-		if r_age <= age:
-			if min_idx < 0 or int(resources[i]) < int(resources[min_idx]):
-				min_idx = i
-		if max_idx < 0 or int(resources[i]) > int(resources[max_idx]):
-			max_idx = i
-	if min_idx >= 0 and max_idx >= 0 and absf(resources[max_idx] - resources[min_idx]) > 1.0:
-		var delta: float = MARKET_TX_SPEED * float(citizen_count)
-		resources[min_idx] += delta
-		resources[max_idx] = maxf(0.0, resources[max_idx] - delta)
+	resources[i] = v
+	if resources[i] < 0.0:
+		resources[i] = 0.0
 
 
-func buy_resource(res_idx: int, qty: float, buyer: VendettaCharacter, use_market: bool = false, market_bldg: VendettaBuilding = null) -> float:
-	if res_idx < 0 or res_idx >= resources.size() or qty <= 0.0:
-		return 0.0
-	var avail: float = floor(resources[res_idx])
-	var actual_qty: float = minf(qty, avail)
-	actual_qty = minf(actual_qty, buyer.max_resources() - buyer.get_resource(res_idx))
-	if actual_qty <= 0.0:
-		return 0.0
-	var unit_sell: float = float(GameDB.resources[res_idx].get("sell_price", 1.0))
-	var buy_mult: float = float(GameDB.persos_cfg.get("buy_multiplier", 2.0))
-	var unit_price: float = buyer.bartered_price(unit_sell * buy_mult)
-	if unit_price > 0.0:
-		var max_afford: float = floor(buyer.gold / unit_price)
-		actual_qty = minf(actual_qty, max_afford)
-	if actual_qty <= 0.0:
-		return 0.0
-	var total_cost: float = actual_qty * unit_price
-	buyer.gold -= total_cost
-	if use_market and market_bldg != null:
-		market_bldg.gold += total_cost
-	else:
-		gold += total_cost
-	resources[res_idx] -= actual_qty
-	buyer.add_resource(res_idx, actual_qty)
-	buyer.gain_special_skill_xp(3, total_cost)
-	return actual_qty
+func get_resource(i: int) -> float:
+	return get_ressource(i)
 
 
-func sell_resource(res_idx: int, qty: float, seller: VendettaCharacter, use_market: bool = false, market_bldg: VendettaBuilding = null) -> float:
-	if res_idx < 0 or res_idx >= resources.size() or qty <= 0.0:
-		return 0.0
-	var held: float = floor(seller.get_resource(res_idx))
-	var actual_qty: float = minf(qty, held)
-	if actual_qty <= 0.0:
-		return 0.0
-	var unit_sell: float = float(GameDB.resources[res_idx].get("sell_price", 1.0))
-	var gain: float = seller.bartered_sell_price(unit_sell * actual_qty)
-	seller.add_resource(res_idx, -actual_qty)
-	seller.gold += gain
-	resources[res_idx] += actual_qty
-	if use_market and market_bldg != null:
-		market_bldg.gold = maxf(0.0, market_bldg.gold - gain)
-	seller.gain_special_skill_xp(3, gain)
-	return gain
+func set_resource(i: int, v: float) -> void:
+	set_ressource(i, v)
 
 
-func restore_castle(gold_amount: float, donor: VendettaCharacter, castle: VendettaBuilding) -> float:
-	var spend: float = minf(gold_amount, donor.gold)
-	var needed_hp: float = float(castle.max_hp) - castle.hp - castle.hp_regen_pool
-	if needed_hp <= 0.0 or spend <= 0.0:
-		return 0.0
-	spend = minf(spend, needed_hp / HP_PER_GOLD)
-	donor.gold -= spend
-	gold += spend
-	castle.hp_regen_pool += spend * HP_PER_GOLD
-	return spend
+func add_resource(i: int, d: float) -> void:
+	set_ressource(i, get_ressource(i) + d)
+
+
+## Marches_Actualiser
+func marches_actualiser() -> void:
+	var S = VB.sim
+	for i in range(S.houses.size()):
+		if S.houses[i].is_market and S.houses[i].built:
+			if S.characters[i].team_id == team_id:
+				marches_ajouter(i)
+
+
+## Marches_Ajouter (VB adds the index once per same-team fief, to this fief only)
+func marches_ajouter(indice: int) -> void:
+	var S = VB.sim
+	for f in S.fiefs:
+		if f.team_id == team_id:
+			market_building_ids.append(indice)
+
+
+## Marches_Supprimer
+func marches_supprimer(indice: int) -> void:
+	var S = VB.sim
+	for f in S.fiefs:
+		if f.team_id == team_id:
+			var k: int = f.market_building_ids.find(indice)
+			if k >= 0:
+				f.market_building_ids.remove_at(k)
 
 
 func to_dict() -> Dictionary:
-	var res_arr: Array[float] = []
-	for v in resources:
-		res_arr.append(v)
 	return {
-		"id": id,
-		"name": name,
-		"team_id": team_id,
-		"people_idx": people_idx,
-		"age": age,
-		"changing_age": changing_age,
-		"age_timer": age_timer,
-		"age_timer_max": age_timer_max,
-		"emperor_id": emperor_id,
-		"gold": gold,
-		"resources": res_arr,
+		"id": id, "name": name, "team_id": team_id, "people_idx": people_idx, "age": age,
+		"changing_age": changing_age, "age_timer": age_timer, "age_timer_max": age_timer_max,
+		"citizen_count": citizen_count, "dead_count": dead_count, "emperor_id": emperor_id,
+		"gold": gold, "resources": Array(resources), "markets": market_building_ids.duplicate(),
 	}
 
 
 func from_dict(d: Dictionary) -> void:
-	init_fief(int(d.get("id", 0)), int(d.get("people_idx", 0)), int(d.get("team_id", 1)), str(d.get("name", "")))
+	id = int(d.get("id", 0))
+	resources.resize(GameDB.resources.size())
+	resources.fill(0.0)
+	people_idx = int(d.get("people_idx", 0))
+	name = str(d.get("name", ""))
+	team_id = int(d.get("team_id", 1))
 	age = int(d.get("age", 0))
 	changing_age = bool(d.get("changing_age", false))
-	age_timer = float(d.get("age_timer", 0.0))
-	age_timer_max = float(d.get("age_timer_max", 0.0))
+	age_timer = int(d.get("age_timer", 0))
+	age_timer_max = int(d.get("age_timer_max", 0))
+	citizen_count = int(d.get("citizen_count", 0))
+	dead_count = int(d.get("dead_count", 0))
 	emperor_id = int(d.get("emperor_id", -1))
 	gold = float(d.get("gold", 0.0))
-	var res_arr: Array = d.get("resources", [])
-	for i in range(mini(resources.size(), res_arr.size())):
-		resources[i] = float(res_arr[i])
+	var ra: Array = d.get("resources", [])
+	for i in range(mini(resources.size(), ra.size())):
+		resources[i] = float(ra[i])
+	market_building_ids.clear()
+	for v in d.get("markets", []):
+		market_building_ids.append(int(v))

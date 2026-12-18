@@ -19,7 +19,9 @@ var _ias_map: Dictionary = {}     # lower rel path -> res:// path
 # Core parameter arrays (0-based indices!)
 var races: Array[Dictionary] = []
 var playable_race_indices: Array[int] = []
+var jouer_toutes_races: bool = false   # Parametres_Races.ini JouerToutesLesRaces
 var common_treasures: Array[int] = []
+var treasure_tiers: Array[Dictionary] = []  # Tresors.ini: { name, min_value }
 var chance_random_race: float = 0.3
 
 var peoples: Array[Dictionary] = []
@@ -79,7 +81,8 @@ var action_messages: Array[String] = []  # 22 entries (MessageAction1..22)
 var deplacement_tooltips: Array[String] = []  # 23 entries
 var infos_tooltips: Array[String] = []  # 9 entries
 var menu_tooltips: Array[String] = []  # 2 entries
-var tips_list: Array[String] = []  # Info_Conseils.txt tips
+var tips_list: Array[String] = []
+var afficher_projectiles: bool = true  # Jeu.ini AfficherProjectiles (read at launch)  # Info_Conseils.txt tips
 
 var ai_scripts: Dictionary = {}  # lower_rel_name -> AIScript (loaded on demand or dict)
 var ai_player_list: Array[String] = []  # root IAs/*.ia
@@ -163,6 +166,7 @@ func load_all(p_lang_idx: int = 0) -> void:
 		lang_dir = "English/"
 		lang_suffix = "EN"
 
+	afficher_projectiles = VendettaIni.load_file(DONNEES_DIR + "Jeu.ini").get_bool("Jeu", "AfficherProjectiles", true)
 	_load_persos_cfg()
 	_load_combat_cfg()
 	_load_time_cfg()
@@ -181,6 +185,7 @@ func load_all(p_lang_idx: int = 0) -> void:
 	_load_terrains()
 	_load_partie_cfg()
 	_load_fief_ages()
+	_load_treasure_tiers()
 	_load_names()
 	_load_comments()
 	_load_messages_and_ui()
@@ -298,6 +303,13 @@ func get_loading_images() -> Array[String]:
 			out.append(ks.get_basename())
 	out.sort()
 	return out
+
+
+## Objet_NomEffet
+func get_object_effect_name(obj_idx: int, female: bool) -> String:
+	if obj_idx < 0 or obj_idx >= objects.size():
+		return ""
+	return str(objects[obj_idx].get("effect_name_f" if female else "effect_name_m", ""))
 
 
 func get_comment(cat_idx: int) -> String:
@@ -681,6 +693,11 @@ func _load_objects() -> void:
 			var eff_f: String = ini.get_str(sec, "NomEffetF" + lang_suffix, "")
 			if eff_f.is_empty():
 				eff_f = ini.get_str(sec, "NomEffetF", eff_m)
+			# VB Objets.NomEffetM stays "" when no NomEffet key names the effect
+			var eff_raw: String = ""
+			for cle_effet in ["NomEffet", "NomEffetM", "NomEffet" + lang_suffix, "NomEffetM" + lang_suffix]:
+				if ini.has_key(sec, cle_effet):
+					eff_raw = eff_m
 
 			var pr_res: Dictionary = {}
 			var pr_map: Dictionary = ini.get_indexed_map(sec, "PrixRessources")
@@ -705,7 +722,8 @@ func _load_objects() -> void:
 			var b_srv_sk: Dictionary = {}
 			var bss_map: Dictionary = ini.get_indexed_map(sec, "BonusCompetencesServices")
 			for k in bss_map.keys():
-				b_srv_sk[int(k) - 1] = int(float(str(bss_map[k])))
+				# VB: BonusCompetencesServices(j - 2) (service 1 = "none" has no skill)
+				b_srv_sk[int(k) - 2] = int(float(str(bss_map[k])))
 
 			var b_obj_sk: Dictionary = {}
 			var bos_map: Dictionary = ini.get_indexed_map(sec, "BonusCompetencesObjets")
@@ -759,6 +777,7 @@ func _load_objects() -> void:
 				"name_plural": nm_pl,
 				"effect_name_m": eff_m,
 				"effect_name_f": eff_f,
+				"effect_name_raw": eff_raw,
 				"image": ini.get_str(sec, "Image", nm),
 				"description": desc,
 				"secret": ini.get_bool(sec, "Secret", false),
@@ -770,7 +789,7 @@ func _load_objects() -> void:
 				"category": ini.get_int(sec, "Categorie", 0),
 				"skill_idx": comp_idx,
 				"price_resources": pr_res,
-				"age": ini.get_int(sec, "Epoque", 1),
+				"age": ini.get_int(sec, "Epoque", 0),  # VB Objets.Epoque (raw, default 0)
 				"craft_duration": ini.get_int(sec, "DureeFabrication", 100),
 				"craft_xp_coef": ini.get_float(sec, "CoefXPFabrication", 1.0),
 				"sell_price": ini.get_int(sec, "PrixVente", 10),
@@ -808,7 +827,7 @@ func _load_objects() -> void:
 				"cost_magic": ini.get_float(sec, "PerteMagie", 0.0),
 				"cost_morale": ini.get_float(sec, "PerteMoral", 0.0),
 				"cost_gold": ini.get_int(sec, "PerteArgent", 0),
-				"cost_res_idx": ini.get_int(sec, "PerteRessourceIndice", 0) - 1,
+				"cost_res_idx": (ini.get_int(sec, "PerteRessourceIndice", 0) - 1) if ini.has_key(sec, "PerteRessourceIndice") else 0,  # VB: missing key leaves 0
 				"cost_res_qty": ini.get_float(sec, "PerteRessourceQuantite", 0.0),
 				"poison": ini.get_float(sec, "Poison", 0.0),
 				"appearance_path": ini.get_str(sec, "CheminApparence", ""),
@@ -847,7 +866,7 @@ func _load_objects() -> void:
 				"duration": ini.get_int(sec, "Duree", 0),
 				"cooldown": ini.get_int(sec, "DureeRecharge", 0),
 				"attack_cooldown": ini.get_int(sec, "DureeRechargeAttaque", 0),
-				"multiple_cooldowns": ini.get_bool(sec, "RechargesMultiples", false),
+				"multiple_cooldowns": ini.get_float(sec, "RechargesMultiples", 0.0),  # VB Single
 				"unremovable_effect": ini.get_bool(sec, "EffetAnnulationImpossible", false),
 				"remove_on_death": ini.get_bool(sec, "EffetAnnulationMort", false),
 				"restore_on_expire": ini.get_bool(sec, "EffetAnnuleRestaureObjet", false),
@@ -862,6 +881,7 @@ func _load_objects() -> void:
 func _load_races() -> void:
 	var ini := VendettaIni.load_file(DONNEES_DIR + "Parametres_Races.ini")
 	chance_random_race = ini.get_float("Races", "ChancesRaceAleatoire", 0.3)
+	jouer_toutes_races = ini.get_int("Races", "JouerToutesLesRaces", 0) != 0
 	common_treasures.clear()
 	var ct_map: Dictionary = ini.get_indexed_map("Races", "Objet")
 	var n_ct: int = ini.get_int("Races", "NombreObjets", ct_map.size())
@@ -896,23 +916,32 @@ func _load_races() -> void:
 			var res_arr: Array[float] = []
 			for _r in range(maxi(8, resistances.size())):
 				res_arr.append(res_default)
-			# Apply statuses from Statut entries in section
-			for entry in ini.get_entries(sec):
-				if str(entry["key"]) == "statut":
-					var st_idx: int = int(float(str(entry["val"]))) - 1
-					if st_idx >= 0 and st_idx < statuses.size():
-						var st_res: Dictionary = statuses[st_idx]["resistances"]
-						for rk in st_res.keys():
-							var r_i: int = int(rk)
-							if r_i >= 0 and r_i < res_arr.size():
-								res_arr[r_i] = clampf(res_arr[r_i] * float(st_res[rk]), res_min, res_max)
-			# Explicit Resistance(k) overrides
+			# VB order: explicit Resistance(k) values are parsed first; then
+			# Verification_Donnees overrides with every Statut whose value differs
+			# from ResistanceDefaut (last status wins); then clamps to [min, max].
 			for r_key in ["Resistance", "Resistances"]:
 				var r_map: Dictionary = ini.get_indexed_map(sec, r_key)
 				for rk in r_map.keys():
 					var r_i: int = int(rk) - 1
 					if r_i >= 0 and r_i < res_arr.size():
-						res_arr[r_i] = clampf(float(str(r_map[rk]).replace(",", ".")), res_min, res_max)
+						res_arr[r_i] = float(str(r_map[rk]).replace(",", "."))
+			var race_statuts: Array[int] = []
+			for entry in ini.get_entries(sec):
+				if str(entry["key"]) == "statut":
+					var st_v: int = VB.clng(float(str(entry["val"])))
+					if st_v == 0:
+						race_statuts.clear()  # VB: Collection_Vider
+					else:
+						race_statuts.append(st_v - 1)
+			for st_idx in race_statuts:
+				if st_idx >= 0 and st_idx < statuses.size():
+					var st_res: Dictionary = statuses[st_idx]["resistances"]
+					for rk in st_res.keys():
+						var r_i: int = int(rk)
+						if r_i >= 0 and r_i < res_arr.size() and float(st_res[rk]) != res_default:
+							res_arr[r_i] = float(st_res[rk])
+			for r_i in range(res_arr.size()):
+				res_arr[r_i] = clampf(res_arr[r_i], res_min, res_max)
 
 			var c_spec: Dictionary = {}
 			for k in ini.get_indexed_map(sec, "CoefCompSpeciale").keys():
@@ -1013,9 +1042,11 @@ func _load_races() -> void:
 				"specific_comment": ini.get_int(sec, "CommentairesSpecifique", 0) - 1,
 				"bonus_max_resources": ini.get_int(sec, "BonusMaxRessources", 0),
 				"attack_range": ini.get_int(sec, "PorteeAttaque", 0),
-				"attack_effect": ini.get_int(sec, "EffetAttaque", 0) - 1,
+				# Races(i).EffetAttaque / AttaqueResistance get no -1 default (Objets do):
+				# a race without the key hits with effect 0 ("Coup simple") and resistance 0 ("Physique")
+				"attack_effect": (ini.get_int(sec, "EffetAttaque", 0) - 1) if ini.has_key(sec, "EffetAttaque") else 0,
 				"attack_cause_effect": ini.get_int(sec, "AttaqueCauseEffet", 0) - 1,
-				"attack_resistance": ini.get_int(sec, "AttaqueResistance", 0) - 1,
+				"attack_resistance": (ini.get_int(sec, "AttaqueResistance", 0) - 1) if ini.has_key(sec, "AttaqueResistance") else 0,
 				"armor": ini.get_int(sec, "Armure", 0),
 				"speed": ini.get_int(sec, "Vitesse", -1),
 				"acceleration": ini.get_int(sec, "Acceleration", -1),
@@ -1025,6 +1056,8 @@ func _load_races() -> void:
 				"ia_pacific": ini.get_bool(sec, "IA_Pacifique", false),
 				"ia_eat": ini.get_bool(sec, "IA_Manger", false),
 				"ia_reckless": ini.get_bool(sec, "IA_Temeraire", false),
+				"ia_protector": ini.get_bool(sec, "IA_Protecteur", false),
+				"ia_selfish": ini.get_bool(sec, "IA_Egoiste", false),
 				"ia_incommandable": ini.get_bool(sec, "IA_Incommandable", false),
 				"ia_select": ini.get_bool(sec, "IA_Selectionner", false),
 				"ia_file": ini.get_str(sec, "IA_Fichier", ""),
@@ -1202,6 +1235,18 @@ func _load_fief_ages() -> void:
 		})
 
 
+func _load_treasure_tiers() -> void:
+	var ini := VendettaIni.load_file(DONNEES_DIR + lang_dir + "Tresors.ini")
+	treasure_tiers.clear()
+	var n: int = ini.get_int("Tresors", "NombreTresors", 0)
+	for i in range(1, n + 1):
+		var sec: String = "Tresor_%d" % i
+		treasure_tiers.append({
+			"name": ini.get_str(sec, "Nom", ""),
+			"min_value": ini.get_int(sec, "ValeurMin", 0),
+		})
+
+
 func _load_names() -> void:
 	names_m.clear()
 	names_f.clear()
@@ -1256,6 +1301,7 @@ func _load_messages_and_ui() -> void:
 		"Fenetre_Apparence.ini",
 		"Fenetre_InfoRaces.ini",
 		"Fenetre_APropos.ini",
+		"Fenetre_MDIFrmMain.ini",
 	]
 	for fname in files:
 		var fpath: String = DONNEES_DIR + lang_dir + fname
@@ -1350,8 +1396,10 @@ func _apply_english_overlays() -> void:
 				if not o_ini.get_str(sec, "NomEffet", "").is_empty():
 					o["effect_name_m"] = o_ini.get_str(sec, "NomEffet")
 					o["effect_name_f"] = o_ini.get_str(sec, "NomEffet")
+					o["effect_name_raw"] = o["effect_name_m"]
 				if not o_ini.get_str(sec, "NomEffetM", "").is_empty():
 					o["effect_name_m"] = o_ini.get_str(sec, "NomEffetM")
+					o["effect_name_raw"] = o["effect_name_m"]
 				if not o_ini.get_str(sec, "NomEffetF", "").is_empty():
 					o["effect_name_f"] = o_ini.get_str(sec, "NomEffetF")
 
@@ -1437,25 +1485,8 @@ func _postprocess_all() -> void:
 		b["total_price"] = price
 		b["playable"] = int(b["age"]) <= num_official_ages
 
-	buildings_sorted.clear()
-	for i in range(buildings.size()):
-		buildings_sorted.append(i)
-	buildings_sorted.sort_custom(func(a: int, b_idx: int) -> bool:
-		var ba: Dictionary = buildings[a]
-		var bb: Dictionary = buildings[b_idx]
-		if int(ba["age"]) != int(bb["age"]):
-			return int(ba["age"]) < int(bb["age"])
-		return int(ba["total_price"]) < int(bb["total_price"])
-	)
-
-	# Sort each building's crafted objects by epoch
-	for b in buildings:
-		var co: Array = b["crafted_objects"]
-		co.sort_custom(func(a: int, b_o: int) -> bool:
-			var ea: int = int(objects[a].get("age", 1)) if a >= 0 and a < objects.size() else 99
-			var eb: int = int(objects[b_o].get("age", 1)) if b_o >= 0 and b_o < objects.size() else 99
-			return ea < eb
-		)
+	# (building order, crafted-object order and the remaining VB data checks
+	# are done in _vb_verification_donnees, called at the end)
 
 	# Resolve relative race indices on objects (summon_race, projectile_race, equip_race, treasure_race)
 	for i in range(objects.size()):
@@ -1466,7 +1497,7 @@ func _postprocess_all() -> void:
 		if not s_raw.is_empty():
 			o["summon_race"] = _parse_rel_idx(s_raw, n_races)
 		var p_raw: String = str(o.get("projectile_raw", ""))
-		if not p_raw.is_empty():
+		if not p_raw.is_empty() and afficher_projectiles:  # Jeu.Definir_AfficherProjectiles
 			o["projectile_race"] = _parse_rel_idx(p_raw, n_races)
 		var eq_raw: String = str(o.get("equip_race_raw", ""))
 		if not eq_raw.is_empty():
@@ -1487,6 +1518,146 @@ func _postprocess_all() -> void:
 					if not t_arr.has(i):
 						t_arr.append(i)
 
+
+	_vb_verification_donnees()
+
+
+## Port of ClsJeuParam.Verification_Donnees (the parts that change data).
+func _vb_verification_donnees() -> void:
+	var n_ep: int = num_official_ages
+	# --- Buildings: construction speed default and VB sort (BatimentsTri) ---
+	for b in buildings:
+		if b.is_empty():
+			continue
+		if float(b.get("build_speed_coef", 1.0)) == 0.0:
+			b["build_speed_coef"] = 1.0
+	var temp: Array[int] = []
+	for i in range(buildings.size()):
+		temp.append(i)
+	buildings_sorted.clear()
+	for _i in range(buildings.size()):
+		var k: int = 0
+		for j in range(temp.size()):
+			var bj: Dictionary = buildings[temp[j]]
+			var bk: Dictionary = buildings[temp[k]]
+			var cond: bool = (j == 0 \
+				or (int(bj.get("total_price", 0)) < int(bk.get("total_price", 0)) and int(bj.get("age", 0)) <= int(bk.get("age", 0))) \
+				or int(bj.get("age", 0)) < int(bk.get("age", 0))) \
+				and (not bool(bj.get("emperor_only", false)) or int(bk.get("age", 0)) == n_ep + 1)
+			if cond:
+				k = j
+		buildings_sorted.append(temp[k])
+		temp.remove_at(k)
+		if temp.is_empty():
+			break
+	# --- Resources: harvestable / terrain type / needed to attack ---
+	for i in range(terrain_resources.size()):
+		var rt: int = int(terrain_resources[i].get("resource_type", -1))
+		if rt >= 0 and rt < resources.size():
+			resources[rt]["harvestable"] = true
+			resources[rt]["terrain_res_type"] = i
+	for i in range(objects.size()):
+		var o: Dictionary = objects[i]
+		if o.is_empty():
+			continue
+		if float(o.get("cost_res_qty", 0.0)) > 0.0:
+			var ri: int = int(o.get("cost_res_idx", 0))
+			if ri >= 0 and ri < resources.size():
+				resources[ri]["needed_attack"] = true
+		# Object era (Epoque): secret -> -1, else raised to its factory era and
+		# to (resource era + 1) for every resource in its price.
+		if bool(o.get("secret", false)):
+			o["age"] = -1
+		else:
+			var found: bool = false
+			for j in range(buildings.size()):
+				var bj: Dictionary = buildings[j]
+				if bool(bj.get("is_factory", false)):
+					for co in bj.get("crafted_objects", []):
+						if int(co) == i:
+							if int(o["age"]) < int(bj.get("age", 0)):
+								o["age"] = int(bj.get("age", 0))
+							found = true
+							break
+				if found:
+					break
+			var pr: Dictionary = o.get("price_resources", {})
+			for j in range(resources.size()):
+				if int(o["age"]) >= 0 and int(pr.get(j, 0)) > 0 and int(resources[j].get("age", 0)) > int(o["age"]) - 1:
+					o["age"] = int(resources[j].get("age", 0)) + 1
+	# Crafted objects sorted by era (VB bubble sort: stable)
+	for b in buildings:
+		if b.is_empty():
+			continue
+		var co: Array = b.get("crafted_objects", [])
+		var ok: bool = false
+		while not ok:
+			ok = true
+			for j in range(1, co.size()):
+				var kk: int = int(co[j - 1])
+				var ll: int = int(co[j])
+				if int(objects[ll].get("age", 0)) < int(objects[kk].get("age", 0)):
+					co[j - 1] = ll
+					co[j] = kk
+					ok = false
+	# --- Races: defaults ---
+	for i in range(races.size()):
+		var r: Dictionary = races[i]
+		if r.is_empty():
+			continue
+		if int(r.get("width", 0)) == 0: r["width"] = int(persos_cfg.get("default_w", 24))
+		if int(r.get("height", 0)) == 0: r["height"] = int(persos_cfg.get("default_h", 32))
+		if int(r.get("hp", 0)) == 0: r["hp"] = int(persos_cfg.get("max_hp", 20))
+		if int(r.get("energy", 0)) == 0: r["energy"] = int(persos_cfg.get("max_energy", 20))
+		if int(r.get("magic", 0)) == 0: r["magic"] = int(persos_cfg.get("max_magic", 20))
+		if int(r.get("morale", 0)) == 0: r["morale"] = int(persos_cfg.get("max_morale", 20))
+		if int(r.get("attack", 0)) == 0: r["attack"] = int(persos_cfg.get("attack", 20))
+		if int(r.get("defense", 0)) == 0: r["defense"] = int(persos_cfg.get("defense", 20))
+		for ck in ["coef_hp", "coef_energy", "coef_magic", "coef_morale", "coef_attack", "coef_defense"]:
+			if float(r.get(ck, 0.0)) == 0.0:
+				r[ck] = 1.0
+		# Skill coefficients: dense arrays, 0 -> 1
+		var specs: Array[float] = []
+		for j in range(special_skills.size()):
+			var v: float = float(VB.dget(r.get("coef_comp_special", {}), j, 0.0))
+			specs.append(1.0 if v == 0.0 else v)
+		r["coef_comp_special_arr"] = specs
+		var rs: Array[float] = []
+		for j in range(resources.size()):
+			var v: float = float(VB.dget(r.get("coef_comp_resource", {}), j, 0.0))
+			rs.append(1.0 if v == 0.0 else v)
+		r["coef_comp_resource_arr"] = rs
+		var sv: Array[float] = []
+		for j in range(services.size()):
+			var v: float = float(VB.dget(r.get("coef_comp_service", {}), j, 0.0))
+			# VB only defaults indices 0..NombreServices-2 to 1
+			sv.append(1.0 if (v == 0.0 and j <= services.size() - 2) else v)
+		r["coef_comp_service_arr"] = sv
+		var os: Array[float] = []
+		for j in range(object_skills.size()):
+			var v: float = float(VB.dget(r.get("coef_comp_object", {}), j, 0.0))
+			os.append(1.0 if v == 0.0 else v)
+		r["coef_comp_object_arr"] = os
+		if bool(r.get("untiring", false)):
+			r["regen_energy"] = 0.01
+			r["regen_morale"] = 0.01
+		if int(r.get("speed", -1)) < 0:
+			r["speed"] = int(persos_cfg.get("speed", 4))
+		if int(r.get("acceleration", 0)) <= 0:
+			r["acceleration"] = int(persos_cfg.get("acceleration", 1))
+		# Races(i).Objet() = own objects then the common ones (VB order)
+		var own: Array = r.get("treasures", [])
+		var all_objs: Array[int] = []
+		for t in own:
+			all_objs.append(int(t))
+		for t in common_treasures:
+			all_objs.append(int(t))
+		r["objects_race"] = own.duplicate()
+		r["objects"] = all_objs
+		var sres: Array[float] = []
+		for j in range(resources.size()):
+			sres.append(float(VB.dget(r.get("start_resources", {}), j, 0.0)))
+		r["start_resources_arr"] = sres
 
 func _load_ai_list() -> void:
 	ai_player_list.clear()
@@ -1510,14 +1681,11 @@ func get_race_name(race_idx: int, female: bool = false) -> String:
 	return str(races[race_idx]["name_f"] if female else races[race_idx]["name_m"])
 
 
+## Race_Objet list (race objects first, then the common ones), as in VB:
+## the index in this list is the "Tresor<i>" flag of the hero file.
 func get_available_treasures(race_idx: int) -> Array[int]:
 	var out: Array[int] = []
-	for t in common_treasures:
-		if t >= 0 and t < objects.size() and not out.has(t):
-			out.append(t)
 	if race_idx >= 0 and race_idx < races.size() and not races[race_idx].is_empty():
-		for t in races[race_idx]["treasures"]:
-			var ti: int = int(t)
-			if ti >= 0 and ti < objects.size() and not out.has(ti):
-				out.append(ti)
+		for t in races[race_idx].get("objects", []):
+			out.append(int(t))
 	return out

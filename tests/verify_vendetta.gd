@@ -22,9 +22,14 @@ func _run_all() -> void:
 	_test_scenarios_and_campaigns()
 	_test_live_simulation_and_combat()
 	_test_save_roundtrip()
+	_test_interface_joueur()
+	_test_messages_et_scripts()
+	_test_options_et_stastistiques()
+	_test_param_partie()
 	_test_audio_system()
 	_test_gameplay_fixes()
 	await _test_scenes_instantiation()
+	await _test_frm_chargement()
 	AIScript.clear_cache()
 
 	if _failures.is_empty():
@@ -97,7 +102,7 @@ func _test_premade_maps() -> void:
 func _count_isolated_speckles(wm: WorldMap) -> int:
 	var count: int = 0
 	var w: int = wm.width
-	var tt: PackedByteArray = wm.terrain_type
+	var tt = wm.terrain_type
 	var total: int = tt.size()
 	for idx in range(total):
 		if tt[idx] <= 0:
@@ -214,7 +219,8 @@ func _test_procedural_map_accuracy() -> void:
 	]
 	var sim_pm := GameSimulation.new()
 	sim_pm.setup_custom_world(GameConfig)
-	_assert(sim_pm.resources.size() > 0, "Premade map without Ressources.png spawned fallback resources (%d)" % sim_pm.resources.size())
+	var attendu: int = VB.clng(sim_pm.world.nombre_cases_constructibles() / 300.0) + 1
+	_assert(sim_pm.resources.size() == attendu, "Map without Ressources.png: CLng(constructible/300)+1 resources (got %d, want %d)" % [sim_pm.resources.size(), attendu])
 	GameConfig.use_premade_map = false
 
 
@@ -237,8 +243,13 @@ func _test_scenarios_and_campaigns() -> void:
 			for mname in camp["missions"]:
 				var ok: bool = sim.setup_campaign(str(camp["name"]), str(mname), GameConfig)
 				_assert(ok, "Loaded campaign %s / %s" % [camp["name"], mname])
-				for _t in range(50):
+				_assert(sim.evenements != null and sim.evenements.parse_error == "", "Mission script %s parsed (%s)" % [mname, sim.evenements.parse_error if sim.evenements != null else "no .scr"])
+				for _t in range(200):
 					sim.step_tick()
+				_assert(sim._derniere_erreur_script == "", "Mission script %s runs without error (%s)" % [mname, sim._derniere_erreur_script])
+				var parole: String = sim.characters[0].speech_text + sim.characters[1].speech_text
+				_assert(parole != "" or not sim.objectives.is_empty(), "Mission %s: the script talks or sets objectives" % mname)
+				print("    %s: objectives=%s speech=%s" % [mname, str(sim.objectives), parole.left(70)])
 	GameDB.set_language(0)
 	_assert(GameDB.action_messages.size() == 22, "action_messages == 22 (got %d)" % GameDB.action_messages.size())
 	_assert(GameDB.deplacement_tooltips.size() == 23, "deplacement_tooltips == 23 (got %d)" % GameDB.deplacement_tooltips.size())
@@ -259,13 +270,15 @@ func _test_scenarios_and_campaigns() -> void:
 
 
 func _test_live_simulation_and_combat() -> void:
-	print("[4/6] Testing 300-tick multi-fief simulation, AI, combat, spells, summons, death/resurrection...")
+	print("[4/6] 300-tick world simulation, ModCommandes semantics, combat, victory, treasures, battle layout...")
 	GameConfig.mode = GameConfig.LaunchMode.CUSTOM_WORLD
 	GameConfig.use_premade_map = false
 	GameConfig.world_width = 100
 	GameConfig.world_height = 75
 	GameConfig.world_preset_idx = 1
 	GameConfig.resource_count = 40
+	GameConfig.set_selected_characters([])
+	GameConfig.selected_character_name = ""
 	GameConfig.fief_configs = [
 		{"people_idx": 0, "team_id": 1, "citizens": 12, "name": "Valoria"},
 		{"people_idx": 0, "team_id": 2, "citizens": 12, "name": "Kragorn"},
@@ -273,6 +286,8 @@ func _test_live_simulation_and_combat() -> void:
 	]
 	var sim := GameSimulation.new()
 	sim.setup_custom_world(GameConfig)
+	_assert(sim.characters.size() == 32 and sim.houses.size() == 32, "One house slot per character (Maisons index-aligned)")
+	_assert(sim.castles.size() == 3 and sim.fiefs.size() == 3, "One castle per fief")
 
 	var t0: int = Time.get_ticks_usec()
 	for _i in range(300):
@@ -281,212 +296,166 @@ func _test_live_simulation_and_combat() -> void:
 	var avg_ms: float = elapsed_ms / 300.0
 	print("  300 ticks completed in %.1f ms (avg %.3f ms/tick)" % [elapsed_ms, avg_ms])
 	_assert(avg_ms < 50.0, "Average tick < 50 ms (got %.3f ms)" % avg_ms)
-
+	_assert(sim.duree_partie == 300, "DureePartie counts game ticks (got %d)" % sim.duree_partie)
 	for c in sim.characters:
 		_assert(not is_nan(c.x) and not is_nan(c.y) and not is_nan(c.hp), "No NaN on char %s" % c.name)
 
-	# Explicit Combat, Projectile, AoE, Summon, Building Siege, Death & Resurrection tests
+	# ---- ModCommandes.Lire_Commandes
 	var p: VendettaCharacter = sim.get_player()
-	p.alive = true
-	p.team_id = p.original_team_id
-	p.hp = maxf(50.0, float(p.bonus_max_hp))
-	p.energy = 999.0
-	p.magic = 999.0
-	p.morale = 999.0
-	p.stun_ticks = 0
-	p.in_own_castle = false
-	p.in_own_house = false
-	p.in_other_castle = false
-	p.in_other_house = false
-	p.is_ai = false
-	p.stop_action()
-	var enemy := VendettaCharacter.new()
-	enemy.init_from_race(sim.characters.size(), 1, false, 1, 2)
-	enemy.x = p.x + 12.0
-	enemy.y = p.y
-	enemy.hp = 15.0
-	sim.characters.append(enemy)
-	var eh := VendettaBuilding.new()
-	eh.id = enemy.id; eh.owner_id = enemy.id; eh.hp = 0.0
-	sim.houses.append(eh)
+	sim._commandes.clear()
+	sim.ajouter_commande(GameSimulation.C_DEFINIR_IA_ORDRE, p.id, 7)
+	sim.lire_commandes()
+	_assert(p.ai_order == 7, "Queued command executed by Lire_Commandes")
+	sim.ajouter_commande(GameSimulation.C_ALLER_MAISON, p.id, 99999, false)
+	sim.ajouter_commande(GameSimulation.C_DEFINIR_IA_ORDRE, p.id, 3)
+	sim.lire_commandes()
+	_assert(p.ai_order == 7 and sim._commandes.is_empty(), "A failing command drops the rest of the queue")
+	sim.cmd_perso_objet_maison_acheter(p.id, 0, 5, 3)
+	_assert(sim._commandes.size() == 3, "ObjetMaisonAcheter queues one command per unit (got %d)" % sim._commandes.size())
+	sim._commandes.clear()
+	p.choose_ai = false
+	sim.cmd_perso_definir_ia(p.id, true)
+	_assert(sim._commandes.is_empty(), "Cmd_Perso_Definir_IA ignored when ChoisirIA is off")
+	sim.cmd_perso_trouver_perso_ennemi(p.id, false, true, false, false)
+	_assert(sim._commandes.size() == 2 and int(sim._commandes[1]["c"]) == GameSimulation.C_TROUVER_PERSO_ENNEMI2, "Two-part command queued as two entries")
+	sim._commandes.clear()
 
-	var hp_before: float = enemy.hp
-	for _swing in range(6):
-		p.attack = float(p.bonus_max_attack)
-		p.attack_cooldown = 0
-		sim.combat.character_attack_character(p, enemy, sim)
-		if enemy.hp < hp_before or not enemy.alive:
-			break
-	_assert(enemy.hp < hp_before or not enemy.alive, "Melee attack dealt damage")
-
-	# Test Usable Summon / Heal item
-	var summon_obj: int = -1
-	for oi in range(GameDB.objects.size()):
-		if not GameDB.objects[oi].is_empty() and bool(GameDB.objects[oi].get("usable", false)) and int(GameDB.objects[oi].get("summon_race", -1)) >= 0:
-			summon_obj = oi
-			break
-	if summon_obj >= 0:
-		p.magic = 999.0
-		p.bonus_max_magic = 999
-		p.energy = 999.0
-		p.gold = 9999.0
-		p.add_inventory_item(summon_obj, 1)
-		var slot: int = p.find_inventory_slot(summon_obj)
-		var prev_chars: int = sim.characters.size()
-		var used: bool = sim.combat.use_object(p, slot, sim)
-		_assert(used and sim.characters.size() > prev_chars, "Summon spell created unit (obj %d)" % summon_obj)
-
-	# Test Building placement & destruction -> loot treasure
-	p.gold = 5000.0
-	for ri in range(GameDB.resources.size()):
-		p.set_resource(ri, 20.0)
-	var bspot: Vector2i = AIController.find_building_spot_near_castle(0, 64, 64, sim)
-	_assert(bspot.x >= 0, "Found valid build spot near castle")
-	if bspot.x >= 0:
-		var built_ok: bool = sim.start_building_for_character(p, 2, bspot.x, bspot.y)
-		_assert(built_ok and sim.houses[p.id].is_visible(), "Player placed Sawmill building")
-		sim.houses[p.id].set_hp(5.0, sim)
-		sim.houses[p.id].gold = 100.0
-		enemy.alive = true
-		enemy.attack = 50.0
-		enemy.attack_cooldown = 0
-		var prev_tr: int = sim.treasures.size()
-		sim.combat.character_attack_building(enemy, sim.houses[p.id], sim)
-		_assert(not sim.houses[p.id].is_visible(), "Building destroyed by attack")
-		_assert(sim.treasures.size() > prev_tr, "Building destruction dropped treasure")
-
-	# Test Death -> Tombstone -> Castle Resurrection
-	var prev_decors: int = sim.decors.size()
-	sim.combat.kill_character(p, enemy, sim)
-	_assert(not enemy.alive, "Enemy killed")
-	_assert(sim.decors.size() >= prev_decors, "Tombstone/decor check after death")
-	enemy.in_own_castle = true
-	enemy.resurrection_timer = 1.0
-	enemy.resurrection_speed = 5.0
-	enemy.tick_slow(sim)
-	_assert(enemy.alive, "Character resurrected at castle")
-
-	# 1-for-1: Multi-hero switch, Cursor Selection (Item/Gold/Resource), Drop, Give, Deposit, Sell
-	GameConfig.set_selected_characters([])
-	sim.player_char_ids = [p.id]
-	if sim.characters.size() > 1:
-		var ally: VendettaCharacter = null
-		for c in sim.characters:
-			if c.id != p.id and c.team_id == p.team_id and c.alive:
-				ally = c
-				break
-		if ally != null:
-			sim.player_char_ids.append(ally.id)
-			sim.cmd_switch_player(false)
-			_assert(sim.get_player().id == ally.id, "cmd_switch_player switched to ally hero")
-			sim.cmd_switch_player(true)
-			_assert(sim.get_player().id == p.id, "cmd_switch_player(true) switched back to p")
-
-	p.add_inventory_item(13, 1)
-	var inv_s: int = p.find_inventory_slot(13)
-	_assert(inv_s >= 0 and sim.cmd_select_inventory_item(inv_s), "cmd_select_inventory_item picked up item 13")
-	_assert(p.selected_obj_idx == 13, "selected_obj_idx == 13")
-	_assert(sim.cmd_drop_selected_on_ground(), "cmd_drop_selected_on_ground dropped treasure")
-	_assert(not p.has_selection(), "selection cleared after drop")
-
-	p.gold = 250.0
-	_assert(sim.cmd_select_gold(100.0) and is_equal_approx(p.selected_gold, 100.0), "cmd_select_gold selected 100 gold")
-	var give_target: VendettaCharacter = null
+	# ---- combat through the command queue
+	var enemy: VendettaCharacter = null
 	for c in sim.characters:
-		if c.id != p.id and c.alive and c.team_id == p.team_id:
-			give_target = c
+		if c.team_id != p.team_id and c.alive and not c.is_projectile:
+			enemy = c
 			break
-	if give_target != null:
-		var gt_gold_before: float = give_target.gold
-		p.x = give_target.x + 8.0
-		p.y = give_target.y
-		_assert(sim.give_selected_to_char(p, give_target), "give_selected_to_char transferred gold")
-		_assert(give_target.gold >= gt_gold_before + 99.0, "give target received gold")
-
-	p.set_resource(0, 15.0)
-	_assert(sim.cmd_select_resource(0, 5.0) and p.selected_resources.size() == 1, "cmd_select_resource selected resource 0")
-	var sold_ok: bool = sim.cmd_sell_selected_at(0)
-	_assert(sold_ok and not p.has_selection(), "cmd_sell_selected_at sold selected resource at castle")
-
-	# 1-for-1: Auto-restore thresholds & Hotbar loadouts
-	p.auto_restore_thresholds = [0.75, 0.25, 0.5, 0.5]
-	p.add_inventory_item(13, 1)
-	p.equip_best_slot_from_inventory_item(13)
-	p.save_loadout_to_hotkey(1)
-	p.unequip_slot(0)
-	_assert(p.trigger_obj_hotkey(1, sim) and p.equipped[0] == 13, "trigger_obj_hotkey executed saved loadout")
-	if summon_obj >= 0:
-		p.cooldowns.clear()
-		p.magic = 999.0
-		p.energy = 999.0
-		p.gold = 9999.0
-		p.add_inventory_item(summon_obj, 1)
-		p.set_obj_hotkey(summon_obj, 2)
-		_assert(p.trigger_obj_hotkey(2, sim), "trigger_obj_hotkey used usable item via combat.use_object")
-
-	# 1-for-1: Attack allies & team restore on resurrection
-	sim.cmd_attack_allies()
-	_assert(p.team_id == -(p.id + 1) and p.original_team_id == 1, "cmd_attack_allies flipped player to renegade team")
-	sim.combat.kill_character(enemy, p, sim)
-	p.in_own_castle = true
-	p.resurrection_timer = 1.0
-	p.resurrection_speed = 5.0
-	p.tick_slow(sim)
-	_assert(p.alive and p.team_id == 1, "resurrection restored original_team_id")
-
-	# 1-for-1: Deposit in own house & Turret ranged shot
-	var turret_type: int = 2
-	for bi in range(GameDB.buildings.size()):
-		if bool(GameDB.buildings[bi].get("can_shoot", false)):
-			turret_type = bi
-			break
-	p.gold = 5000.0
-	for ri in range(GameDB.resources.size()):
-		p.set_resource(ri, 20.0)
-	var tspot: Vector2i = AIController.find_building_spot_near_castle(0, 64, 64, sim)
-	if tspot.x >= 0 and sim.start_building_for_character(p, turret_type, tspot.x, tspot.y):
-		var ph: VendettaBuilding = sim.houses[p.id]
-		ph.built = true
-		ph.hp = float(ph.max_hp)
-		p.x = float(ph.x)
-		p.y = float(ph.y)
-		p.in_own_house = true
-		var ph_gold_before: float = ph.gold
-		_assert(sim.cmd_select_gold(25.0) and sim.cmd_deposit_selected_in_own_house(), "cmd_deposit_selected_in_own_house deposited gold")
-		_assert(ph.gold >= ph_gold_before + 24.0 and not p.has_selection(), "own house gold increased and selection cleared")
-		if ph.can_shoot:
-			p.go_attack_char(enemy.id, true)
-			_assert(p.in_own_house, "turret ranged attack kept player inside own turret house")
+	_assert(enemy != null, "An enemy exists")
+	if enemy != null and p.alive:
+		p.in_own_castle = false
 		p.in_own_house = false
+		p.in_other_castle = false
+		p.in_other_house = false
+		enemy.in_own_castle = false
+		enemy.in_own_house = false
+		enemy.in_other_castle = false
+		enemy.in_other_house = false
+		enemy.x = p.x + p.width
+		enemy.y = p.y
+		enemy.arreter()
+		enemy.is_ai = false
+		var hp_avant: float = enemy.hp
+		sim.cmd_perso_attaquer_perso(p.id, enemy.id)
+		var touche: bool = false
+		for _t in range(300):
+			sim.step_tick()
+			if enemy.hp < hp_avant or not enemy.alive:
+				touche = true
+				break
+		_assert(touche, "Attaquer_Perso through the queue damages the target")
 
-	# 1-for-1: Find ally building & quick-search buttons (resource, enemy, treasure)
-	_assert(sim.cmd_find_ally_building(0, false) or sim.houses.size() >= 0, "cmd_find_ally_building callable cleanly")
-	var found_any_res: bool = false
-	for ri in range(8):
-		if sim.cmd_find_resource(ri):
-			found_any_res = true
-	_assert(found_any_res, "cmd_find_resource located nearest resource cleanly")
-	sim.cmd_find_nearest_enemy(0)
-	sim.cmd_find_nearest_enemy(1)
-	sim.cmd_find_nearest_enemy(2)
-	sim.cmd_find_nearest_treasure()
+	# ---- Actions_Automatiques: auto recovery queues Recuperer_Carac
+	if p.alive:
+		p.auto_restore[0] = true
+		p.auto_restore_thresholds[0] = 1.0
+		p.hp = p.get_max_vie() * 0.5
+		sim._commandes.clear()
+		sim.actions_automatiques(0)
+		var trouve: bool = false
+		for cmd in sim._commandes:
+			if int(cmd["c"]) == GameSimulation.C_RECUPERER_CARAC and int(cmd["i"]) == p.id:
+				trouve = true
+		_assert(trouve, "Auto recovery queues RecupererCarac below the threshold")
+		p.auto_restore[0] = false
+		sim._commandes.clear()
+
+	# ---- Tresor_Generer only in confrontation
+	sim.treasures.clear()
+	sim.confrontation = false
+	for _t in range(20):
+		sim.actions_tresors()
+	_assert(sim.treasures.is_empty(), "No random treasures outside confrontation")
+	sim.confrontation = true
+	sim.actions_tresors()
+	_assert(sim.treasures.size() == 1, "Tresor_Generer always creates one when the map has none")
+	sim.confrontation = false
+
+	# ---- VictoireStandard
+	var fins: Array = []
+	sim.game_ended.connect(func(v: bool) -> void: fins.append(v))
+	for j in range(sim.fiefs.size()):
+		if sim.fiefs[j].team_id != p.team_id:
+			sim.castles[j].set_vie(0.0)
+			sim.fiefs[j].dead_count = sim.fiefs[j].citizen_count
+	sim.step_tick()
+	_assert(sim.victory, "Victory when every other-team fief has no castle and all citizens dead")
+	_assert(fins.size() == 1 and fins[0] == true, "game_ended(true) emitted once")
+	sim.step_tick()
+	_assert(fins.size() == 1, "game_ended not re-emitted on the next tick")
+
+	# ---- NouvelleBataille layout (rows of 20 starting at 640/1640)
+	GameConfig.fief_configs = [
+		{"people_idx": 0, "team_id": 1, "citizens": 30},
+		{"people_idx": 0, "team_id": 2, "citizens": 25},
+	]
+	var sb := GameSimulation.new()
+	sb.setup_battlefield(GameConfig)
+	_assert(sb.characters.size() == 55, "Battle creates both armies (got %d)" % sb.characters.size())
+	var c1: VendettaCharacter = sb.characters[1]
+	_assert(int(c1.x) == 640 and int(c1.y) == 640 + c1.height, "Soldier 2 of army 1 in column 0 row 1 (%d,%d)" % [int(c1.x), int(c1.y)])
+	var c30: VendettaCharacter = sb.characters[30]
+	_assert(int(c30.x) == c30.width + 1640 and int(c30.y) == 640 + 10 * c30.height, "Army 2 continues the row/column counters (%d,%d)" % [int(c30.x), int(c30.y)])
+	_assert(sb.characters[15].x == 640.0 and sb.characters[15].y == 640.0, "Hero swapped with the middle soldier")
+	for _t in range(30):
+		sb.step_tick()
 
 
 func _test_save_roundtrip() -> void:
-	print("[5/6] Testing SaveManager persistent character & world save round-trip...")
-	var hero := VendettaCharacter.new()
-	hero.init_from_race(0, 2, true, 0, 1)  # Elfe female
-	hero.name = "TestHeroVerify"
-	hero.gold = 777.0
-	hero.add_inventory_item(13, 1)
-	hero.equip_best_slot_from_inventory_item(13)
-	_assert(SaveManager.save_character(hero.to_persistent_dict()), "Saved persistent character")
-	var loaded_h: Dictionary = SaveManager.load_character("TestHeroVerify")
-	_assert(loaded_h.get("name", "") == "TestHeroVerify" and int(loaded_h.get("race_idx", -1)) == 2, "Reloaded persistent character matches")
+	print("[5/6] Testing hero files (ModSavPerso) & world save round-trip...")
 	SaveManager.delete_character("TestHeroVerify")
+	var hero := VendettaCharacter.new()
+	hero.init(0)
+	hero.changer_race_personnage(2)
+	hero.name = "TestHeroVerify"
+	hero.female = true
+	hero.xp_hp = 123.0
+	hero.gold = 777.0
+	_assert(SaveManager.save_character(hero.to_persistent_dict()), "Saved hero file")
+	var objs_r: Array = GameDB.races[2].get("objects", [])
+	var k_tr: int = 0
+	for k in range(objs_r.size()):
+		if not bool(GameDB.objects[int(objs_r[k])].get("auto_use", false)):
+			k_tr = k
+			break
+	var flags: Array = []
+	for k in range(k_tr + 1):
+		flags.append(1 if k == k_tr else 0)
+	_assert(SaveManager.save_character({"equipe": 1, "tresors": flags}, "TestHeroVerify"), "Saved Equipe + Tresor flags")
+	_assert(SaveManager.save_character(hero.to_persistent_dict()), "Re-saved hero file")
+	var d: Dictionary = SaveManager.load_character("TestHeroVerify")
+	_assert(int(d.get("race_idx", -1)) == 2 and is_equal_approx(float(d.get("xp_hp", 0.0)), 123.0), "Hero file keeps race and experience")
+	_assert(int(d.get("equipe", -1)) == 1 and (d.get("tresors", []) as Array).size() == k_tr + 1, "Key writes keep Equipe and Tresor flags")
+	_assert(not d.has("gold") and not d.has("inventory"), "Hero file stores neither gold nor inventory")
 
+	GameConfig.mode = GameConfig.LaunchMode.CUSTOM_WORLD
+	GameConfig.use_premade_map = false
+	GameConfig.world_width = 80
+	GameConfig.world_height = 60
+	GameConfig.fief_configs = [
+		{"people_idx": 0, "team_id": 1, "citizens": 4},
+		{"people_idx": 0, "team_id": 2, "citizens": 4},
+	]
+	GameConfig.set_selected_characters(["TestHeroVerify"])
+	GameConfig.selected_character_name = "TestHeroVerify"
 	var sim := GameSimulation.new()
 	sim.setup_custom_world(GameConfig)
+	var h: VendettaCharacter = sim.get_player()
+	_assert(h.name == "TestHeroVerify", "Hero became NoPerso")
+	_assert(h.team_id == 2 and h.joueur == GameSimulation.PLAYER_ID, "Hero took the first slot of team Equipe+1")
+	_assert(h.fief_id == 1, "NumeroFief = Val(Equipe)")
+	_assert(is_equal_approx(h.xp_hp, 123.0), "Hero experience loaded")
+	if not objs_r.is_empty():
+		_assert(h.objet_nombre_type(int(objs_r[k_tr])) >= 1, "Tresor<i> flag gives the matching race object")
+	GameConfig.set_selected_characters([])
+	GameConfig.selected_character_name = ""
+	SaveManager.delete_character("TestHeroVerify")
+
 	for _i in range(20):
 		sim.step_tick()
 	var wdict: Dictionary = sim.to_save_dict()
@@ -495,6 +464,8 @@ func _test_save_roundtrip() -> void:
 	var sim2 := GameSimulation.new()
 	_assert(sim2.from_save_dict(wloaded), "Reloaded full world")
 	_assert(sim2.fiefs.size() == sim.fiefs.size() and sim2.characters.size() == sim.characters.size(), "Reloaded world preserves fiefs & characters")
+	for _i in range(5):
+		sim2.step_tick()
 	SaveManager.delete_world("TestWorldVerify")
 
 	_assert(SaveManager.settings.has("window_width") and SaveManager.settings.has("window_height") and SaveManager.settings.has("max_fps") and SaveManager.settings.has("vsync") and SaveManager.settings.has("fullscreen"), "SaveManager has display & refresh rate settings")
@@ -504,6 +475,418 @@ func _test_save_roundtrip() -> void:
 	_assert(Engine.max_fps == 144, "apply_display_settings updates Engine.max_fps to 144")
 	SaveManager.settings["max_fps"] = prev_fps
 	SaveManager.apply_display_settings()
+
+
+func _cmds(sim: GameSimulation, c: int) -> int:
+	var n: int = 0
+	for e in sim._commandes:
+		if int(e["c"]) == c:
+			n += 1
+	return n
+
+
+func _test_interface_joueur() -> void:
+	print("[5b] InterfaceJoueur: keys, pause, army selection, placement, dialogue, hotkeys...")
+	GameConfig.mode = GameConfig.LaunchMode.CUSTOM_WORLD
+	GameConfig.use_premade_map = false
+	GameConfig.world_width = 80
+	GameConfig.world_height = 60
+	GameConfig.world_preset_idx = 1
+	GameConfig.resource_count = 20
+	GameConfig.set_selected_characters([])
+	GameConfig.selected_character_name = ""
+	GameConfig.fief_configs = [
+		{"people_idx": 0, "team_id": 1, "citizens": 6, "name": "A"},
+		{"people_idx": 0, "team_id": 2, "citizens": 6, "name": "B"},
+	]
+	var sim := GameSimulation.new()
+	sim.setup_custom_world(GameConfig)
+	var ij := InterfaceJoueur.new(sim)
+	var p: VendettaCharacter = sim.get_player()
+	sim._commandes.clear()
+
+	# ---- windows and pause (Touches.ini scan codes)
+	ij.presser_touche(48, false, false, false, false, Rect2())
+	_assert(ij.boutons_infos[0] and ij.fenetres_visibles[0], "B (48) opens the building window")
+	ij.presser_touche(68, false, false, false, false, Rect2())
+	_assert(sim.paused and ij.boutons_infos[7], "F10 (68) presses the pause button")
+	ij.presser_touche(68, false, false, false, false, Rect2())
+	_assert(not sim.paused, "F10 again releases the pause")
+	ij.presser_touche(57, false, false, false, false, Rect2())
+	_assert(not ij.boutons_infos[0], "Space (57) closes every window")
+	ij.presser_touche(78, false, false, false, false, Rect2())
+	ij.presser_touche(74, false, false, false, false, Rect2())
+	ij.presser_touche(74, false, false, false, false, Rect2())
+	_assert(is_equal_approx(ij.zoom, 1.0), "Zoom - stops at 1 (got %.2f)" % ij.zoom)
+	ij.presser_touche(59, false, false, false, false, Rect2())
+	_assert(_cmds(sim, GameSimulation.C_TROUVER_RESSOURCE) == 1, "F1 (59) queues TrouverRessource")
+	sim._commandes.clear()
+	var ev := InputEventKey.new()
+	ev.physical_keycode = KEY_B
+	_assert(InterfaceJoueur.scan_code(ev) == 48, "Godot physical B -> DIK 48")
+	ev.physical_keycode = KEY_Q
+	_assert(InterfaceJoueur.scan_code(ev) == 16, "Godot physical Q (AZERTY A) -> DIK 16")
+
+	# ---- army: selection box, move order, deselection
+	var soldat: VendettaCharacter = null
+	for c in sim.characters:
+		if c.id != p.id and c.team_id == p.team_id and c.alive and not c.is_projectile:
+			soldat = c
+			break
+	_assert(soldat != null, "An ally exists to become a soldier")
+	if soldat != null:
+		soldat.master_id = p.id
+		soldat.incommandable = false
+		soldat.choose_ai = true
+		p.soldiers_count = 1
+		p.hp = maxf(p.hp, 10.0)
+		var box := Rect2(soldat.x - 4.0, soldat.y - 4.0, float(soldat.width + 8), float(soldat.height + 8))
+		var ok: bool = ij.selectionner_soldats(box, false, false, true, false, true)
+		_assert(ok and ij.armee_selectionnee and ij.soldats_selectionnes.has(soldat.id), "Selection box selects the soldier")
+		_assert(_cmds(sim, GameSimulation.C_DEFINIR_IA) >= 1, "Selected soldier gets Cmd_Perso_Definir_IA False")
+		sim.lire_commandes()
+		var vide := Vector2(-1, -1)
+		for k in range(400):
+			var tx: float = 32.0 + float((k * 37) % maxi(1, sim.world.pixel_w - 64))
+			var ty: float = 32.0 + float((k * 53) % maxi(1, sim.world.pixel_h - 64))
+			if int(sim.type_curseur(VB.clng(tx), VB.clng(ty), false, true)[0]) == 0:
+				vide = Vector2(tx, ty)
+				break
+		_assert(vide.x >= 0.0, "Found an empty terrain point")
+		sim._commandes.clear()
+		ij.clic_gauche_armee(vide.x, vide.y, false)
+		_assert(sim._commandes.size() >= 1, "Left release with an army orders the soldiers (got %d)" % sim._commandes.size())
+		sim._commandes.clear()
+		ij.clic_droit_armee(Rect2(vide, Vector2.ZERO), false, false)
+		_assert(not ij.armee_selectionnee, "Right release on empty terrain deselects the army")
+		var vie: float = p.hp
+		p.hp = 0.0
+		ij.armee_selectionnee = true
+		ij.verifier_armee()
+		_assert(not ij.armee_selectionnee, "A dead hero has no army")
+		p.hp = vie
+		sim._commandes.clear()
+
+	# ---- building placement (TypeCurseur 2 / 3), Shift keeps the cursor
+	var bt: int = -1
+	for b in GameDB.buildings_sorted:
+		if int(GameDB.buildings[b].get("age", 1)) <= 1 and not bool(GameDB.buildings[b].get("emperor_only", false)):
+			bt = b
+			break
+	p.gold = 100000.0
+	for r in range(GameDB.resources.size()):
+		p.resources[r] = p.get_max_ressources(r)
+	p.in_own_castle = false
+	p.in_own_house = false
+	if bt >= 0 and p.peut_construire_maison(bt):
+		ij.no_batiment = bt
+		var lieu := Vector2(-1, -1)
+		for k in range(600):
+			var tx2: float = 80.0 + float((k * 41) % maxi(1, sim.world.pixel_w - 160))
+			var ty2: float = 80.0 + float((k * 67) % maxi(1, sim.world.pixel_h - 160))
+			if ij.emplacement_valide(Vector2(tx2, ty2), 12.0):
+				lieu = Vector2(tx2, ty2)
+				break
+		_assert(lieu.x >= 0.0, "Found a valid building spot")
+		_assert(int(ij.calculer_curseur(lieu, 12.0, false)[0]) == 2, "Cursor 2 on a valid spot")
+		_assert(ij.placer_batiment(lieu, 12.0, false, true) and ij.no_batiment == bt, "Shift keeps the placement cursor")
+		_assert(_cmds(sim, GameSimulation.C_CREER_MAISON_COORDONNEES) == 1, "Cmd_Perso_Creer_Maison queued")
+		ij.placer_batiment(lieu, 12.0, false, false)
+		_assert(ij.no_batiment == -1, "Without Ctrl / Shift the placement ends")
+		ij.no_batiment = bt
+		p.gold = 0.0
+		for r in range(GameDB.resources.size()):
+			p.resources[r] = 0.0
+		if not p.peut_construire_maison(bt):
+			ij.calculer_curseur(lieu, 12.0, false)
+			_assert(ij.no_batiment == -1, "Placement ends when the house cannot be paid any more")
+	sim._commandes.clear()
+
+	# ---- dialogue bar (Dialogue_Valider)
+	ij.presser_touche(86, false, false, false, false, Rect2())
+	_assert(ij.afficher_dialogue, "'<' (86) opens the dialogue bar")
+	for ch in "_heure=5":
+		ij.touche_dialogue(0, false, ch)
+	ij.touche_dialogue(203, false, "")
+	ij.touche_dialogue(205, false, "")
+	ij.touche_dialogue(28, false, "")
+	_assert(sim.heures == 5 and not ij.afficher_dialogue, "_heure=5 sets the hour and closes the bar (got %d)" % sim.heures)
+	ij.afficher_dialogue = true
+	for ch in "Salut":
+		ij.touche_dialogue(0, false, ch)
+	ij.touche_dialogue(28, false, "")
+	_assert(_cmds(sim, GameSimulation.C_ENVOYER_COMMENTAIRE) == 1, "A message is sent as a comment command")
+	ij.afficher_dialogue = true
+	ij.touche_dialogue(200, false, "")
+	_assert(ij.dialogue_texte1 == "Salut", "Up recalls the previous message (got '%s')" % ij.dialogue_texte1)
+	ij.touche_dialogue(1, false, "")
+	_assert(not ij.afficher_dialogue and ij.dialogue_texte1 == "", "Esc cancels the dialogue")
+	sim._commandes.clear()
+
+	# ---- hotkey assignment over an inventory slot, then equip with the key
+	var oi: int = -1
+	for o in range(GameDB.objects.size()):
+		if not bool(GameDB.objects[o].get("usable", false)) and int(GameDB.objects[o].get("category", -1)) == 2:
+			oi = o
+			break
+	if oi >= 0:
+		for i in range(p.inventory.size()):
+			p.inventory[i]["obj_idx"] = -1
+			p.inventory[i]["count"] = 0
+		p.objet_ajouter_inventaire(oi)
+		_assert(ij.touche_sur_objet(0, 4) == 0 and int(p.obj_hotkeys.get(oi, 0)) == 3, "Key 3 (DIK 4) over the slot sets hotkey 3")
+		ij.presser_touche(4, false, false, false, false, Rect2())
+		_assert(_cmds(sim, GameSimulation.C_OBJET_EQUIPER) == 1, "Key 3 equips the object with that hotkey")
+		ij.touche_sur_objet(0, 11)
+		_assert(int(p.obj_hotkeys.get(oi, 0)) == -1, "Key 0 (DIK 11) over the slot clears the hotkey")
+	sim._commandes.clear()
+
+	# ---- tooltips
+	for c in sim.characters:
+		if c.team_id != p.team_id and c.alive and not c.is_projectile:
+			_assert(ij.info_bulle_terrain(9, c.id).begins_with("&"), "Enemy tooltip is red")
+			break
+
+	# ---- skills window: Actualiser_Competences (TabComp snapshot)
+	ij.tab_comp.clear()
+	ij.competences_toutes = false
+	ij.competences_tri = 0
+	ij.fenetres_visibles[3] = true
+	_assert(ij.tab_comp.is_empty(), "Opening the skills window does not rebuild TabComp")
+	ij.actualiser_competences(p, sim.houses[p.id])
+	var attendu: int = 0
+	for i in range(p.special_skills.size()):
+		if p.lvl_special_skills[i] > 0 or p.progression_comp_speciale(i) > 0.0:
+			attendu += 1
+	for i in range(p.resource_skills.size()):
+		if p.resource_skills[i] > 0 or p.progression_comp_ressource(i) > 0.0:
+			attendu += 1
+	for i in range(p.service_skills.size()):
+		if p.lvl_service_skills[i] > 0 or p.progression_comp_service(i) > 0.0:
+			attendu += 1
+	for i in range(1, p.object_skills.size()):
+		var j: int = int(GameDB.object_skills[i].get("list_order", i))
+		if p.lvl_object_skills[j] > 0 or p.progression_comp_objet(j) > 0.0:
+			attendu += 1
+	_assert(ij.tab_comp.size() == attendu, "TabComp keeps skills with a level or progress (got %d, expected %d)" % [ij.tab_comp.size(), attendu])
+	var ok_nom := true
+	for r in ij.tab_comp:
+		if not str(r["nom"]).ends_with(" :"):
+			ok_nom = false
+	_assert(ok_nom, "Every TabComp name ends with \" :\"")
+	ij.bouton_competences(3)
+	var toutes: int = p.special_skills.size() + p.resource_skills.size() + p.service_skills.size() + maxi(0, p.object_skills.size() - 1)
+	_assert(ij.tab_comp.size() == toutes, "AfficherToutes lists every skill but object skill 0 (got %d, expected %d)" % [ij.tab_comp.size(), toutes])
+	var pmr: int = int(GameDB.persos_cfg.get("max_resources", 20))
+	var r0: Dictionary = {}
+	for r in ij.tab_comp:
+		if str(r["nom"]) == str(VB.res(0).get("skill_name", "")) + " :":
+			r0 = r
+	_assert(not r0.is_empty() and int(r0["valeur"]) == p.get_niveau_comp_ressources(0) + pmr, "Resource skills show level + PersosMaxRessources")
+	ij.bouton_competences(1)
+	var trie := true
+	for i in range(1, ij.tab_comp.size()):
+		if VB.str_gt(str(ij.tab_comp[i - 1]["nom"]), str(ij.tab_comp[i]["nom"])):
+			trie = false
+	_assert(trie, "Tri 1: names in binary order")
+	ij.bouton_competences(2)
+	var avant: Array = ij.tab_comp.duplicate()
+	ij.bouton_competences(0)
+	ij.bouton_competences(2)
+	_assert(ij.tab_comp == avant, "Tri 2 is stable (bubble sort)")
+	for i in range(1, ij.tab_comp.size()):
+		if float(ij.tab_comp[i - 1]["valeur"]) + float(ij.tab_comp[i - 1]["niv_plus"]) < float(ij.tab_comp[i]["valeur"]) + float(ij.tab_comp[i]["niv_plus"]):
+			trie = false
+	_assert(trie, "Tri 2: value + progress, highest first")
+	# Bestiary: alphabetical over NomMPluriel, binary compare, cached
+	var alpha: Array[int] = DocumentsStastistiques._bestiaire_ordre_alpha()
+	var alpha_ok: bool = alpha.size() == GameDB.races.size()
+	for i in range(1, alpha.size()):
+		if VB.str_gt(str(GameDB.races[alpha[i - 1]].get("name_m_plural", "")), str(GameDB.races[alpha[i]].get("name_m_plural", ""))):
+			alpha_ok = false
+	_assert(alpha_ok and DocumentsStastistiques._bestiaire_ordre_alpha() == alpha, "Bestiaire_Ordre_Alpha: every race, NomMPluriel binary order")
+	var cd: Array = GameSimulation.cfg_degats.get("couleurs", [])
+	_assert(cd.size() == 3 and cd[0] == Color8(255, 0, 0) and cd[1] == Color8(0, 0, 255) and cd[2] == Color8(255, 255, 0), "Combat.ini damage colours: &HFF& red, &HFF0000& blue, &HFFFF& yellow (BGR)")
+	_assert(VB.str_gt("b", "a") and VB.str_gt("a", "Z") and VB.str_gt("é", "z") and VB.str_gt("Œ", "z") and not VB.str_gt("Œ", "é") and VB.str_gt("ab", "a"), "Option Compare Binary follows Windows-1252 bytes")
+
+
+## frmOptions (OptionsJeu) and ClsJeuStastistiques / Document_Stastistiques
+func _test_options_et_stastistiques() -> void:
+	print("[5d] frmOptions round trip, AfficherDegats quirk, statistics document...")
+	GameDB.set_language(0)
+	var sauve_settings: Dictionary = SaveManager.settings.duplicate(true)
+	var sauve_ini: Dictionary = SaveManager.options_ini.duplicate(true)
+	var sauve_degats: int = SaveManager.afficher_degats_session
+	var v: Dictionary = OptionsJeu.charger()
+	for champ in OptionsJeu.CHAMPS.keys():
+		_assert(v.has(champ), "Form_Load fills %s" % champ)
+	OptionsJeu.appliquer(v.duplicate())
+	var v2: Dictionary = OptionsJeu.charger()
+	var diff: Array = []
+	for k in v.keys():
+		if str(v[k]) != str(v2.get(k)):
+			diff.append("%s: %s -> %s" % [k, v[k], v2.get(k)])
+	_assert(diff.is_empty(), "cmdOK then Form_Load keeps every value (diff %s)" % str(diff))
+	# A changed option reaches the INI the game reads
+	v2["CheckMessagesAfficherArgent"] = not bool(v["CheckMessagesAfficherArgent"])
+	v2["SliderVitesse"] = 17
+	OptionsJeu.appliquer(v2)
+	var msg: VendettaIni = SaveManager.lire_ini(GameDB.lang_dir + "Messages.ini")
+	_assert((msg.get_int("Messages", "AfficherArgent", -1) != 0) == bool(v2["CheckMessagesAfficherArgent"]), "Messages.ini AfficherArgent follows the checkbox")
+	_assert(SaveManager.lire_ini("Jeu.ini").get_int("Jeu", "Vitesse", 0) == 17, "Jeu.ini Vitesse follows the slider")
+	# AffDegat.Definir_AfficherDegats writes "AfficherInfoBulle": the choice lasts the session only
+	var fichier_degats: bool = SaveManager.lire_ini("Combat.ini").get_int("Degats", "AfficherDegats", 1) != 0
+	v2["CheckAfficherDegats"] = not fichier_degats
+	OptionsJeu.appliquer(v2)
+	_assert(SaveManager.afficher_degats() == (not fichier_degats), "AfficherDegats changed for the session")
+	_assert((SaveManager.lire_ini("Combat.ini").get_int("Degats", "AfficherDegats", 1) != 0) == fichier_degats, "Combat.ini AfficherDegats left unchanged (VB key bug)")
+	SaveManager.afficher_degats_session = -1
+	_assert(SaveManager.afficher_degats() == fichier_degats, "Next launch reads AfficherDegats again")
+	# Unchecked EnregistrerStastistiques forces AfficherStastistiquesEnQuittant off
+	SaveManager.definir_option_ini("Documents.ini", "Documents", "EnregistrerStastistiques", "0")
+	SaveManager.definir_option_ini("Documents.ini", "Documents", "AfficherStastistiquesEnQuittant", "1")
+	_assert(not bool(OptionsJeu.charger()["CheckAfficherStastistiquesEnQuittant"]), "Stastistiques on exit needs EnregistrerStastistiques")
+
+	# Statistics document
+	var sim := GameSimulation.new()
+	sim.setup_custom_world(GameConfig)
+	var p: VendettaCharacter = sim.get_player()
+	_assert(sim.stastistiques.nombre_persos() >= 1, "Stastistiques.Init keeps the human heroes")
+	var chemin: String = "user://_test_stastistiques.html"
+	DirAccess.remove_absolute(chemin)
+	sim.stastistiques.document(sim, chemin)
+	_assert(not FileAccess.file_exists(chemin), "No document when EnregistrerStastistiques = 0")
+	SaveManager.definir_option_ini("Documents.ini", "Documents", "EnregistrerStastistiques", "1")
+	p.kills_chars += 3
+	var race: int = 1 if GameDB.races.size() > 1 else 0
+	p.set_bestiaire(race, p.get_bestiaire(race) + 2)
+	sim.stastistiques.fin_partie(sim)
+	_assert(p.temp_effects.is_empty(), "Fin_Partie clears the temporary effects")
+	sim.stastistiques.document(sim, chemin)
+	_assert(FileAccess.file_exists(chemin), "Document_Stastistiques written")
+	if FileAccess.file_exists(chemin):
+		var octets: PackedByteArray = FileAccess.get_file_as_bytes(chemin)  # ANSI, as VB
+		var latin := ""
+		for b in octets:
+			latin += char(b)
+		_assert(latin.begins_with("<HTML><BODY>\r\n<B>"), "PageDebut then the date in <B>...<B>")
+		_assert(latin.contains("<td align=center><B>PERSONNAGES</B></td>") and latin.contains("<td><B>BESTIAIRE</B></td>"), "Header cells (bold, centred / left)")
+		_assert(latin.contains("<td align=center>%s</td>" % p.name), "Hero row")
+		_assert(latin.contains("%d Personnages" % p.kills_chars), "Frags cell")
+		_assert(latin.contains("2 " + str(GameDB.races[race]["name_m_plural"])), "Bestiary gain uses the plural name")
+		_assert(latin.ends_with("</TABLE></BODY></HTML>\r\n"), "PageFin")
+	DirAccess.remove_absolute(chemin)
+
+	SaveManager.settings = sauve_settings
+	SaveManager.options_ini = sauve_ini
+	SaveManager.afficher_degats_session = sauve_degats
+	SaveManager.save_settings()
+	SaveManager.recharger_options()
+
+
+
+func _test_messages_et_scripts() -> void:
+	print("[5c] ClsJeuMessages port, VBScript engine, Initiation 1 script...")
+	GameDB.set_language(0)
+	var sim := GameSimulation.new()
+	sim.setup_custom_world(GameConfig)
+	var p: VendettaCharacter = sim.get_player()
+	var m := VendettaMessages.new()
+	m.reset_tracking(sim)
+	m.actualiser_messages(p)
+	_assert(m.messages.is_empty(), "First Actualiser_Messages only takes the snapshot")
+	p.gen_gold = 0.0
+	p.gold += 10.0
+	m.actualiser_messages(p)
+	_assert(m.messages.back() == "- Vous avez gagné 10 pièces d'argent.", "Gold gain message (got %s)" % str(m.messages))
+	p.max_hp += 1
+	m.actualiser_messages(p)
+	_assert(str(m.messages.back()).begins_with("+ Vous avez gagné 1 niveau supplémentaire"), "Experience message uses MessageGain (got %s)" % m.messages.back())
+	var r: int = 0 if p.current_resource != 0 else 1
+	if r < p.gen_resources.size():
+		p.gen_resources[r] = 0.0
+	p.set_ressource(r, p.get_ressource(r) + 3.0)
+	m.actualiser_messages(p)
+	_assert(m.messages.back() == "- Vous avez gagné 3 %s." % str(GameDB.resources[r]["name"]).to_lower(), "Resource gain message (got %s)" % m.messages.back())
+	# Afficher_Messages list handling
+	m.clear()
+	m.add_message("abc")
+	m.temps_dernier_message -= 1.0  # shown longer than Len * Duree = 0.48 s
+	m.preparer_affichage()
+	_assert(m.messages.is_empty(), "A message leaves after Len * Duree seconds")
+	m.add_message("a#b")
+	_assert(m.messages.size() == 3, "A 2-line message also pushes 2 empty lines (got %d)" % m.messages.size())
+	m.clear()
+	for k in range(20):
+		m.add_message("message %d" % k)
+	m.preparer_affichage()
+	_assert(m.messages.size() == 12, "Trimmed to NombreMaxMessages (got %d)" % m.messages.size())
+	m.clear()
+	sim.chrono_label = "Temps : "
+	sim.chrono = 1000
+	m.preparer_affichage()
+	m.preparer_affichage()
+	_assert(m.messages.size() == 1 and m.messages[0] == "Temps : " + sim.definir_chrono(), "Chrono is kept as the first line (got %s)" % str(m.messages))
+	sim.chrono_label = ""
+	m.clear()
+	m.afficher_conseil = true
+	m.show_tip()
+	_assert(not m.messages.is_empty() and str(m.messages[0]).begins_with("Le saviez-vous ?# -"), "Afficher_Conseil: prefix line + tip (got %s)" % (str(m.messages[0]).left(30) if not m.messages.is_empty() else "nothing"))
+
+	# ActualiserLent counter is a Single: at speed 11 it fires on the 12th tick
+	var itf: InterfaceJoueur = sim.interface_joueur(0)
+	var vitesse: int = sim.speed_hz
+	sim.speed_hz = 11
+	itf.compteur = 0.0
+	var nb_ticks: int = 1
+	while not itf.actualiser_lent() and nb_ticks < 50:
+		nb_ticks += 1
+	_assert(nb_ticks == 12, "ActualiserLent fires every 12 ticks at speed 11 (got %d)" % nb_ticks)
+	sim.speed_hz = vitesse
+
+	# ---- VBScript semantics through the campaign host
+	sim.evenements = VBScriptEngine.compiler("""Sub Doubler(x)
+	x = x * 2
+End Sub
+Sub Test()
+	Dim a, s, n
+	a = 7 \\ 2 : s = "x" & a
+	If Not 0 Then s = s & "N"
+	s = s & CInt(2.5) & CInt(3.5) & (5 Mod 3)
+	Select Case a
+	Case 1, 2: s = s & "a"
+	Case 3 To 4: s = s & "b"
+	End Select
+	For i = 1 To 3 : s = s & i : Next
+	n = 3 : Doubler n : s = s & n
+	If "10" > 9 Then s = s & "!"
+	Jeu.IntituleChrono = s
+End Sub
+Sub Erreur()
+	Jeu.IntituleChrono = "avant"
+	x = 1 / 0
+	Jeu.IntituleChrono = "apres"
+End Sub
+""")
+	_assert(sim.evenements.parse_error == "", "Test script parses (%s)" % sim.evenements.parse_error)
+	sim.evenements_lancer("Test")
+	_assert(sim.chrono_label == "x3N242b1236!", "VBScript semantics (got %s)" % sim.chrono_label)
+	sim.evenements_lancer("Erreur")
+	_assert(sim.chrono_label == "avant" and sim._derniere_erreur_script != "", "A runtime error stops the run (got %s)" % sim.chrono_label)
+	sim.chrono_label = ""
+
+	# ---- Initiation 1: bread with low energy -> eat objective; then victory
+	var camp: Dictionary = GameDB.campaigns_list["Francais"][0]
+	var ok: bool = sim.setup_campaign(str(camp["name"]), str(camp["missions"][0]), GameConfig)
+	_assert(ok, "Initiation 1 loads")
+	p = sim.characters[0]
+	_assert(not sim.characters[1].is_ai and absf(p.energy - p.max_energy * 0.45) < 0.01, "Commencer: guide not AI, energy 45%")
+	p.set_ressource(8, 1.0)
+	sim.step_tick()
+	_assert(sim.objectives.has("- Manger un morceau de pain."), "Bread + low energy adds the eat objective (got %s)" % str(sim.objectives))
+	p.energy = p.max_energy
+	sim.step_tick()
+	_assert(sim.victoire[0] and sim.objectives.back() == " ", "Energy restored: victory and the blank objective (got %s)" % str(sim.objectives))
 
 
 func _test_audio_system() -> void:
@@ -547,51 +930,286 @@ func _test_audio_system() -> void:
 		global_sfx_hits.append(fn)
 	)
 	sim.spawn_effect(0, 320.0, 240.0, 32, 32)
-	_assert(world_sfx_hits.size() == 1 and global_sfx_hits.is_empty(), "spawn_effect emits world_sfx_requested with coords instead of global sfx_requested")
+	for _t in range(40):
+		sim.actualiser_effets_visuel()
+	_assert(world_sfx_hits.size() == 1 and global_sfx_hits.is_empty(), "An effect plays its sound once, positioned in the world (got %d)" % world_sfx_hits.size())
 
 
 func _test_gameplay_fixes() -> void:
-	print("[5c] Testing resource icons, house refining, message filtering & camera bounds...")
+	print("[5c] Testing resource icons...")
 	var comp := AppearanceComposer.new()
 	_assert(GameDB.resources.size() == 26, "26 resources defined")
 	for ri in range(GameDB.resources.size()):
 		var rtex: Texture2D = comp.get_resource_icon(ri)
 		_assert(rtex != null and rtex.get_width() == 32 and rtex.get_height() == 32, "Resource %d icon resolved as 32x32" % ri)
 
-	# House refining: Scierie (building_type=2) refines Bois (2) into Planches (3) -> player inventory first, then house stock overflow
-	var sim := GameSimulation.new()
-	sim.setup_custom_world(GameConfig)
-	var p: VendettaCharacter = sim.get_player()
-	var h: VendettaBuilding = sim.get_house(p.id)
-	h.setup_type(2, p.id, p.fief_id, p.team_id, int(p.x), int(p.y))
-	h.set_hp(float(h.max_hp), sim)
-	p.in_own_house = true
-	p.action = VendettaCharacter.ACTION_WORK
-	p.set_resource(2, 18.0)  # Bois
-	p.set_resource(3, 0.0)   # Planches
-	for _i in range(40):
-		p._refine_in_house_step(3, h, sim)
-	_assert(p.get_resource(3) > 0.5 and p.get_resource(2) < 18.0, "Scierie refines Bois into player Planches first (planches=%.2f, bois=%.2f)" % [p.get_resource(3), p.get_resource(2)])
-	_assert(h.stock == 0.0, "Scierie does not overflow to house stock while player Planches < max_resources")
-	p.set_resource(3, p.max_resources())
-	p.set_resource(2, 10.0)
-	for _i in range(20):
-		p._refine_in_house_step(3, h, sim)
-	_assert(h.stock > 0.1 and p.get_resource(2) < 10.0, "Scierie overflows into house stock once player Planches full (stock=%.2f)" % h.stock)
 
-	# Message filtering: passive resource deltas don't spam top-left messages, while pickup_treasure logs resource pickup
-	var msgs := VendettaMessages.new()
-	msgs.reset_tracking(sim)
-	p.add_resource(2, 5.0)
-	msgs.update(0.1, sim)
-	_assert(msgs.messages.is_empty(), "Resource delta alone does not spam top-left messages (got %d)" % msgs.messages.size())
+func _test_param_partie() -> void:
+	print("[5e] FrmParam model (Partie.ini), hero CRC, hero creation, documents...")
+	GameDB.set_language(0)
+	var sauve_settings: Dictionary = SaveManager.settings.duplicate(true)
+	var sauve_ini: Dictionary = SaveManager.options_ini.duplicate(true)
+	SaveManager.options_ini.erase(ParamPartie.FICHIER)
+	var ini: VendettaIni = SaveManager.lire_ini(ParamPartie.FICHIER)
+	var pp := ParamPartie.new()
+	pp.charger()
+	_assert(not pp.tailles.is_empty() and not pp.difficultes.is_empty() and not pp.epoques.is_empty(), "Form_Load fills the Partie.ini lists")
+	_assert(pp.fiefs.x == ini.get_int("Fiefs", "MinFiefs", -1) and pp.fiefs.y == ini.get_int("Fiefs", "MaxFiefs", -1), "SliderFiefs range comes from Partie.ini")
+	if pp.option_carte == 0 and pp.fiefs_actif:
+		_assert(pp.fiefs.z == int(pp.tailles[pp.taille].get("fiefs", -1)), "ComboTaille_Click sets the fiefs of the chosen size (load-order quirk)")
+	# LstCartes_Click: the map's castles fix the number of peoples
+	pp.selectionner_onglet(ParamPartie.NOUVEAU_MONDE)
+	if not pp.cartes.is_empty():
+		pp.choisir_option_carte(1)
+		pp.choisir_carte(0)
+		_assert(pp.fiefs.z == ParamPartie.nombre_chateaux(pp.cartes[0]) and not pp.fiefs_actif, "A premade map sets fiefs = its castles and locks the slider")
+		pp.choisir_option_carte(0)
+	# Champ de bataille forces a generated map
+	pp.selectionner_onglet(ParamPartie.NOUVELLE_BATAILLE)
+	_assert(pp.option_carte == 0 and not pp.option_carte_choisir_active, "The battle tab forces OptionCarte(0) and disables OptionCarte(1)")
+	pp.selectionner_onglet(ParamPartie.NOUVEAU_MONDE)
+	# EquilibreFiefs: every slider follows the one moved
+	pp.definir_equilibre(true)
+	pp.definir_villageois(0, 37)
+	var tous: bool = true
+	for i in range(pp.fiefs.z):
+		tous = tous and pp.villageois[i] == 37
+	_assert(tous, "With EquilibreFiefs every village slider follows (got %s)" % str(pp.villageois.slice(0, pp.fiefs.z)))
+	# TxtNomPerso_Change
+	_assert(pp.valider_nom("") == GameDB.tr_ui("ErreurNomPersonnage1"), "Empty name -> ErreurNomPersonnage1")
+	_assert(pp.valider_nom("a/b") == GameDB.tr_ui("ErreurNomPersonnage2"), "Forbidden character -> ErreurNomPersonnage2")
+	_assert(pp.valider_nom("x.y") == GameDB.tr_ui("ErreurNomPersonnage2"), "A dot is forbidden too")
+	# PersoToCRC + CRC16 on a hand-computed hero: "A" & "0" & "0" & six Hex(0) -> sum 449 -> -449 -> &HFFFFFE3F -> "3F" & "FE"
+	var zero := VendettaCharacter.new()
+	zero.init(0)
+	zero.name = "A"
+	zero.xp_hp = 0.0
+	zero.xp_energy = 0.0
+	zero.xp_magic = 0.0
+	zero.xp_morale = 0.0
+	zero.xp_attack = 0.0
+	zero.xp_defense = 0.0
+	for a in [zero.xp_special_skills, zero.xp_resource_skills, zero.xp_service_skills, zero.xp_object_skills]:
+		for k in range(a.size()):
+			a[k] = 0.0
+	zero.bestiary.clear()
+	_assert(zero.perso_crc() == 0x3FFE, "CRC16 of PersoToCRC matches the VB arithmetic (got %d)" % zero.perso_crc())
+	# CmdCreerPerso_Click
+	var nom_test: String = "zztest param"
+	SaveManager.delete_character("Zztest param")
+	pp.actualiser_liste_persos()
+	pp.choisir_race(0)
+	var cree: String = pp.creer_perso(nom_test)
+	_assert(cree == "Zztest param", "The created hero's name starts with a capital (got %s)" % cree)
+	_assert(pp.valider_nom("ZZTEST PARAM") == GameDB.tr_ui("ErreurNomPersonnage3"), "An existing name (any case) -> ErreurNomPersonnage3")
+	_assert(pp.nom == cree and pp.onglet_personnage == 1 and pp.competences_selection == 2, "The new hero is shown, on the Trésors tab")
+	var d: Dictionary = SaveManager.load_character(cree)
+	_assert(d.has(VendettaCharacter.CLE_CRC), "A new hero is saved with its CRC")
+	var relu := VendettaCharacter.new()
+	relu.init(0)
+	relu.charger_sauvegarde(d)
+	_assert(relu.protege, "The saved CRC makes the hero protected (locker closed)")
+	d["xp_hp"] = float(d.get("xp_hp", 0.0)) + 500.0
+	var triche := VendettaCharacter.new()
+	triche.init(0)
+	triche.charger_sauvegarde(d)
+	_assert(not triche.protege and not triche.to_persistent_dict().has(VendettaCharacter.CLE_CRC), "An edited hero loses its protection and its CRC")
+	var objets_race: Array = VB.race(relu.race_idx).get("objects", [])
+	var gratuits_ok: bool = true
+	for k in range(objets_race.size()):
+		var gratuit: bool = int(VB.of(int(objets_race[k]), "treasure_points", 0)) <= 0
+		gratuits_ok = gratuits_ok and bool(d.get("tresors", [])[k]) == gratuit
+	_assert(gratuits_ok, "The free treasures are checked, the others not")
+	# Export (Document_Perso)
+	var doc_perso: String = DocumentsStastistiques.document_perso(pp)
+	_assert(doc_perso != "" and FileAccess.file_exists(doc_perso), "MenuPersonnageExporter writes Doc_Perso_<name>")
+	if doc_perso != "":
+		var t: String = ParamPartie._latin1(FileAccess.get_file_as_bytes(doc_perso))   # written in ANSI
+		_assert(t.contains("ZZTEST PARAM") and t.contains("CARACTERISTIQUES"), "The hero page has the name and the characteristics")
+		DirAccess.remove_absolute(doc_perso)
+	SaveManager.delete_character(cree)
+	# remplir_config: difficulty and battle settings reach the game
+	pp.actualiser_liste_persos()
+	pp.difficulte = pp.difficultes.size() - 1
+	pp.selectionner_onglet(ParamPartie.NOUVELLE_BATAILLE)
+	if not pp.armees.is_empty() and not pp.objets_armee.is_empty():
+		pp.armees[0]["equipement"] = true
+		pp.armees[0]["objets"][0] = true
+	var cfg: Node = load("res://scripts/core/game_config.gd").new()
+	pp.remplir_config(cfg)
+	var dif: Dictionary = pp.difficultes[pp.difficulte]
+	_assert(cfg.bonus_xp == int(dif.get("bonus_xp", -1)) and is_equal_approx(cfg.castle_hp_coef, float(dif.get("coef_vie_chateaux", -1.0))), "The difficulty gives BonusXP and CoefVieChateaux")
+	if not pp.armees.is_empty() and not pp.objets_armee.is_empty():
+		_assert(bool(cfg.battle_equip_enabled[0]) and (cfg.battle_objects[0] as Array).size() == 1, "The checked army objects reach the battle")
+	cfg.free()
+	# Form_Unload then Form_Load keeps the choices
+	pp.enregistrer()
+	var pp2 := ParamPartie.new()
+	pp2.charger()
+	_assert(pp2.type_partie == ParamPartie.NOUVELLE_BATAILLE and pp2.difficulte == pp.difficulte, "Form_Unload / Form_Load keep the tab and the difficulty")
+	# Listes documents
+	var documents: Array = [Documents.batiments(), Documents.bestiaire(), Documents.objets(), Documents.ressources(),
+		Documents.peuples(), Documents.artworks()]
+	for k in range(documents.size()):
+		var doc_nom: String = ["batiments", "bestiaire", "objets", "ressources", "peuples", "artworks"][k]
+		var chemin: String = documents[k]
+		_assert(chemin != "" and FileAccess.file_exists(chemin) and FileAccess.get_file_as_bytes(chemin).size() > 200, "Listes: Document_%s is written" % doc_nom)
+		if chemin != "":
+			DirAccess.remove_absolute(chemin)
+	SaveManager.settings = sauve_settings
+	SaveManager.options_ini = sauve_ini
+	SaveManager.save_settings()
 
-	var bag_logs: Array[String] = []
-	sim.log_message.connect(func(txt: String) -> void: bag_logs.append(txt))
-	var tr: Treasure = sim.create_treasure(p.x, p.y)
-	tr.resources = {2: 4.0}
-	sim.pickup_treasure(p, tr)
-	_assert(bag_logs.size() == 1 and bag_logs[0].to_lower().contains("bois"), "Floor bag pickup logs gained resources")
+
+func _test_frm_chargement() -> void:
+	print("[6b] FrmChargement: Afficher flag, the 8 buttons, the creation wizard, MDI menus...")
+	GameDB.set_language(0)
+	var sauve_settings: Dictionary = SaveManager.settings.duplicate(true)
+	var sauve_ini: Dictionary = SaveManager.options_ini.duplicate(true)
+	var menu_script: Script = load("res://scripts/ui/main_menu.gd")
+	SaveManager.options_ini.erase(GameDB.lang_dir + "Fenetre_Menu.ini")
+	var main_ps: PackedScene = load("res://scenes/main.tscn") as PackedScene
+	var m: Node = main_ps.instantiate()
+	get_tree().root.add_child(m)
+	await get_tree().process_frame
+	_assert(not m.afficher_chargement(), "The shipped Fenetre_Menu.ini has Afficher = 0")
+	_assert(m._setup_panel.visible and not m._chargement_frame.visible, "Afficher = 0: Rafraichir_Boutons hides FrmChargement and shows FrmParam")
+	_assert(not m.find_children("*", "MenuBar", true, false).is_empty(), "The MDIFrmMain menu bar is there")
+	# CmdRetour: back to FrmChargement, Afficher = True (kept for the next launch)
+	m._show_chargement()
+	_assert(m._chargement_frame.visible and not m._setup_panel.visible and m.afficher_chargement(), "CmdRetour shows FrmChargement and sets Afficher")
+	var heros: bool = not m._setup_panel.param.persos.is_empty()
+	for i in range(1, 6):
+		var b: Button = m._carte.find_child("CmdChoix%d" % i, true, false)
+		_assert(b != null and b.disabled == not heros, "CmdChoix(%d) is enabled only with heroes" % i)
+	# The wizard: a random name the first time
+	menu_script.set("_nom_change", false)
+	menu_script.set("_wiz_race", -1)
+	m._cmd_choix(0)
+	_assert(m._etape == 1 and str(menu_script.get("_txt_nom")) != "", "CmdChoix(0) opens step 1 with a random name")
+	_assert(m._carte.find_child("CmdChoix3", true, false) == null and (m._carte.find_child("CmdChoix0", true, false) as Button).disabled, "During the wizard CmdChoix(1..6) are hidden and CmdChoix(0) greyed")
+	m._txt_nom_change("a:b")
+	_assert((m._carte.find_child("CmdEtapeSuivant", true, false) as Button).disabled, "An invalid name disables Suite")
+	SaveManager.delete_character("Zzwizard")
+	m._setup_panel.param.actualiser_liste_persos()
+	m._txt_nom_change("zzwizard")
+	_assert(not (m._carte.find_child("CmdEtapeSuivant", true, false) as Button).disabled, "A valid name enables Suite")
+	m._cmd_etape(1)
+	_assert(m._etape == 2 and m._setup_panel.param.race == 0, "Step 2: the race list starts on its first race")
+	m._cmd_etape(1)
+	_assert(m._etape == 3 and m._carte.find_child("CmdEtapeFin", true, false) != null, "Step 3 shows Terminer")
+	m._cmd_etape(2)
+	_assert(m._etape == 0 and SaveManager.has_character("Zzwizard"), "Terminer creates the hero (capitalised) and returns to the buttons")
+	# The name stays in TxtNom: the next creation starts with "name already taken"
+	m._cmd_choix(0)
+	_assert(str(menu_script.get("_txt_nom")) == "zzwizard" and m._setup_panel.param.erreur_nom == GameDB.tr_ui("ErreurNomPersonnage3"), "TxtNom keeps the last name, now refused (NomChange)")
+	m._cmd_choix(7)
+	_assert(m._etape == 0 and is_instance_valid(get_tree().root) and m.is_inside_tree(), "CmdChoix(7) during the wizard cancels it instead of quitting")
+	# A mode button: FrmParam on that tab, Afficher off
+	m._cmd_choix(3)
+	_assert(m._setup_panel.visible and m._setup_panel.param.type_partie == ParamPartie.NOUVELLE_BATAILLE and not m.afficher_chargement(), "CmdChoix(3) opens FrmParam on Champ de bataille and clears Afficher")
+	# MenuMonde follows the tab
+	m._setup_panel.open_tab(ParamPartie.CHARGER_SCENARIO)
+	m._setup_panel.actualiser_menus()
+	var mm: PopupMenu = m._setup_panel._menu_monde
+	_assert(mm.get_item_index(2) >= 0 and not mm.is_item_disabled(0), "On Charger scénario the Mondes menu is enabled with Editer")
+	m._setup_panel.open_tab(ParamPartie.CHARGER_MONDE)
+	m._setup_panel.actualiser_menus()
+	_assert(mm.get_item_index(2) < 0, "On Charger partie Editer is hidden")
+	m._setup_panel.open_tab(ParamPartie.NOUVEAU_MONDE)
+	m._setup_panel.actualiser_menus()
+	_assert(mm.is_item_disabled(0), "Elsewhere the Mondes menu is disabled")
+	# FrmInfoRaces (F6): opens on FrmParam's race when its "Nouveau" tab shows
+	var pr: ParamPartie = m._setup_panel.param
+	var nr: int = pr.races_jouables.size()
+	_assert(nr >= 3, "At least three playable races to test FrmInfoRaces")
+	if nr >= 3:
+		pr.onglet_personnage = 0
+		pr.choisir_race(2)
+		m._open_races_modal()
+		var w: InfoRacesWindow = m._races_modal
+		_assert(w.visible and w._liste.item_count == nr and w._liste.is_selected(2), "FrmInfoRaces lists the playable races and selects FrmParam's race")
+		w._liste.select(1)
+		w._clic(1)
+		_assert(pr.race == 1, "LstRaces_Click in FrmInfoRaces moves FrmParam.LstRaces")
+		pr.onglet_personnage = 1
+		m._open_races_modal()
+		_assert(w._liste.is_selected(0) and pr.race == 0, "From the Charger tab it opens on the first race (and FrmParam follows)")
+		# Every race: the bars cap at 200, the labels are CSng*100 & "% "
+		var ok_barres := true
+		var ok_res := true
+		var vu_bonus := false
+		for k in range(nr):
+			w._clic(k)
+			var r: Dictionary = GameDB.races[pr.races_jouables[k]]
+			if w._barres[0].value > 200.0 or w._lbl_carac[0].text != VB.cstr(VB.csng(VB.csng(float(r.get("coef_hp", 1.0))) * 100.0)) + "% ":
+				ok_barres = false
+			var res: Array = r.get("resistances", [])
+			for j in range(res.size()):
+				if float(res[j]) != GameDB.res_default:
+					var trouve := false
+					for it in range(w._particularites.item_count):
+						if w._particularites.get_item_text(it).begins_with(str(GameDB.resistances[j].get("full_name", "")) + " : "):
+							trouve = true
+					if not trouve:
+						ok_res = false
+			if w._bonus.item_count > 0 and w._bonus.get_item_text(0).begins_with("+"):
+				vu_bonus = true
+		_assert(ok_barres, "Characteristic bars cap at 200 with CStr labels")
+		_assert(ok_res, "Every non-default resistance is listed in Particularités")
+		_assert(vu_bonus, "Skill coefficients above 1 show as + bonuses")
+		w.hide()
+	# FrmApparence (CmdApparence): FrmParam hides, one list per category, Unload saves
+	m._setup_panel.refresh_all()
+	var iz: int = pr.persos.find("Zzwizard")
+	_assert(iz >= 0, "The wizard hero is in FrmParam's list")
+	if iz >= 0:
+		pr.cliquer_perso(iz)
+		var nc: int = int(VB.race(pr.perso.race_idx).get("appearance_categories", 0))
+		m._open_char_creator()
+		var fa: CharacterCreator = m._char_creator
+		_assert(fa.visible and not m._setup_panel.visible and fa._listes.size() == nc, "FrmApparence hides FrmParam and shows one list per appearance category")
+		if nc > 0 and fa._listes[0].item_count > 1:
+			var dernier: int = fa._listes[0].item_count - 1
+			fa._listes[0].select(dernier)
+			fa._cliquer(0, dernier)
+			_assert(not fa._timer.is_stopped(), "A click starts TimerApercu")
+			fa.actualiser_apercu()
+			_assert(fa._apercu.texture != null and fa._timer.is_stopped(), "The preview is composited")
+			var attendu: String = fa._listes[0].get_item_text(dernier)
+			fa.aleatoire()
+			var ok_alea := true
+			for l in fa._listes:
+				if l.get_selected_items().is_empty():
+					ok_alea = false
+			_assert(ok_alea, "Apparence aléatoire selects a file in every list")
+			fa._listes[0].select(dernier)
+			fa._cliquer(0, dernier)
+			m._open_races_modal()   # another window: FrmApparence unloads first
+			var d: Dictionary = SaveManager.load_character("Zzwizard")
+			var af: Array = d.get("appearance_files", [])
+			_assert(not fa.visible and m._setup_panel.visible and af.size() == nc and str(af[0]) == attendu, "Unload saves the chosen files and FrmParam comes back")
+			_assert(not bool(d.get("choose_appearance", true)), "Then OptionApparence_Click 0: the hero is on Personnaliser")
+			m._races_modal.hide()
+	# VB: a race without EffetAttaque / AttaqueResistance keeps 0, not -1
+	var ini_r := VendettaIni.load_file(GameDB.DONNEES_DIR + "Parametres_Races.ini")
+	var r_sans: int = -1
+	for sec in ini_r.sections_order:
+		if str(sec).begins_with("Race_") and str(sec).substr(5).is_valid_int() and not ini_r.has_key(sec, "EffetAttaque") and not ini_r.has_key(sec, "AttaqueResistance"):
+			r_sans = int(str(sec).substr(5)) - 1
+			break
+	_assert(r_sans >= 0 and r_sans < GameDB.races.size(), "Some race has neither EffetAttaque nor AttaqueResistance")
+	if r_sans >= 0 and r_sans < GameDB.races.size():
+		_assert(int(GameDB.races[r_sans]["attack_effect"]) == 0 and int(GameDB.races[r_sans]["attack_resistance"]) == 0, "A race without EffetAttaque/AttaqueResistance hits with effect 0 and resistance 0")
+	SaveManager.delete_character("Zzwizard")
+	menu_script.set("_nom_change", false)
+	menu_script.set("_txt_nom", "")
+	menu_script.set("_wiz_race", -1)
+	m.queue_free()
+	await get_tree().process_frame
+	SaveManager.settings = sauve_settings
+	SaveManager.options_ini = sauve_ini
+	SaveManager.save_settings()
 
 
 func _test_scenes_instantiation() -> void:
@@ -661,6 +1279,31 @@ func _test_scenes_instantiation() -> void:
 		_assert(vhud.windows.confirm_visible, "Confirmation popup opened")
 		vhud.windows.cancel_confirmation()
 		_assert(not vhud.windows.confirm_visible, "Confirmation popup cancelled")
+		var kb := InputEventKey.new()
+		kb.physical_keycode = KEY_B
+		kb.pressed = true
+		var avant: bool = vhud.ij.boutons_infos[0]
+		gw_inst._unhandled_input(kb)
+		_assert(vhud.ij.boutons_infos[0] != avant, "Key B through hud_controller toggles window 0")
+		vhud.radial_open = false
+		vhud.ij.fermer_toutes_les_fenetres()
+		if vhud.ij.boutons_infos[7]:
+			vhud.ij.actionner_boutons_infos(7)
+		_assert(not gw_inst.sim.paused, "Pause released")
+		gw_inst.sim._commandes.clear()
+		var clic_pos := Vector2(vhud._vp_w() * 0.5, vhud._vp_h() * 0.5 + 40.0)
+		vhud._mouse_pos = clic_pos
+		vhud._refresh_hover_state()
+		var mb_down := InputEventMouseButton.new()
+		mb_down.button_index = MOUSE_BUTTON_LEFT
+		mb_down.position = clic_pos
+		mb_down.pressed = true
+		vhud._gui_input(mb_down)
+		var mb_up := mb_down.duplicate() as InputEventMouseButton
+		mb_up.pressed = false
+		vhud._gui_input(mb_up)
+		_assert(not vhud._sur_interface, "Screen centre is terrain")
+		_assert(not gw_inst.sim._commandes.is_empty(), "A terrain click queues a command (cursor %d)" % vhud._cur_cursor)
 		var p_node: VendettaCharacter = gw_inst.sim.get_player()
 		var ct: Dictionary = gw_inst.renderer.compute_cursor_target(Vector2(p_node.x + 200.0, p_node.y), false, false)
 		_assert(ct.has("cursor") and ct.has("target_id"), "compute_cursor_target returned valid dict")

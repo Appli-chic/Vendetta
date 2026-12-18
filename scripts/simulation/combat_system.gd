@@ -1,577 +1,489 @@
 class_name CombatSystem
 extends RefCounted
-## Faithful port of ModCombat.bas and ModCapacitesSpe.bas:
-## melee, ranged projectiles, AoE, crits, fumbles, resistances, trample,
-## building sieges, looting, death/tombstones, and usable spells/items/summons.
+## Faithful port of ModCombat.bas.
+
+const ImpactRalentissement: bool = true
+const AffTresorLargeur: int = 26
+const AffTresorHauteur: int = 26
 
 
-func character_attack_character(attacker: VendettaCharacter, defender: VendettaCharacter, sim) -> void:
-	if not attacker.alive or not defender.is_attackable():
-		return
-	if attacker.attack_cooldown > 0:
-		return
+func _cfg(k: String) -> float:
+	return float(GameDB.combat_cfg.get(k, 0.0))
 
-	# Check and pay attack costs if any
-	if not _pay_attack_costs(attacker):
-		attacker.stop_action()
-		return
 
-	# Ranged weapon launches projectile(s) instead of instant melee
-	if attacker.projectile_race >= 0 and not attacker.is_projectile:
-		var atk_spent: float = _launch_projectiles_at_char(attacker, defender, sim)
-		if atk_spent > 0.0:
-			attacker.attack_cooldown = maxi(2, attacker.attack_cooldown_max)
-			attacker.grant_combat_xp(atk_spent, 0.0, true)
-		return
+func _msg(n: int, p: VendettaCharacter) -> String:
+	return VB.sim.commentaire_message(n, p)
 
-	# If AoE weapon, hit area
-	if attacker.aoe_radius > 0 and not attacker.is_projectile:
-		_attack_area_chars(attacker, defender.x + float(defender.width) * 0.5, defender.y + float(defender.height) * 0.5, float(attacker.aoe_radius), sim)
-		attacker.attack_cooldown = maxi(2, attacker.attack_cooldown_max)
-		return
 
-	var atk_val: float = attacker.attack
-	if attacker.is_projectile:
-		var chef: VendettaCharacter = sim.get_character(attacker.master_id)
-		if chef != null:
-			atk_val = minf(atk_val, chef.attack)
-	var def_val: float = defender.defense
+## Perso_Lancer_Projectile_Perso
+func perso_lancer_projectile_perso(att: VendettaCharacter, def: VendettaCharacter) -> float:
+	var t: float = (def.hp + 1.0) / _cfg("coef_dmg_char") + def.get_max_defense()
+	if t > att.get_attaque():
+		t = att.get_attaque()
+	if t >= 1.0:
+		att.set_attaque(att.get_attaque() - t)
+		return t
+	return 0.0
 
-	var fumble_ch: float = float(GameDB.combat_cfg.get("fumble_chance", 0.05))
-	var crit_ch: float = float(GameDB.combat_cfg.get("crit_chance", 0.05))
-	var crit_coef: float = float(GameDB.combat_cfg.get("crit_dmg_coef", 1.0))
-	var coef_dmg: float = float(GameDB.combat_cfg.get("coef_dmg_char", 0.5))
-	var fumble_loss: float = float(GameDB.combat_cfg.get("fumble_atk_loss", 20.0))
 
-	var atk_spent: float = 0.0
-	if randf() > fumble_ch or (attacker.kamikaze and not attacker.is_projectile):
-		if attacker.bonus_attack_effect >= 0:
-			sim.spawn_effect(attacker.bonus_attack_effect, defender.x, defender.y, defender.width, defender.height)
-		defender.stun_ticks = int(GameDB.combat_cfg.get("stun_ticks", 0))
-
-		var res_idx: int = clampi(attacker.bonus_attack_resistance, 0, defender.bonus_resistances.size() - 1)
-		var res_mult: float = defender.bonus_resistances[res_idx]
-		var dmg: float = 1.0
-		var is_crit: bool = false
-
-		atk_spent = minf(atk_val, defender.hp / maxf(0.05, coef_dmg) + def_val - 1.0)
-		if atk_val > def_val:
-			var crit_source: VendettaCharacter = sim.get_character(attacker.master_id) if attacker.is_projectile and sim.get_character(attacker.master_id) != null else attacker
-			if randf() <= crit_ch:
-				is_crit = true
-				var crit_sk: float = float(crit_source.bonus_special_skills[2]) if crit_source.bonus_special_skills.size() > 2 else 20.0
-				var base_spec: float = float(GameDB.persos_cfg.get("start_special_lvl", 20))
-				dmg = (atk_val * (crit_sk / base_spec + crit_coef) - def_val) * coef_dmg * res_mult
-				dmg = maxf(1.0, dmg)
-				crit_source.gain_special_skill_xp(2, dmg)
-				if crit_source.speech_enabled:
-					crit_source.speech_text = GameDB.get_comment(2)
-					crit_source.speech_timer = 25
+## Perso_Attaquer_Perso
+func perso_attaquer_perso(att: VendettaCharacter, def: VendettaCharacter, experience: bool = true) -> void:
+	var S = VB.sim
+	var cdp: float = _cfg("coef_dmg_char")
+	var spec0: float = float(GameDB.persos_cfg.get("start_special_lvl", 20))
+	var chef: VendettaCharacter = S.get_character(att.master_id)
+	var attaque: float = att.attack
+	if att.is_projectile and chef != null and attaque > chef.attack:
+		attaque = chef.attack
+	var defense: float = def.defense
+	var coup_detat: bool = false
+	var temp: float = 0.0
+	var temp2: float = 0.0
+	if VB.rnd() > _cfg("fumble_chance") or (att.kamikaze and not att.is_projectile):
+		if def.emperor and att.fief_id == def.fief_id:
+			coup_detat = true
+		S.activer_effet(att.get_effet_attaque(), def.x, def.y, def.width, def.height)
+		def.stun_ticks = float(GameDB.combat_cfg.get("stun_ticks", 0))
+		if ImpactRalentissement:
+			def.step_len = 0
+		temp = def.hp / cdp + def.defense - 1.0
+		var res_def: float = def.get_resistance(att.get_attaque_resistance())
+		if attaque > defense:
+			if VB.rnd() > _cfg("crit_chance"):
+				temp2 = (attaque - defense) * cdp * res_def
+				if temp2 > def.hp:
+					temp2 = def.hp
+				def.set_vie(def.hp - temp2)
+				S.ajouter_degat(def.x + def.width / 2.0, def.y, temp2)
 			else:
-				dmg = maxf(1.0, (atk_val - def_val) * coef_dmg * res_mult)
-		else:
-			dmg = 1.0
-
-		dmg = minf(dmg, defender.hp)
-		defender.hp -= dmg
-		sim.spawn_floating_text(defender.x + float(defender.width) * 0.5, defender.y - 6.0, "-%d" % int(ceil(dmg)), is_crit, 0)
-
-		var def_spent: float = minf(def_val, atk_val)
-		defender.defense = maxf(0.0, def_val - atk_val)
-		defender.grant_combat_xp(0.0, def_spent, false)
-
-		if defender.hp <= 0.0:
-			var killer: VendettaCharacter = sim.get_character(attacker.master_id) if attacker.is_summon and sim.get_character(attacker.master_id) != null and sim.get_character(attacker.master_id).alive else attacker
-			kill_character(killer, defender, sim)
-		else:
-			# Weapon-inflicted temporary effects
-			for eff_obj_idx in attacker.attack_cause_effects:
-				if eff_obj_idx >= 0 and eff_obj_idx < GameDB.objects.size():
-					var eo: Dictionary = GameDB.objects[eff_obj_idx]
-					var e_res_idx: int = clampi(int(eo.get("attack_resistance", 0)), 0, defender.bonus_resistances.size() - 1)
-					var d_res: float = defender.bonus_resistances[e_res_idx]
-					if d_res > GameDB.res_min and randf() < d_res:
-						var dur: int = int(eo.get("duration", 20))
-						var owner_id: int = attacker.master_id if attacker.is_projectile else attacker.id
-						defender.add_temp_effect(eff_obj_idx, dur, owner_id)
-						var eff_nm: String = str(eo["effect_name_f"] if defender.female else eo["effect_name_m"])
-						sim.spawn_floating_text(defender.x + float(defender.width) * 0.5, defender.y - 16.0, eff_nm, false, 3)
-
-			# AI Counterattack
-			if defender.is_ai and not defender.is_projectile:
-				var retaliate_target: int = attacker.master_id if (attacker.is_projectile or (attacker.kamikaze and attacker.is_summon)) and attacker.master_id >= 0 else attacker.id
-				if defender.action != VendettaCharacter.ACTION_ATTACK_CHAR:
-					defender.go_attack_char(retaliate_target)
-				if defender.hp < float(defender.bonus_max_hp) * 0.5 and defender.hp < attacker.hp and not defender.is_summon and not defender.ai_reckless and randf() > 0.85:
-					if defender.id < sim.houses.size() and sim.houses[defender.id].built:
-						defender.go_enter_house(sim.houses[defender.id], false)
-					elif defender.fief_id >= 0 and defender.fief_id < sim.castles.size() and sim.castles[defender.fief_id].is_visible():
-						defender.go_enter_castle(sim.castles[defender.fief_id], false)
-	else:
-		# Critical fumble
-		atk_spent = minf(atk_val, fumble_loss)
-		if attacker.speech_enabled:
-			attacker.speech_text = GameDB.get_comment(3)
-			attacker.speech_timer = 20
-
-	var xp_receiver: VendettaCharacter = sim.get_character(attacker.master_id) if attacker.is_projectile and sim.get_character(attacker.master_id) != null else attacker
-	xp_receiver.attack = maxf(0.0, xp_receiver.attack - atk_spent)
-	xp_receiver.grant_combat_xp(atk_spent, 0.0, true)
-	attacker.attack_cooldown = maxi(2, attacker.attack_cooldown_max)
-
-	if attacker.kamikaze and not attacker.is_projectile:
-		attacker.hp = 0.0
-		kill_character(defender, attacker, sim)
-
-
-func character_attack_building(attacker: VendettaCharacter, bldg: VendettaBuilding, sim) -> void:
-	if not attacker.alive or not bldg.is_visible():
-		return
-	if attacker.attack_cooldown > 0:
-		return
-	if not _pay_attack_costs(attacker):
-		attacker.stop_action()
-		return
-
-	if attacker.projectile_race >= 0 and not attacker.is_projectile:
-		var atk_spent: float = _launch_projectiles_at_building(attacker, bldg, sim)
-		if atk_spent > 0.0:
-			attacker.attack_cooldown = maxi(2, attacker.attack_cooldown_max)
-			attacker.grant_combat_xp(atk_spent, 0.0, true)
-		return
-
-	var max_bldg_dmg: float = float(GameDB.combat_cfg.get("max_dmg_bldg", 20.0))
-	var destroy_sk: float = float(attacker.bonus_special_skills[1]) if attacker.bonus_special_skills.size() > 1 else 20.0
-	var base_spec: float = float(GameDB.persos_cfg.get("start_special_lvl", 20))
-	var raw_dmg: float = minf(max_bldg_dmg * (destroy_sk / base_spec), attacker.attack * 0.5)
-	var dmg: float = clampf(raw_dmg, 1.0, bldg.hp)
-	bldg.set_hp(bldg.hp - dmg, sim)
-
-	if attacker.bonus_attack_effect >= 0:
-		sim.spawn_effect(attacker.bonus_attack_effect, float(bldg.x), float(bldg.y), bldg.width, bldg.height)
-	sim.spawn_floating_text(float(bldg.x) + float(bldg.width) * 0.5, float(bldg.y), "-%d" % int(ceil(dmg)), false, 0)
-	attacker.attack = maxf(0.0, attacker.attack - dmg * 1.5)
-	attacker.gain_special_skill_xp(1, dmg)
-	attacker.attack_cooldown = maxi(3, attacker.attack_cooldown_max)
-
-	if bldg.hp > 0.0 and bldg.hp < float(bldg.max_hp) * 0.45 and randf() < 0.35:
-		var fire_eff: int = int(GameDB.global_effects.get("house_fire", 3))
-		sim.spawn_effect(fire_eff, float(bldg.x), float(bldg.y), bldg.width, bldg.height)
-
-	if not bldg.is_visible():
-		_destroy_building(attacker, bldg, sim)
-
-
-func _destroy_building(attacker: VendettaCharacter, bldg: VendettaBuilding, sim) -> void:
-	var eff_idx: int = int(GameDB.global_effects.get("castle_destroy" if bldg.is_castle else "house_destroy", 23))
-	sim.spawn_effect(eff_idx, float(bldg.x), float(bldg.y), bldg.width, bldg.height)
-	var credit: VendettaCharacter = sim.get_character(attacker.master_id) if attacker.is_summon and sim.get_character(attacker.master_id) != null else attacker
-	if credit != null:
-		credit.kills_buildings += 1
-	sim.stats["buildings_destroyed"] = int(sim.stats.get("buildings_destroyed", 0)) + 1
-
-	# Drop loot treasure (50% of building gold, stock, crafted objects)
-	var c_gold: float = float(GameDB.combat_cfg.get("loot_gold_house", 0.5))
-	var c_res: float = float(GameDB.combat_cfg.get("loot_res_house", 0.5))
-	var c_obj: float = float(GameDB.combat_cfg.get("loot_obj_house", 0.5))
-	var tr: Treasure = sim.create_treasure(float(bldg.x) + float(bldg.width) * 0.5 - 13.0, float(bldg.y) + float(bldg.height) * 0.5 - 13.0)
-	tr.gold += bldg.gold * c_gold
-	bldg.gold = 0.0
-	if not bldg.is_castle and bldg.building_type >= 0 and bldg.building_type < GameDB.buildings.size():
-		var r_fab: int = int(GameDB.buildings[bldg.building_type].get("crafted_resource", -1))
-		if r_fab >= 0 and bldg.stock > 0.0:
-			tr.add_resource(r_fab, bldg.stock * c_res)
-			bldg.stock = 0.0
-		var co: Array = GameDB.buildings[bldg.building_type].get("crafted_objects", [])
-		for i in range(mini(co.size(), bldg.crafted_object_stock.size())):
-			var cnt: int = bldg.crafted_object_stock[i]
-			for _k in range(cnt):
-				if randf() < c_obj:
-					tr.add_item(int(co[i]), 1)
-			bldg.crafted_object_stock[i] = 0
-	if tr.is_empty():
-		tr.active = false
-
-
-func kill_character(killer: VendettaCharacter, victim: VendettaCharacter, sim) -> void:
-	if not victim.alive:
-		return
-	victim.alive = false
-	victim.hp = 0.0
-	victim.stop_action()
-	if victim.fief_id >= 0 and victim.fief_id < sim.fiefs.size() and not victim.is_summon and not victim.is_projectile:
-		sim.fiefs[victim.fief_id].dead_count += 1
-
-	# Clear non-permanent temp effects
-	for i in range(victim.temp_effects.size() - 1, -1, -1):
-		var oi: int = int(victim.temp_effects[i]["obj_idx"])
-		if oi >= 0 and oi < GameDB.objects.size() and bool(GameDB.objects[oi].get("remove_on_death", true)):
-			victim.temp_effects.remove_at(i)
-	victim.recalculate_bonuses()
-
-	# Death effect & Tombstone decor
-	if victim.race_idx >= 0 and victim.race_idx < GameDB.races.size():
-		var rd: Dictionary = GameDB.races[victim.race_idx]
-		var deff: int = int(rd.get("death_effect", -1))
-		if deff >= 0:
-			sim.spawn_effect(deff, victim.x, victim.y, victim.width, victim.height)
-		var tomb: int = int(rd.get("tomb_decor", -1))
-		if tomb >= 0 and not victim.is_projectile:
-			var dec := Decor.new()
-			dec.init_decor(tomb, int(victim.x), int(victim.y + float(victim.height) - 18.0))
-			sim.decors.append(dec)
-
-	# Drop / loot victim possessions
-	var c_gold: float = float(GameDB.combat_cfg.get("loot_gold_char", 0.25))
-	var c_res: float = float(GameDB.combat_cfg.get("loot_res_char", 0.25))
-	var c_obj: float = float(GameDB.combat_cfg.get("loot_obj_char", 0.25))
-	var c_dest: float = float(GameDB.combat_cfg.get("loot_obj_destroy", 0.5))
-
-	if not victim.is_projectile:
-		var tr: Treasure = sim.create_treasure(victim.x + float(victim.width) * 0.5 - 13.0, victim.y + float(victim.height) * 0.5 - 13.0)
-		var g_loot: float = floor(victim.gold * c_gold)
-		if g_loot > 0.0:
-			victim.gold -= g_loot
-			tr.gold += g_loot
-		for ri in range(victim.resources.size()):
-			var r_loot: float = floor(victim.resources[ri] * c_res)
-			if r_loot > 0.0:
-				victim.add_resource(ri, -r_loot)
-				tr.add_resource(ri, r_loot)
-		for s in victim.inventory:
-			var oi: int = int(s["obj_idx"])
-			if oi >= 0 and not bool(GameDB.objects[oi].get("indestructible", false)) and randf() < c_obj:
-				if randf() > c_dest:
-					tr.add_item(oi, 1)
-				s["count"] = int(s["count"]) - 1
-				if int(s["count"]) <= 0:
-					s["obj_idx"] = -1
-					s["count"] = 0
-		if tr.is_empty():
-			tr.active = false
-
-	# Credit killer
-	if killer != null and killer.id != victim.id:
-		killer.kills_chars += 1
-		var b_idx: int = victim.race_idx
-		if b_idx >= 0 and b_idx < GameDB.races.size():
-			b_idx = int(GameDB.races[b_idx].get("bestiary_index", victim.race_idx))
-		killer.bestiary[b_idx] = int(killer.bestiary.get(b_idx, 0)) + 1
-		# Mercenary bounty guild reward
-		if killer.id < sim.houses.size():
-			var kh: VendettaBuilding = sim.houses[killer.id]
-			if kh.service_type == 2 and kh.built:
-				var bounty: float = float(victim.bonus_max_attack + victim.bonus_max_defense + victim.bonus_max_hp) * 0.3
-				killer.gold += floor(bounty)
-				killer.gain_service_skill_xp(1, bounty * 0.15)
-				sim.spawn_floating_text(killer.x + 12.0, killer.y, "+%d$" % int(floor(bounty)), false, 2)
-
-		# Emperor coup d'état
-		if victim.emperor and victim.fief_id >= 0 and victim.fief_id < sim.fiefs.size():
-			victim.emperor = false
-			var fief: Fief = sim.fiefs[victim.fief_id]
-			if killer.fief_id == victim.fief_id:
-				fief.emperor_id = killer.id
-				killer.emperor = true
-			else:
-				fief.emperor_id = -1
-
-	if victim.is_player:
-		sim.emit_log(GameDB.tr_ui("MessageMort", "Vous êtes mort ! Retournez au château."))
-
-	# Resurrection timer
-	victim.resurrection_timer = 100.0
-	if not victim.is_projectile and victim.fief_id >= 0 and victim.fief_id < sim.castles.size():
-		if victim.is_ai and sim.castles[victim.fief_id].is_visible() and (victim.resurrection_lives == -1 or victim.resurrection_lives > 0):
-			victim.go_enter_castle(sim.castles[victim.fief_id], false)
-
-
-# ---------- Projectiles & AoE & Trample ----------
-func _launch_projectiles_at_char(attacker: VendettaCharacter, defender: VendettaCharacter, sim) -> float:
-	var spent: float = minf(attacker.attack, defender.hp / maxf(0.05, float(GameDB.combat_cfg.get("coef_dmg_char", 0.5))) + defender.bonus_max_defense)
-	if spent < 1.0:
-		return 0.0
-	var count: int = maxi(1, attacker.projectile_count)
-	for i in range(count):
-		var proj := VendettaCharacter.new()
-		var pid: int = sim.next_temp_entity_id()
-		proj.init_from_race(pid, attacker.projectile_race, false, attacker.fief_id, attacker.team_id)
-		proj.is_projectile = true
-		proj.is_summon = true
-		proj.is_ai = false
-		proj.master_id = attacker.id
-		proj.attack = spent
-		proj.bonus_max_attack = int(spent)
-		proj.aoe_radius = attacker.aoe_radius
-		proj.bonus_attack_effect = attacker.bonus_attack_effect
-		proj.bonus_attack_resistance = attacker.bonus_attack_resistance
-		proj.attack_cause_effects = attacker.attack_cause_effects.duplicate()
-		proj.x = attacker.x + float(attacker.width) * 0.5 - float(proj.width) * 0.5
-		proj.y = attacker.y + float(attacker.height) * 0.5 - float(proj.height) * 0.5
-		proj.projectile_target_type = 0
-		proj.go_attack_char(defender.id)
-		if i > 0:
-			proj.dir_x += randf_range(-16.0, 16.0)
-			proj.dir_y += randf_range(-16.0, 16.0)
-		sim.projectiles.append(proj)
-	return spent
-
-
-func _launch_projectiles_at_building(attacker: VendettaCharacter, bldg: VendettaBuilding, sim) -> float:
-	var spent: float = minf(attacker.attack, 30.0)
-	if spent < 1.0:
-		return 0.0
-	var proj := VendettaCharacter.new()
-	proj.init_from_race(sim.next_temp_entity_id(), attacker.projectile_race, false, attacker.fief_id, attacker.team_id)
-	proj.is_projectile = true
-	proj.is_summon = true
-	proj.is_ai = false
-	proj.master_id = attacker.id
-	proj.attack = spent
-	proj.bonus_max_attack = int(spent)
-	proj.bonus_attack_effect = attacker.bonus_attack_effect
-	proj.x = attacker.x + float(attacker.width) * 0.5 - float(proj.width) * 0.5
-	proj.y = attacker.y + float(attacker.height) * 0.5 - float(proj.height) * 0.5
-	if bldg.is_castle:
-		proj.projectile_target_type = 2
-		proj.go_attack_castle(bldg.fief_id)
-	else:
-		proj.projectile_target_type = 1
-		proj.go_attack_house(bldg.id)
-	sim.projectiles.append(proj)
-	return spent
-
-
-func launch_projectile_to_point(attacker: VendettaCharacter, tx: float, ty: float, sim) -> void:
-	if attacker.projectile_race < 0 or attacker.attack < 2.0:
-		return
-	var spent: float = minf(attacker.attack, 25.0)
-	attacker.attack -= spent
-	var proj := VendettaCharacter.new()
-	proj.init_from_race(sim.next_temp_entity_id(), attacker.projectile_race, false, attacker.fief_id, attacker.team_id)
-	proj.is_projectile = true
-	proj.is_summon = true
-	proj.is_ai = false
-	proj.master_id = attacker.id
-	proj.attack = spent
-	proj.aoe_radius = attacker.aoe_radius
-	proj.bonus_attack_effect = attacker.bonus_attack_effect
-	proj.bonus_attack_resistance = attacker.bonus_attack_resistance
-	proj.x = attacker.x + float(attacker.width) * 0.5 - float(proj.width) * 0.5
-	proj.y = attacker.y + float(attacker.height) * 0.5 - float(proj.height) * 0.5
-	proj.projectile_target_type = 3
-	proj.go_to(tx, ty)
-	sim.projectiles.append(proj)
-
-
-func check_projectile_collision(proj: VendettaCharacter, sim) -> void:
-	var px: float = proj.x + float(proj.width) * 0.5
-	var py: float = proj.y + float(proj.height) * 0.5
-	# Check enemies
-	for c in sim.characters:
-		if c.is_attackable() and c.team_id != proj.team_id:
-			if px >= c.x and px <= c.x + float(c.width) and py >= c.y and py <= c.y + float(c.height):
-				if proj.aoe_radius > 0:
-					_attack_area_chars(proj, px, py, float(proj.aoe_radius), sim)
+				var lvl: float
+				if att.is_projectile and chef != null:
+					lvl = chef.get_niveau_comp_speciales(2)
 				else:
-					character_attack_character(proj, c, sim)
-				proj.alive = false
-				return
-	if proj.projectile_target_type == 1:
-		var h: VendettaBuilding = sim.get_house(proj.target_house_id)
-		if h != null and h.is_visible() and px >= float(h.x) and px <= float(h.x + h.width) and py >= float(h.y) and py <= float(h.y + h.height):
-			character_attack_building(proj, h, sim)
-			proj.alive = false
-	elif proj.projectile_target_type == 2:
-		var cs: VendettaBuilding = sim.get_castle(proj.target_castle_id)
-		if cs != null and cs.is_visible() and px >= float(cs.x) and px <= float(cs.x + cs.width) and py >= float(cs.y) and py <= float(cs.y + cs.height):
-			character_attack_building(proj, cs, sim)
-			proj.alive = false
-	elif proj.projectile_target_type == 3 and not proj.moving:
-		if proj.aoe_radius > 0:
-			_attack_area_chars(proj, px, py, float(proj.aoe_radius), sim)
-		proj.alive = false
-
-
-func _attack_area_chars(attacker: VendettaCharacter, cx: float, cy: float, radius: float, sim) -> void:
-	if attacker.bonus_attack_effect >= 0:
-		sim.spawn_effect(attacker.bonus_attack_effect, cx - 24.0, cy - 24.0, 48, 48)
-	var r2: float = radius * radius
-	var atk_val: float = attacker.attack
-	var coef_dmg: float = float(GameDB.combat_cfg.get("coef_dmg_char", 0.5))
-	for c in sim.characters:
-		if c.is_attackable() and c.team_id != attacker.team_id:
-			var dx: float = (c.x + float(c.width) * 0.5) - cx
-			var dy: float = (c.y + float(c.height) * 0.5) - cy
-			if dx * dx + dy * dy <= r2:
-				var res_idx: int = clampi(attacker.bonus_attack_resistance, 0, c.bonus_resistances.size() - 1)
-				var dmg: float = maxf(1.0, (atk_val - c.defense) * coef_dmg * c.bonus_resistances[res_idx])
-				dmg = minf(dmg, c.hp)
-				c.hp -= dmg
-				sim.spawn_floating_text(c.x + float(c.width) * 0.5, c.y - 6.0, "-%d" % int(ceil(dmg)), false, 0)
-				if c.hp <= 0.0:
-					var killer: VendettaCharacter = sim.get_character(attacker.master_id) if attacker.is_projectile and sim.get_character(attacker.master_id) != null else attacker
-					kill_character(killer, c, sim)
-
-
-func check_trample(attacker: VendettaCharacter, sim) -> void:
-	if attacker.trample <= 0:
-		return
-	for c in sim.characters:
-		if c.is_attackable() and c.team_id != attacker.team_id:
-			if c.x + float(c.width) >= attacker.x and c.x <= attacker.x + float(attacker.width) and c.y + float(c.height) >= attacker.y and c.y <= attacker.y + float(attacker.height):
-				var dmg: float = minf(float(attacker.trample), c.hp)
-				c.hp -= dmg
-				sim.spawn_floating_text(c.x + float(c.width) * 0.5, c.y, "-%d" % int(ceil(dmg)), false, 0)
-				if c.hp <= 0.0:
-					kill_character(attacker, c, sim)
-
-
-# ---------- Usable Objects & Spells (ModCapacitesSpe.bas) ----------
-func use_object(user: VendettaCharacter, inv_slot: int, sim) -> bool:
-	if inv_slot < 0 or inv_slot >= user.inventory.size():
-		return false
-	var obj_idx: int = int(user.inventory[inv_slot]["obj_idx"])
-	if obj_idx < 0 or obj_idx >= GameDB.objects.size():
-		return false
-	var o: Dictionary = GameDB.objects[obj_idx]
-	if not bool(o.get("usable", false)):
-		return false
-	if not user.alive and not bool(o.get("usable_dead", false)):
-		return false
-	if not user.is_cooldown_ready(obj_idx):
-		return false
-
-	# Check resource/stat costs
-	var c_hp: float = float(o.get("cost_hp", 0.0))
-	var c_en: float = float(o.get("cost_energy", 0.0))
-	var c_mg: float = float(o.get("cost_magic", 0.0))
-	var c_mo: float = float(o.get("cost_morale", 0.0))
-	var c_go: int = int(o.get("cost_gold", 0))
-	var c_ri: int = int(o.get("cost_res_idx", -1))
-	var c_rq: float = float(o.get("cost_res_qty", 0.0))
-
-	if user.hp <= c_hp and c_hp > 0.0: return false
-	if user.energy < c_en: return false
-	if user.magic < c_mg: return false
-	if user.morale < c_mo: return false
-	if user.gold < float(c_go): return false
-	if c_ri >= 0 and user.get_resource(c_ri) < c_rq: return false
-
-	# Pay costs
-	user.hp -= c_hp
-	user.energy -= c_en
-	user.magic -= c_mg
-	user.morale -= c_mo
-	user.gold -= float(c_go)
-	if c_ri >= 0:
-		user.add_resource(c_ri, -c_rq)
-
-	var sk_idx: int = clampi(int(o.get("skill_idx", 0)), 0, user.bonus_object_skills.size() - 1)
-	var sk_lvl: int = user.bonus_object_skills[sk_idx]
-	var eff_idx: int = int(o.get("attack_effect", -1))
-	if eff_idx >= 0:
-		sim.spawn_effect(eff_idx, user.x, user.y, user.width, user.height)
-
-	var u_range: float = float(o.get("use_range", 0))
-	var g_hp: float = user._scale_bonus(sk_lvl, float(o.get("gain_hp", 0.0)))
-	var g_en: float = user._scale_bonus(sk_lvl, float(o.get("gain_energy", 0.0)))
-	var g_mg: float = user._scale_bonus(sk_lvl, float(o.get("gain_magic", 0.0)))
-	var g_mo: float = user._scale_bonus(sk_lvl, float(o.get("gain_morale", 0.0)))
-	var res_cnt: int = int(o.get("resurrect_count", 0))
-	var c_ally: int = int(o.get("create_obj_ally", -1))
-	var c_enemy: int = int(o.get("create_obj_enemy", -1))
-	var c_self: int = int(o.get("create_obj", -1))
-	var dur: int = int(o.get("duration", 20))
-
-	if u_range > 0.0:
-		var scaled_rng: float = user._scale_range(sk_lvl, u_range)
-		var r2: float = scaled_rng * scaled_rng
-		var ux: float = user.x + float(user.width) * 0.5
-		var uy: float = user.y + float(user.height) * 0.5
-		var revived: int = 0
-		for target in sim.characters:
-			var dx: float = (target.x + float(target.width) * 0.5) - ux
-			var dy: float = (target.y + float(target.height) * 0.5) - uy
-			if dx * dx + dy * dy <= r2:
-				if target.team_id == user.team_id:
-					if target.alive:
-						if g_hp > 0.0:
-							target.hp = minf(float(target.bonus_max_hp), target.hp + g_hp)
-							sim.spawn_floating_text(target.x + 12.0, target.y, "+%d" % int(round(g_hp)), false, 1)
-						if g_en > 0.0: target.energy = minf(float(target.bonus_max_energy), target.energy + g_en)
-						if g_mg > 0.0: target.magic = minf(float(target.bonus_max_magic), target.magic + g_mg)
-						if g_mo > 0.0: target.morale = minf(float(target.bonus_max_morale), target.morale + g_mo)
-						if c_ally >= 0:
-							target.add_temp_effect(c_ally, dur, user.id)
-					elif res_cnt > revived and not target.is_projectile:
-						target.alive = true
-						target.hp = float(target.bonus_max_hp)
-						revived += 1
-						sim.on_character_resurrected(target)
-				elif target.is_attackable() and c_enemy >= 0:
-					target.add_temp_effect(c_enemy, dur, user.id)
+					lvl = att.get_niveau_comp_speciales(2)
+				temp2 = (attaque * (lvl / spec0 + _cfg("crit_dmg_coef")) - defense) * cdp * res_def
+				if temp2 > def.hp:
+					temp2 = def.hp
+				def.set_vie(def.hp - temp2)
+				S.ajouter_degat(def.x + def.width / 2.0, def.y, temp2, 0, true)
+				var who: VendettaCharacter = chef if (att.is_projectile and chef != null) else att
+				who.set_commentaires(_msg(2, who))
+				if experience:
+					who.gestion_niveau_comp_speciale(2, temp2)
+			def.gestion_niveau_resistances(att.get_attaque_resistance(), temp2)
+		else:
+			def.set_vie(def.hp - 1.0)
+			S.ajouter_degat(def.x + def.width / 2.0, def.y, 1.0)
+		def.set_defense(defense - attaque)
+		if not def.is_alive():
+			var dchef: VendettaCharacter = S.get_character(def.master_id)
+			if def.is_summon and dchef != null:
+				if not att.ai_pacific and att.vitality == 1.0 and dchef.is_alive():
+					if att.is_ai:
+						att.attaquer_perso(def.master_id)
+						att.set_commentaires(_msg(44, att))
+					if dchef.soldiers_count > 0:
+						if dchef.is_ai:
+							S.dialogue.ordonner_chargez(def.master_id, 0, att.id, VB.rnd() > 0.5, VB.rnd() > 0.5, VB.rnd() > 0.8)
+			if att.is_summon and chef != null:
+				if att.kamikaze or att.is_projectile:
+					chef.set_bestiaire(def.race_idx, chef.get_bestiaire(def.race_idx) + 1)
+					var ch: VendettaBuilding = S.houses[att.master_id]
+					if ch.service_type == 2 and ch.built:
+						var srv0: float = float(GameDB.persos_cfg.get("start_service_lvl", 20))
+						ch.service_utiliser(chef, (def.get_max_attaque() + def.get_max_defense() + def.get_max_vie()) \
+							* float(VB.srv(2).get("coefficient", 0.0)) \
+							* (chef.get_niveau_comp_services(2 - 1) + srv0) / srv0, true)
+				else:
+					att.set_bestiaire(def.race_idx, att.get_bestiaire(def.race_idx) + 1)
+				if chef.is_alive():
+					perso_tuer_perso(chef, def, coup_detat)
+				else:
+					perso_tuer_perso(att, def, coup_detat)
+				chef.kills_chars += 1
+			else:
+				perso_tuer_perso(att, def, coup_detat)
+				att.set_bestiaire(def.race_idx, att.get_bestiaire(def.race_idx) + 1)
+				att.kills_chars += 1
+				var ah: VendettaBuilding = S.houses[att.id]
+				if ah.service_type == 2 and ah.built:
+					var srv0b: float = float(GameDB.persos_cfg.get("start_service_lvl", 20))
+					ah.service_utiliser(att, (def.get_max_attaque() + def.get_max_defense() + def.get_max_vie()) \
+						* float(VB.srv(2).get("coefficient", 0.0)) \
+						* ((att.get_niveau_comp_services(2 - 1) - srv0b + 1.0) / srv0b / 10.0 + 1.0), true)
+		else:
+			var n_eff: int = att.attack_cause_effects.size()
+			for i in range(n_eff):
+				var e: int = att.attack_cause_effects[i]
+				var r: float = def.get_resistance(int(VB.of(e, "attack_resistance", -1)))
+				if r > GameDB.res_min:
+					if VB.rnd() < r:
+						var dur: int = int(VB.of(e, "duration", 0))
+						var d2: int = -1
+						if dur != -1:
+							d2 = VB.clng(att.objet_equipe_gain_sup(att.get_niveau_comp_objets(int(VB.of(e, "skill_idx", 0))), dur))
+						def.effet_temp_ajouter(e, d2, d2, att.master_id if att.is_projectile else att.id)
+						S.ajouter_texte(def.x + def.width / 2.0, def.y - 9 * i, GameDB.get_object_effect_name(e, def.female))
+			if def.is_ai:
+				var cible_tc: VendettaCharacter = S.get_character(def.target_char_id)
+				if def.action == 300:
+					var src: VendettaCharacter = chef if (((att.kamikaze and att.is_summon) or att.is_projectile) and chef != null) else att
+					if cible_tc != null and absf(src.x - def.x) + absf(src.y - def.y) < absf(cible_tc.x - def.x) + absf(cible_tc.y - def.y):
+						def.attaquer_perso(src.id)
+				else:
+					if (att.kamikaze and att.is_summon) or att.is_projectile:
+						def.attaquer_perso(att.master_id)
+					else:
+						def.attaquer_perso(att.id)
+				if def.hp < def.get_max_vie() / 2.0 and def.hp < att.hp and not def.is_summon and VB.rnd() > 0.2:
+					S.dialogue.appeler_de_laide(def.id)
+					if def.step_len >= att.step_len and def.hp < att.hp and VB.rnd() > 0.9 and not def.ai_reckless:
+						if S.houses[def.id].built:
+							def.rentrer_maison(S.houses[def.id])
+						elif S.castles[def.fief_id].is_visible():
+							def.rentrer_chateau(S.castles[def.fief_id])
+						else:
+							S.ai.ia_deplacement_aleatoire(def.id)
+						att.set_commentaires(_msg(13, att))
+			elif def.is_inactif() or def.action == 2:
+				if att.kamikaze and att.is_summon:
+					def.attaquer_perso(att.master_id)
+				else:
+					def.attaquer_perso(att.id)
 	else:
-		# Self target
-		if bool(o.get("self_resurrect", false)) and not user.alive:
-			user.alive = true
-			user.hp = float(user.bonus_max_hp)
-			sim.on_character_resurrected(user)
-		if g_hp > 0.0:
-			user.hp = minf(float(user.bonus_max_hp), user.hp + g_hp)
-			sim.spawn_floating_text(user.x + 12.0, user.y, "+%d" % int(round(g_hp)), false, 1)
-		if g_en > 0.0: user.energy = minf(float(user.bonus_max_energy), user.energy + g_en)
-		if g_mg > 0.0: user.magic = minf(float(user.bonus_max_magic), user.magic + g_mg)
-		if g_mo > 0.0: user.morale = minf(float(user.bonus_max_morale), user.morale + g_mo)
-		if c_self >= 0:
-			user.add_temp_effect(c_self, dur, user.id)
-
-	# Gold / Tax & Resources
-	var g_gold: float = float(o.get("gain_gold", 0.0))
-	if g_gold > 0.0:
-		var mult: float = float(sim.fiefs[user.fief_id].citizen_count) if bool(o.get("tax", false)) and user.fief_id >= 0 and user.fief_id < sim.fiefs.size() else 1.0
-		var earned: float = user._scale_bonus(sk_lvl, g_gold) * mult
-		user.gold += earned
-		sim.spawn_floating_text(user.x + 12.0, user.y, "+%d$" % int(round(earned)), false, 2)
-	var g_res: Dictionary = o.get("gain_resources", {})
-	for rk in g_res.keys():
-		user.add_resource(int(rk), user._scale_bonus(sk_lvl, float(g_res[rk])))
-
-	# Summoning
-	var sum_race: int = int(o.get("summon_race", -1))
-	if sum_race >= 0 and sum_race < GameDB.races.size():
-		var qty_s: int = maxi(1, int(round(user._scale_bonus(sk_lvl, float(o.get("qty", 1.0))))))
-		var qty_max: int = int(o.get("qty_max", 0))
-		var ia_f: String = str(o.get("summon_ia", ""))
-		sim.spawn_summons(user, sum_race, qty_s, qty_max, ia_f, eff_idx)
-
-	# Experience, Cooldown, Single-Use
-	var xp_gain: float = float(o.get("xp", 0.0))
-	if xp_gain > 0.0:
-		user.gain_object_skill_xp(sk_idx, xp_gain)
-	if c_mg > 0.0:
-		user.gain_stat_xp("magic", c_mg)
-	var cd: int = int(o.get("cooldown", 0))
-	if cd > 0:
-		user.add_cooldown(obj_idx, cd)
-	if bool(o.get("single_use", false)):
-		user.remove_inventory_slot(inv_slot, 1)
-	return true
+		var who2: VendettaCharacter = chef if (att.is_projectile and chef != null) else att
+		who2.set_commentaires(_msg(3, who2))
+		temp = _cfg("fumble_atk_loss")
+	if att.is_projectile and chef != null:
+		if experience:
+			chef.set_attaque(chef.get_attaque() - temp)
+		else:
+			chef.attack = chef.get_attaque() - temp
+	elif experience:
+		att.set_attaque(att.get_attaque() - temp)
+	else:
+		att.attack = att.get_attaque() - temp
 
 
-func _pay_attack_costs(attacker: VendettaCharacter) -> bool:
-	if attacker.cost_hp > 0.0 and attacker.hp <= attacker.cost_hp: return false
-	if attacker.cost_energy > 0.0 and attacker.energy < attacker.cost_energy: return false
-	if attacker.cost_magic > 0.0 and attacker.magic < attacker.cost_magic: return false
-	if attacker.cost_morale > 0.0 and attacker.morale < attacker.cost_morale: return false
-	if attacker.cost_gold > 0 and attacker.gold < float(attacker.cost_gold): return false
-	if attacker.cost_res_idx >= 0 and attacker.get_resource(attacker.cost_res_idx) < attacker.cost_res_qty: return false
+## Perso_Tuer_Perso
+func perso_tuer_perso(att: VendettaCharacter, def: VendettaCharacter, coup_detat: bool = false) -> void:
+	var S = VB.sim
+	var tc: VendettaCharacter = S.get_character(def.target_char_id)
+	if tc != null and tc.team_id == att.team_id and def.target_char_id != att.id and def.action == 300:
+		tc.set_commentaires("")
+		tc.set_commentaires(_msg(14, tc))
+	var pille: bool = def.x + def.width >= att.x and def.y + def.height >= att.y \
+		and def.x <= att.x + att.width and def.y <= att.y + att.height
+	var it: int = -1
+	if not pille:
+		it = S.tresor_creer(VB.clng(def.x + def.width / 2.0 - AffTresorLargeur / 2.0), VB.clng(def.y + def.height / 2.0 - AffTresorHauteur / 2.0))
+	var cg: float = _cfg("loot_gold_char")
+	if pille:
+		att.set_argent(att.get_argent() + def.get_argent() * cg)
+	else:
+		S.treasures[it].set_argent(S.treasures[it].get_argent() + def.get_argent() * cg)
+	def.set_argent(def.get_argent() * (1.0 - cg))
+	var cr: float = _cfg("loot_res_char")
+	for i in range(GameDB.resources.size()):
+		if pille:
+			att.set_ressource(i, att.get_ressource(i) + def.get_ressource(i) * cr)
+		else:
+			S.treasures[it].set_ressource(i, S.treasures[it].get_ressource(i) + def.get_ressource(i) * cr)
+		def.set_ressource(i, def.get_ressource(i) * (1.0 - cr))
+	var co: float = _cfg("loot_obj_char")
+	var cd: float = _cfg("loot_obj_destroy")
+	for i in range(def.equipped.size()):
+		if def.equipped[i] >= 0:
+			var oi: int = def.equipped[i]
+			if VB.rnd() < co and not bool(VB.of(oi, "indestructible", false)):
+				if VB.rnd() > cd:
+					if pille:
+						att.objet_ajouter_inventaire(oi, true)
+					else:
+						S.treasures[it].ajouter_objet(oi)
+				def.objet_equipes_detruire(i)
+	for i in range(def.inventory.size()):
+		var oi2: int = int(def.inventory[i]["obj_idx"])
+		if oi2 >= 0:
+			if VB.rnd() < co and not bool(VB.of(oi2, "indestructible", false)):
+				if VB.rnd() > cd:
+					if pille:
+						att.objet_ajouter_inventaire(oi2, true)
+					else:
+						S.treasures[it].ajouter_objet(oi2)
+				def.objet_inventaire_detruire(i)
+	if coup_detat:
+		S.fiefs[att.fief_id].empereur_changer(att.id)
+		att.attaquer_allies(false)
+	if not pille:
+		if S.treasures[it].is_empty():
+			S.tresor_effacer(it)
+		else:
+			S.tresors_verifier(it)
+	var tomb: int = int(VB.race(def.race_idx).get("tomb_decor", -1))
+	if tomb >= 0:
+		var lbl: String = "&" + def.name + " (" + GameDB.tr_ui("EtiquetteNiveau", "Niveau") + " " + str(VB.vint(def.niveau())) + ")" \
+			+ (GameDB.tr_ui("EtiquetteTombeFeminin", " tuée par ") if def.female else GameDB.tr_ui("EtiquetteTombeMasculin", " tué par ")) + att.name
+		S.decor_creer(tomb, int(def.x), int(def.y), lbl)
 
-	attacker.hp -= attacker.cost_hp
-	attacker.energy -= attacker.cost_energy
-	attacker.magic -= attacker.cost_magic
-	attacker.morale -= attacker.cost_morale
-	attacker.gold -= float(attacker.cost_gold)
-	if attacker.cost_res_idx >= 0:
-		attacker.add_resource(attacker.cost_res_idx, -attacker.cost_res_qty)
-	return true
+
+## Perso_Attaquer_Batiment
+func perso_attaquer_batiment(att: VendettaCharacter, bat: VendettaBuilding, def: VendettaCharacter, no_chateau: int = -1) -> void:
+	var S = VB.sim
+	var spec0: float = float(GameDB.persos_cfg.get("start_special_lvl", 20))
+	var chef: VendettaCharacter = S.get_character(att.master_id)
+	var attaque: float = chef.attack if (att.is_projectile and chef != null) else att.attack
+	var temp: float = bat.hp
+	if temp > _cfg("max_dmg_bldg") and (not att.kamikaze or att.is_projectile):
+		temp = _cfg("max_dmg_bldg")
+	if temp > attaque:
+		temp = attaque
+	elif temp < 1.0:
+		temp = 1.0
+	var temp2: float = temp * _cfg("coef_dmg_bldg") * att.get_niveau_comp_speciales(1) / spec0
+	bat.set_vie(bat.hp - temp2)
+	S.ajouter_degat(bat.x + bat.width / 4.0 + VB.rnd() * bat.width / 2.0, bat.y, temp2)
+	if att.is_projectile and chef != null:
+		chef.attack = chef.attack - temp
+		chef.gestion_niveau_comp_speciale(1, temp)
+	else:
+		att.attack = att.attack - temp
+		att.gestion_niveau_comp_speciale(1, temp)
+	if not bat.is_visible():
+		att.arreter()
+		bat.under_construction = false
+		if no_chateau >= 0:
+			S.activer_effet(int(GameDB.global_effects.get("castle_destroy", -1)), bat.x, bat.y, bat.width, bat.height)
+			for p in S.characters:
+				if p.is_alive() and p.fief_id == no_chateau and VB.rnd() > 0.6:
+					p.set_commentaires("")
+					p.set_commentaires(_msg(12, p))
+			if att.is_summon and chef != null:
+				chef.kills_castles += 1
+			else:
+				att.kills_castles += 1
+		else:
+			if att.is_summon and chef != null:
+				perso_piller_batiment(chef, bat)
+				chef.kills_buildings += 1
+			else:
+				perso_piller_batiment(att, bat)
+				att.kills_buildings += 1
+			def.set_commentaires("")
+			def.set_commentaires(_msg(5, def))
+			S.activer_effet(int(GameDB.global_effects.get("house_destroy", -1)), bat.x, bat.y, bat.width, bat.height)
+			if att.is_ai and def.in_own_house and VB.rnd() < 0.9:
+				att.attaquer_perso(bat.numero)
+	else:
+		if no_chateau >= 0:
+			S.activer_effet(att.get_effet_attaque(), VB.clng(bat.x + VB.rnd() * bat.width / 2.0 - bat.width / 4.0), VB.clng(bat.y + VB.rnd() * bat.height / 2.0 - bat.height / 4.0), bat.width, bat.height)
+			for p in S.characters:
+				if p.is_alive() and p.fief_id == no_chateau and not p.is_summon and not p.ai_egoist:
+					if p.is_ai and VB.rnd() > 0.92:
+						if att.kamikaze and att.is_summon:
+							p.attaquer_perso(att.master_id)
+						else:
+							p.attaquer_perso(att.id)
+					if VB.rnd() > 0.9:
+						p.set_commentaires(_msg(11, p))
+			if VB.rnd() > 0.9:
+				S.dialogue.appeler_de_laide(att.id)
+		else:
+			S.activer_effet(att.get_effet_attaque(), VB.clng(bat.x + VB.rnd() * bat.width - bat.width / 2.0), VB.clng(bat.y + VB.rnd() * bat.height - bat.height / 2.0), bat.width, bat.height, true)
+			if def.is_alive() and def.is_ai and not def.is_summon:
+				if def.action != 300 and VB.rnd() > 0.75:
+					def.attaquer_perso(att.id)
+			if bat.get_vie() < bat.max_hp / 2.0 and VB.rnd() > 0.65:
+				S.dialogue.appeler_de_laide(def.id)
+			def.set_commentaires(_msg(4, def))
+
+
+## Perso_Attaquer_Surface
+func perso_attaquer_surface(att: VendettaCharacter, px: float, py: float, rayon: int, _joueur: bool, no_chateau: int = -1) -> void:
+	var S = VB.sim
+	var init_att: float = att.attack
+	var att_min: float = 0.0
+	var n: int = S.characters.size()
+	for i in range(n):
+		var p: VendettaCharacter = S.characters[i]
+		if p.team_id != att.team_id and p.is_attackable() \
+				and (rayon > sqrt(pow(p.x - att.x, 2.0) + pow(p.y - att.y, 2.0)) or i == att.target_char_id):
+			perso_attaquer_perso(att, p, false)
+			if att_min > att.attack:
+				att_min = att.attack
+			att.attack = init_att
+	for i in range(S.houses.size()):
+		var h: VendettaBuilding = S.houses[i]
+		if S.characters[i].team_id != att.team_id and h.is_visible() \
+				and (rayon > sqrt(pow((h.x + h.width / 2.0) - att.x, 2.0) + pow((h.y + h.width / 2.0) - att.y, 2.0)) or i == att.target_house_id):
+			perso_attaquer_batiment(att, h, S.characters[i])
+			if att_min > att.attack:
+				att_min = att.attack
+			att.attack = init_att
+	for i in range(S.castles.size()):
+		var c: VendettaBuilding = S.castles[i]
+		if S.fiefs[i].team_id != att.team_id and c.is_visible() \
+				and (rayon > sqrt(pow(c.x - att.x, 2.0) + pow(c.y - att.y, 2.0)) or i == att.target_castle_id):
+			perso_attaquer_batiment(att, c, S.characters[att.target_char_id], no_chateau)
+			if att_min > att.attack:
+				att_min = att.attack
+			att.attack = init_att
+	att.set_attaque(att_min)
+
+
+## Perso_Piller_Batiment
+func perso_piller_batiment(att: VendettaCharacter, bat: VendettaBuilding) -> void:
+	var S = VB.sim
+	var it: int = S.tresor_creer(VB.clng(bat.x + bat.width / 2.0 - AffTresorLargeur / 2.0), VB.clng(bat.y + bat.width / 2.0 - AffTresorLargeur / 2.0))
+	var tr: Treasure = S.treasures[it]
+	tr.set_argent(tr.get_argent() + bat.gold * _cfg("loot_gold_house"))
+	var rf: int = int(VB.bat(bat.building_type).get("crafted_resource", -1))
+	if bat.is_shop and rf > 0 and bat.get_stock() > 0.0:
+		tr.set_ressource(rf, tr.get_ressource(rf) + bat.get_stock() * _cfg("loot_res_house"))
+	if bat.is_factory and bat.get_stock() > 0.0:
+		var co: Array = VB.bat(bat.building_type).get("crafted_objects", [])
+		for i in range(bat.nombre_stock_objet()):
+			if bat.get_stock_objets(i) > 0.0:
+				for _j in range(VB.clng(bat.get_stock_objets(i) - 1.0) + 1):
+					if _cfg("loot_obj_house") > VB.rnd():
+						tr.ajouter_objet(int(co[i]))
+	if tr.is_empty():
+		S.tresor_effacer(it)
+	else:
+		S.tresors_verifier(it)
+
+
+## Perso_Demolir_Batiment
+func perso_demolir_batiment(att: VendettaCharacter, bat: VendettaBuilding) -> void:
+	var S = VB.sim
+	var pille: bool = bat.x + bat.width >= att.x and bat.y + bat.height >= att.y \
+		and bat.x <= att.x + att.width and bat.y <= att.y + att.height
+	var it: int = -1
+	if not pille:
+		it = S.tresor_creer(VB.clng(bat.x + bat.width / 2.0 - AffTresorLargeur / 2.0), VB.clng(bat.y + bat.width / 2.0 - AffTresorLargeur / 2.0))
+	if pille:
+		att.set_argent(att.get_argent() + bat.gold)
+	else:
+		S.treasures[it].set_argent(S.treasures[it].get_argent() + bat.gold)
+	var rf: int = int(VB.bat(bat.building_type).get("crafted_resource", -1))
+	if bat.is_shop and rf > 0 and bat.get_stock() > 0.0:
+		if pille:
+			att.set_ressource(rf, att.get_ressource(rf) + bat.get_stock())
+		else:
+			S.treasures[it].set_ressource(rf, S.treasures[it].get_ressource(rf) + bat.get_stock())
+	if bat.is_factory and bat.get_stock() > 0.0:
+		var co: Array = VB.bat(bat.building_type).get("crafted_objects", [])
+		for i in range(bat.nombre_stock_objet() + 1):
+			if bat.get_stock_objets(i) > 0.0:
+				for _j in range(VB.clng(bat.get_stock_objets(i) - 1.0) + 1):
+					if pille:
+						att.objet_ramasser_maison(i, bat)
+					else:
+						S.treasures[it].ajouter_objet(int(co[i]))
+	for i in range(bat.house_inventory.size()):
+		if bat.house_inventory[i] > -1:
+			if pille:
+				att.objet_ajouter_inventaire(bat.house_inventory[i], true)
+			else:
+				S.treasures[it].ajouter_objet(bat.house_inventory[i])
+	if not pille:
+		if S.treasures[it].is_empty():
+			S.tresor_effacer(it)
+
+
+## Perso_Pietinement
+func perso_pietinement(perso: VendettaCharacter) -> void:
+	var S = VB.sim
+	var px: int = int(perso.x)
+	var py: int = int(perso.y)
+	var w: int = perso.width
+	var h: int = perso.height
+	var pne: int = perso.team_id
+	for i in range(S.characters.size()):
+		if perso.attack < perso.trample:
+			perso.set_attaque(perso.trample)
+		var o: VendettaCharacter = S.characters[i]
+		if o.team_id != pne and o.is_attackable():
+			if S.ai.est_superpose(px, py, int(o.x), int(o.y), w, h, o.width, o.height):
+				if perso.trample > o.trample:
+					perso_attaquer_perso(perso, o, false)
+	for i in range(S.houses.size()):
+		if perso.attack < perso.trample:
+			perso.set_attaque(perso.trample)
+		var hb: VendettaBuilding = S.houses[i]
+		if S.characters[i].team_id != pne and hb.is_visible():
+			if S.ai.est_superpose(px, py, hb.x, hb.y, w, h, hb.width, hb.height):
+				perso_attaquer_batiment(perso, hb, S.characters[i])
+	for i in range(S.castles.size()):
+		var c: VendettaBuilding = S.castles[i]
+		if S.ai.est_superpose(px, py, c.x, c.y, w, h, c.width, c.height):
+			if c.is_visible() and S.fiefs[i].team_id != pne:
+				perso_attaquer_batiment(perso, c, S.characters[perso.target_char_id], i)
+
+
+## Perso_Hostile
+func perso_hostile(perso: VendettaCharacter) -> void:
+	var S = VB.sim
+	var j: int = 0
+	for f in S.fiefs:
+		if f.team_id > j:
+			j = f.team_id
+	var nf: int = S.capacities.fief_ajouter_nouveau()
+	var src: Fief = S.fiefs[perso.fief_id]
+	var nfief: Fief = S.fiefs[nf]
+	nfief.team_id = j + 1
+	nfief.set_type_peuple(src.people_idx)
+	nfief.name = perso.name
+	nfief.age = src.age
+	nfief.changing_age = src.changing_age
+	nfief.age_timer = src.age_timer
+	nfief.citizen_count = 1
+	nfief.dead_count = 0 if perso.is_alive() else 1
+	src.citizen_count -= 1
+	src.dead_count -= 0 if perso.is_alive() else 1
+	perso.fief_id = nf
+	perso.team_id = nfief.team_id
+	perso.arreter()
+	for p in S.characters:
+		if p.master_id == perso.id:
+			p.fief_id = nf
+			p.team_id = nfief.team_id
+			if p.ai_order == 4:
+				p.ai_order = 0
+	perso.in_other_house = false
+	perso.in_own_castle = false
+	perso.in_other_castle = false
+
+
+func perso_allie(p1: VendettaCharacter, p2: VendettaCharacter) -> bool:
+	return p1.team_id == p2.team_id
+
+
+func distance_persos(p1: VendettaCharacter, p2: VendettaCharacter) -> float:
+	return sqrt(pow(p1.x - p2.x, 2.0) + pow(p1.y - p2.y, 2.0))
+
+
+func distance_positions(x1: float, y1: float, x2: float, y2: float) -> float:
+	return sqrt(pow(x1 - x2, 2.0) + pow(y1 - y2, 2.0))
+
+
+# ---------------------------------------------------------------- UI/test helpers
+func use_object(user: VendettaCharacter, inv_slot: int, _sim = null) -> bool:
+	return user.equip_from_inventory(inv_slot)
+
+
+func character_attack_character(a: VendettaCharacter, d: VendettaCharacter, _sim = null) -> void:
+	perso_attaquer_perso(a, d)
+
+
+func character_attack_building(a: VendettaCharacter, b: VendettaBuilding, _sim = null) -> void:
+	var S = VB.sim
+	if b.is_castle:
+		perso_attaquer_batiment(a, b, S.characters[a.target_char_id], b.fief_id)
+	else:
+		perso_attaquer_batiment(a, b, S.characters[b.numero])
+
+
+func kill_character(killer: VendettaCharacter, victim: VendettaCharacter, _sim = null) -> void:
+	victim.set_vie(0.0)
+	perso_tuer_perso(killer, victim)

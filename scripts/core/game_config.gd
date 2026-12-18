@@ -25,14 +25,16 @@ var age_speed_idx: int = 1  # 0..N
 var difficulty: int = 1  # 0=Easy, 1=Normal, 2=Hard
 var resurrection_lives: int = -1  # -1 unlimited
 var resurrection_speed: float = 1.0
-var day_night_enabled: bool = false
+var bonus_xp: int = 0                 # FrmParam.BonusXP (difficulty)
+var castle_hp_coef: float = 1.0       # FrmParam.CoefVieChateaux (difficulty)
 
 # Fief configurations for Custom World / Battlefield:
 # Array of { "people_idx": int, "team_id": int, "citizens": int, "name": String }
 var fief_configs: Array[Dictionary] = []
 
 # Battlefield army config
-var battlefield_equip_tier: int = 2  # 0=none, 1=light, 2=medium, 3=heavy
+var battle_equip_enabled: Array = [false, false]   # CheckEquipementArmee(i)
+var battle_objects: Array = [[], []]               # LstObjets(i) checked objects
 
 # Player persistent character names (empty = quick default human; [0] is primary active hero)
 var selected_character_name: String = ""
