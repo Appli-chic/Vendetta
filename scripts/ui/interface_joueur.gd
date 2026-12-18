@@ -164,6 +164,16 @@ static func _charger_touches() -> void:
 		options_affichage[e] = iface.get_int("Interface", "Afficher" + e, 1) != 0
 
 
+## After frmOptions in a game: the keys and the Interface1024.ini flags are
+## read again (SaveManager.recharger_options cleared them), and the shown
+## elements follow the new options unless the interface is hidden
+func recharger_options() -> void:
+	_charger_touches()
+	for e in ELEMENTS_AFFICHAGE:
+		_afficher_temp[e] = bool(options_affichage.get(e, true))
+		afficher[e] = false if _affichage_plein_ecran else bool(_afficher_temp[e])
+
+
 # ================================================================ display flags
 ## Affichage_PleinEcran (Let)
 var affichage_plein_ecran: bool:
@@ -1482,7 +1492,8 @@ const _TOUCHES_SOLDATS: Array[String] = ["ToucheSoldatsToutes", "ToucheSoldatsMe
 
 ## Presser_Touche for one key press (DirectInput scan code). Returns an action
 ## name for what the UI layer must do itself ("quitter", "dialogue", "conseil",
-## "plein_ecran", "musique", "changer_perso", "fermer_tout", "zoom", "") .
+## "plein_ecran", "musique", "changer_perso", "fermer_tout", "zoom",
+## "menu_pause", "") .
 func presser_touche(key: int, ctrl: bool, shift: bool, alt: bool, curseur_sur_objet: bool, ecran: Rect2) -> String:
 	var p: VendettaCharacter = _p()
 	var np: int = p.id
@@ -1497,15 +1508,18 @@ func presser_touche(key: int, ctrl: bool, shift: bool, alt: bool, curseur_sur_ob
 		return ""
 	var t: Dictionary = touches
 	if key == t["ToucheQuitter"]:
-		confirmation_demandee.emit(0)
+		# VB asked "quit?" at once; the port pauses and shows the pause menu
+		# (Reprendre, Options, Sauvegarder, Quitter), which asks it
+		return "menu_pause"
 	elif key == t["ToucheZoomNormal"]:
 		zoom = 1.0
 		return "zoom"
 	elif key == t["ToucheZoomPlus"]:
-		zoom += 0.5
+		zoom = minf(WorldRenderer.ZOOM_MAX, zoom + 0.5)
 		return "zoom"
 	elif key == t["ToucheZoomMoins"]:
-		zoom = maxf(1.0, zoom - 0.5)
+		# VB stopped at 1 (it could only magnify); the port also zooms out
+		zoom = maxf(WorldRenderer.ZOOM_MIN, zoom - 0.5)
 		return "zoom"
 	elif key == t["ToucheFenetreBatiment"]:
 		actionner_boutons_infos(0)

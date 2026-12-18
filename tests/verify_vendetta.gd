@@ -518,7 +518,9 @@ func _test_interface_joueur() -> void:
 	ij.presser_touche(78, false, false, false, false, Rect2())
 	ij.presser_touche(74, false, false, false, false, Rect2())
 	ij.presser_touche(74, false, false, false, false, Rect2())
-	_assert(is_equal_approx(ij.zoom, 1.0), "Zoom - stops at 1 (got %.2f)" % ij.zoom)
+	ij.presser_touche(74, false, false, false, false, Rect2())
+	_assert(is_equal_approx(ij.zoom, WorldRenderer.ZOOM_MIN), "Zoom - goes below the default, down to ZOOM_MIN (got %.2f)" % ij.zoom)
+	ij.zoom = 1.0
 	ij.presser_touche(59, false, false, false, false, Rect2())
 	_assert(_cmds(sim, GameSimulation.C_TROUVER_RESSOURCE) == 1, "F1 (59) queues TrouverRessource")
 	sim._commandes.clear()
@@ -788,8 +790,12 @@ func _test_options_et_stastistiques() -> void:
 
 func _test_affichage() -> void:
 	print("[5f] Screen sizes, pixel scale, smooth motion, builders on top, effect glow...")
-	# Auto scale: the largest whole factor leaving a 1024 x 672 interface
-	_assert(DisplaySettings.auto_scale(Vector2i(1920, 1080)) == 1, "1920x1080 -> x1")
+	# Auto scale: height / 720 in half steps, as long as a 1024 x 672 interface fits
+	_assert(DisplaySettings.auto_scale(Vector2i(1920, 1080)) == 1.5, "1920x1080 -> x1.5 (got %s)" % DisplaySettings.auto_scale(Vector2i(1920, 1080)))
+	_assert(DisplaySettings.auto_scale(Vector2i(1920, 1200)) == 1.5, "1920x1200 -> x1.5")
+	_assert(DisplaySettings.auto_scale(Vector2i(1366, 768)) == 1.0, "1366x768 -> x1")
+	_assert(DisplaySettings.auto_scale(Vector2i(1600, 900)) == 1.0, "1600x900 -> x1 (x1.5 would leave less than 672 lines)")
+	_assert(DisplaySettings.auto_scale(Vector2i(2560, 1600)) == 2.0, "2560x1600 -> x2")
 	_assert(DisplaySettings.auto_scale(Vector2i(2560, 1440)) == 2, "2560x1440 -> x2")
 	_assert(DisplaySettings.auto_scale(Vector2i(3440, 1440)) == 2, "3440x1440 -> x2")
 	_assert(DisplaySettings.auto_scale(Vector2i(3440, 1371)) == 2, "3440x1440 maximized window -> x2")
@@ -808,7 +814,10 @@ func _test_affichage() -> void:
 	var fixe: Dictionary = DisplaySettings.mode_affichage(Vector2i(3440, 1440), Vector2i(1280, 720), 0)
 	_assert(fixe["mode"] == Window.CONTENT_SCALE_MODE_CANVAS_ITEMS and fixe["taille"] == Vector2i(1280, 720) and fixe["facteur"] == 1.0 and fixe["echelle"] == 2,
 		"1280x720 on a 3440x1440 screen: rendered at 1280x720, shown x2 (%s)" % str(fixe))
-	_assert(DisplaySettings.mode_affichage(Vector2i(3440, 1440), Vector2i(2560, 1440), 3)["echelle"] == 1, "2560x1440 on 3440x1440: x1, the pixel size option is ignored")
+	var m_1200: Dictionary = DisplaySettings.mode_affichage(Vector2i(1920, 1200), Vector2i(1920, 1200), 0)
+	_assert(m_1200["taille"] == Vector2i(1280, 800) and m_1200["echelle"] == 1.5, "1920x1200 chosen: laid out at 1280x800 (interface x1.5) (%s)" % str(m_1200))
+	var m_x3: Dictionary = DisplaySettings.mode_affichage(Vector2i(3440, 1440), Vector2i(2560, 1440), 3)
+	_assert(m_x3["taille"] == Vector2i(853, 480) and m_x3["echelle"] == 3.0, "2560x1440 with interface x3: laid out at 853x480 (%s)" % str(m_x3))
 	_assert(DisplaySettings.taille_fenetre(Vector2i(1920, 1080), Vector2i(3440, 1408)) == Vector2i(1920, 1080), "A window that fits takes the resolution")
 	_assert(DisplaySettings.taille_fenetre(Vector2i(3440, 1440), Vector2i(3440, 1408)) == Vector2i(3363, 1408), "A window too big for the screen shrinks, same shape")
 	_assert(int(SaveManager.settings.get("settings_version", 0)) == SaveManager.SETTINGS_VERSION, "Settings carry their version")
@@ -876,6 +885,22 @@ func _test_affichage() -> void:
 	p.in_other_house = p_avant[1]
 	p.in_own_castle = p_avant[2]
 	p.in_other_castle = p_avant[3]
+
+	# ChoisirApparence: "Fixée" (or a metamorphosis) draws the race's fixed
+	# sheet even when the hero has layers; otherwise the layers
+	var layers_avant: Array[String] = p.appearance_files.duplicate()
+	var fixe_avant: bool = p.choose_appearance
+	var race_p: Dictionary = GameDB.races[p.race_idx]
+	if int(race_p.get("appearance_categories", 0)) > 0:
+		p.appearance_files = ["a.png"] as Array[String]
+		p.choose_appearance = true
+		_assert(AppearanceComposer.utilise_apparence_fixe(p), "Fixée: the fixed sprite sheet is drawn, not the layers")
+		p.choose_appearance = false
+		_assert(not AppearanceComposer.utilise_apparence_fixe(p), "Personnalisée: the layers are drawn")
+		p.appearance_files = [] as Array[String]
+		_assert(AppearanceComposer.utilise_apparence_fixe(p), "No layers: the fixed sprite sheet")
+	p.appearance_files = layers_avant
+	p.choose_appearance = fixe_avant
 
 	# Hit flash after a tick that cost life
 	r._effets = true
@@ -1337,8 +1362,18 @@ func _test_scenes_instantiation() -> void:
 		_assert(is_instance_valid(main_inst), "MainMenu instantiated cleanly")
 		_assert(ProjectSettings.get_setting("display/window/stretch/aspect") == "expand", "Stretch aspect is expand")
 		_assert(main_inst.find_children("*", "MenuButton", true, false).is_empty(), "No redundant top MenuButton bar on MainMenu")
+		# Closing FrmApparence saves the selected hero (and switches it to
+		# Personnalisée, as VB): keep the player's own hero file as it was
+		var nom_heros: String = main_inst._setup_panel.param.nom
+		var fichier_heros: String = SaveManager.CHARS_DIR + "/" + nom_heros + ".json"
+		var octets_heros: PackedByteArray = FileAccess.get_file_as_bytes(fichier_heros) if nom_heros != "" and FileAccess.file_exists(fichier_heros) else PackedByteArray()
 		main_inst._open_char_creator()
 		main_inst._open_races_modal()
+		if not octets_heros.is_empty():
+			var f_heros := FileAccess.open(fichier_heros, FileAccess.WRITE)
+			f_heros.store_buffer(octets_heros)
+			f_heros.close()
+			main_inst._setup_panel.param.cliquer_perso(main_inst._setup_panel.param.persos.find(nom_heros))
 		main_inst._open_options_modal()
 		await get_tree().process_frame
 		var opt_rect: Rect2 = main_inst._options_modal.get_rect()
@@ -1377,6 +1412,31 @@ func _test_scenes_instantiation() -> void:
 		await get_tree().process_frame
 		var opt_emb_rect: Rect2 = main_inst._options_modal.get_rect()
 		_assert(opt_emb_rect.position.y >= 0.0 and opt_emb_rect.end.y <= vue_menu.end.y and opt_emb_rect.size.y < vue_menu.size.y - 20.0, "Options modal with embedded hint fits inside the viewport (got %s in %s)" % [str(opt_emb_rect), str(vue_menu)])
+		# FrmParam: the Fixée / IA file lists show at least 5 files
+		var sp: GameSetupPanel = main_inst._setup_panel
+		_assert(sp._lst_fichiers_apparence.custom_minimum_size.y >= GameSetupPanel.hauteur_lignes(sp._lst_fichiers_apparence, 5) and sp._lst_fichiers_apparence.custom_minimum_size.y >= 100.0,
+			"Appearance file list fits 5 rows (%.0f px)" % sp._lst_fichiers_apparence.custom_minimum_size.y)
+		_assert(sp._lst_ia.custom_minimum_size.y >= 100.0, "AI file list fits 5 rows (%.0f px)" % sp._lst_ia.custom_minimum_size.y)
+		# FrmParam fits the smallest view (MIN_LOGICAL less the menu bar and the
+		# margins of its scroll area) unscrolled, on every world tab, with the
+		# hero card and its Fixée file list shown
+		var place_sp := Vector2(DisplaySettings.MIN_LOGICAL) - Vector2(28.0, 58.0)
+		var onglet_monde_avant: int = sp._onglets_monde.current_tab
+		var perso_avant: int = sp._onglets_perso.current_tab
+		sp._maj = true
+		sp._onglets_perso.current_tab = 1
+		sp._fiche.visible = true
+		sp._onglets_fichiers.current_tab = 0
+		sp._lst_fichiers_apparence.visible = true
+		for t in range(sp._onglets_monde.get_tab_count()):
+			sp._onglets_monde.current_tab = t
+			await get_tree().process_frame
+			var m_sp: Vector2 = sp.get_combined_minimum_size()
+			_assert(m_sp.x <= place_sp.x and m_sp.y <= place_sp.y, "FrmParam world tab %d fits a %s view unscrolled (needs %s)" % [t, str(DisplaySettings.MIN_LOGICAL), str(m_sp)])
+		sp._onglets_monde.current_tab = onglet_monde_avant
+		sp._onglets_perso.current_tab = perso_avant
+		sp._maj = false
+		sp._rafraichir()
 		main_inst._open_help_modal()
 		main_inst._open_setup(0)
 		main_inst._open_setup(1)
@@ -1423,6 +1483,39 @@ func _test_scenes_instantiation() -> void:
 		var avant: bool = vhud.ij.boutons_infos[0]
 		gw_inst._unhandled_input(kb)
 		_assert(vhud.ij.boutons_infos[0] != avant, "Key B through hud_controller toggles window 0")
+		# Escape: pause menu over the game, which pauses under it
+		var echap := InputEventKey.new()
+		echap.physical_keycode = KEY_ESCAPE
+		echap.keycode = KEY_ESCAPE
+		echap.pressed = true
+		var mp: MenuPause = gw_inst.menu_pause
+		gw_inst.sim.paused = false
+		gw_inst._unhandled_input(echap)
+		_assert(mp.visible and gw_inst.sim.paused, "Escape opens the pause menu and pauses the game")
+		_assert(not vhud.windows.confirm_visible, "Escape no longer asks to quit at once")
+		var avant_b: bool = vhud.ij.boutons_infos[0]
+		gw_inst._unhandled_input(kb)
+		_assert(vhud.ij.boutons_infos[0] == avant_b, "Game keys do nothing under the pause menu")
+		mp.ouvrir_options()
+		await get_tree().process_frame
+		_assert(mp.options.visible and not mp._cadre.visible, "Options opens from the pause menu, in its place")
+		gw_inst._unhandled_input(echap)
+		_assert(not mp.options.visible and mp._cadre.visible and mp.visible and gw_inst.sim.paused, "Escape closes the options, back to the menu, still paused")
+		_assert(not InterfaceJoueur.touches.is_empty(), "The keys are read again after the options")
+		mp._demander_confirmation()
+		_assert(mp._confirmation.visible and not mp._menu.visible, "Quitter asks for a confirmation in the menu")
+		await get_tree().process_frame
+		await get_tree().process_frame
+		_assert(mp._cadre.size.y < 200.0, "The quit question's frame fits its two lines (%.0f px)" % mp._cadre.size.y)
+		gw_inst._unhandled_input(echap)
+		_assert(mp._menu.visible and mp.visible, "Escape answers no")
+		gw_inst._unhandled_input(echap)
+		_assert(not mp.visible and not gw_inst.sim.paused, "Escape again closes the menu and resumes")
+		gw_inst.sim.paused = true   # the pause button (F10) was down
+		gw_inst.ouvrir_menu_pause()
+		mp.fermer()
+		_assert(gw_inst.sim.paused, "Closing the menu keeps a pause made before it")
+		gw_inst.sim.paused = false
 		vhud.radial_open = false
 		vhud.ij.fermer_toutes_les_fenetres()
 		if vhud.ij.boutons_infos[7]:
@@ -1458,6 +1551,39 @@ func _test_scenes_instantiation() -> void:
 		var vr_z: Rect2 = wr.get_view_world_rect()
 		_assert(vr_z.position.x >= -0.5 and vr_z.position.y >= -0.5 and vr_z.end.x <= float(gw_inst.sim.world.pixel_w) + 0.5 and vr_z.end.y <= float(gw_inst.sim.world.pixel_h) + 0.5, "Min zoom keeps viewport inside map bounds (zoom=%.3f, vr=%s)" % [wr.zoom_level, str(vr_z)])
 		wr.set_zoom_level(1.0)
+
+		# Default camera: HAUTEUR_VUE world pixels high; the wheel multiplies it
+		var vue_h: float = wr.get_viewport_rect().size.y
+		_assert(is_equal_approx(wr.zoom_defaut(), maxf(1.0, vue_h / WorldRenderer.HAUTEUR_VUE)), "Default zoom = view height / %d (got %.3f for %.0f)" % [WorldRenderer.HAUTEUR_VUE, wr.zoom_defaut(), vue_h])
+		wr.definir_zoom_utilisateur(1.0, false)
+		_assert(is_equal_approx(wr.get_view_world_rect().size.y, WorldRenderer.HAUTEUR_VUE) or vue_h < WorldRenderer.HAUTEUR_VUE, "The default view is %d world pixels high (got %.1f)" % [WorldRenderer.HAUTEUR_VUE, wr.get_view_world_rect().size.y])
+		var z0: float = wr.zoom_level
+		wr.zoomer(4, Vector2(vue_h * 0.5, vue_h * 0.5), false)
+		_assert(is_equal_approx(wr.zoom_level, z0 * 2.0), "Four wheel notches double the zoom (%.3f -> %.3f)" % [z0, wr.zoom_level])
+		_assert(is_equal_approx(vhud.ij.zoom, wr.zoom_utilisateur), "The keyboard zoom continues from the wheel's")
+		wr.definir_zoom_utilisateur(1.0, false)
+		wr.pan_camera_to(Vector2(gw_inst.sim.world.pixel_w * 0.5, gw_inst.sim.world.pixel_h * 0.5))
+		var ancre := Vector2(300.0, 200.0)
+		var sous_curseur: Vector2 = wr.screen_to_world(ancre)
+		wr.zoomer(2, ancre, false)
+		_assert(wr.screen_to_world(ancre).distance_to(sous_curseur) < 0.5, "Zooming keeps the point under the cursor (%s -> %s)" % [str(sous_curseur), str(wr.screen_to_world(ancre))])
+		wr.zoomer(-40, ancre, false)
+		_assert(is_equal_approx(wr.zoom_utilisateur, WorldRenderer.ZOOM_MIN), "The wheel stops at ZOOM_MIN")
+		wr.definir_zoom_utilisateur(1.0, false)
+		var bouton_molette := InputEventMouseButton.new()
+		bouton_molette.button_index = MOUSE_BUTTON_WHEEL_UP
+		bouton_molette.pressed = true
+		bouton_molette.position = Vector2(vhud._vp_w() * 0.5, vhud._vp_h() * 0.5 + 40.0)
+		vhud._mouse_pos = bouton_molette.position
+		vhud._refresh_hover_state()
+		# the wheel saves the zoom in settings.cfg: put the player's file back
+		var sauve_reglages: Dictionary = SaveManager.settings.duplicate(true)
+		wr.zoom_utilisateur = 1.0
+		vhud._gui_input(bouton_molette)
+		_assert(wr.zoom_utilisateur > 1.0, "The wheel over the map zooms in (got %.3f)" % wr.zoom_utilisateur)
+		SaveManager.settings = sauve_reglages
+		SaveManager.save_settings()
+		wr.definir_zoom_utilisateur(float(sauve_reglages.get("zoom_camera", 1.0)), false)
 
 		await get_tree().process_frame
 		gw_inst.queue_free()

@@ -147,9 +147,8 @@ func draw_character(canvas: CanvasItem, c: VendettaCharacter, screen_pos: Vector
 	var rider_pos := screen_pos + Vector2(float(rider_dx), float(rider_dy))
 	var rider_col: int = 1 if mount_tex != null else col
 	var r: Dictionary = GameDB.races[c.race_idx] if c.race_idx >= 0 and c.race_idx < GameDB.races.size() else {}
-	var n_cat: int = int(r.get("appearance_categories", 0))
 
-	if n_cat > 0 and not c.appearance_files.is_empty():
+	if not utilise_apparence_fixe(c):
 		var dirs: Array = r["appearance_dirs_f"] if c.female else r["appearance_dirs_m"]
 		for i in range(mini(dirs.size(), c.appearance_files.size())):
 			var fname: String = str(c.appearance_files[i])
@@ -178,7 +177,12 @@ func draw_character(canvas: CanvasItem, c: VendettaCharacter, screen_pos: Vector
 			var src := Rect2(float(rider_col * c.width), float(row * c.height), float(c.width), float(maxi(4, c.height - water_clip_y)))
 			canvas.draw_texture_rect_region(tex, Rect2(rider_pos, src.size), src, mod)
 
-	# Draw non-mount equipment overlays (hats, robes, etc.)
+	# Draw non-mount equipment overlays (hats, robes, etc.): AffApparence only,
+	# a fixed sprite (AffPerso) shows the sprite and the mount alone
+	if c.choose_appearance:
+		if mount_tex != null and mount_fg:
+			draw_mount.call()
+		return
 	for ov in c.appearance_overlays:
 		if bool(ov.get("is_mount", false)):
 			continue
@@ -189,6 +193,16 @@ func draw_character(canvas: CanvasItem, c: VendettaCharacter, screen_pos: Vector
 
 	if mount_tex != null and mount_fg:
 		draw_mount.call()
+
+
+## Afficher_Persos: ChoisirApparence draws the race's fixed sprite sheet
+## (AffPerso, the "Fixée" file or a metamorphosis object), otherwise the
+## layered appearance (AffApparence); a race without layers has only the sheet.
+static func utilise_apparence_fixe(c: VendettaCharacter) -> bool:
+	if c.choose_appearance:
+		return true
+	var r: Dictionary = GameDB.races[c.race_idx] if c.race_idx >= 0 and c.race_idx < GameDB.races.size() else {}
+	return int(r.get("appearance_categories", 0)) <= 0 or c.appearance_files.is_empty()
 
 
 func _resolve_overlay_tex(sub_dir: String, fname: String) -> Texture2D:

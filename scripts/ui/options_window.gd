@@ -299,16 +299,18 @@ func _remplir_cadres() -> void:
 	var res: Array = []
 	for r in OptionsJeu.resolutions():
 		if r == Vector2i.ZERO:
-			res.append(_tl("Automatique (pixels nets)", "Automatic (sharp pixels)"))
+			res.append(_tl("Automatique", "Automatic"))
 		elif r == ecran:
 			res.append("%d * %d (%s)" % [r.x, r.y, _tl("écran", "screen")])
 		else:
 			res.append("%d * %d" % [r.x, r.y])
 	_liste(2, "ComboResolution", _tl("Résolution :", "Resolution:"), res)
-	var echelles: Array = [_tl("Automatique", "Automatic")]
+	# Automatique: grows with the screen height (x1.5 at 1080p, x2 at 1440p);
+	# a whole factor keeps every pixel square
+	var echelles: Array = [_tl("Automatique (selon l'écran)", "Automatic (follows the screen)")]
 	for e in range(1, DisplaySettings.max_scale(ecran) + 1):
 		echelles.append("x%d" % e)
-	_controles["ComboEchelleInterface"] = _liste(2, "ComboEchelleInterface", _tl("Taille des pixels :", "Pixel size:"), echelles)
+	_controles["ComboEchelleInterface"] = _liste(2, "ComboEchelleInterface", _tl("Taille de l'interface :", "Interface size:"), echelles)
 	_case(2, "CheckVSync", _tl("Synchronisation verticale (limite les FPS à l'écran)", "Vertical sync (caps FPS to the screen)"))
 	_case(2, "CheckOptimiserAffichage", _t("EtiquetteOptimiserAffichage"))
 	_case(2, "CheckMouvementsFluides", _tl("Mouvements fluides entre les tours de jeu", "Smooth movement between game ticks"))
@@ -400,9 +402,7 @@ func _etats_dependants(nom: String) -> void:
 			if _controles.has("SliderFPS"):
 				_controles["SliderFPS"].visible = not bool(_valeurs["CheckAffichageRapide"])
 		"ComboResolution":
-			# The pixel size only applies to the automatic resolution
-			if _controles.has("ComboEchelleInterface"):
-				(_controles["ComboEchelleInterface"] as OptionButton).disabled = int(_valeurs["ComboResolution"]) != 0
+			pass   # the interface size applies to every resolution
 		"CheckMessagesAfficher":
 			for k in ["CheckMessagesAfficherConseil", "CheckMessagesAfficherVie", "CheckMessagesAfficherBestiaire",
 					"CheckMessagesAfficherArgent", "CheckMessagesAfficherObjets", "CheckMessagesAfficherRessources",

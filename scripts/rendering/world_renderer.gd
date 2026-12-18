@@ -12,8 +12,26 @@ var composer: AppearanceComposer = AppearanceComposer.new()
 var camera: Camera2D
 
 var follow_player: bool = true
-var zoom_level: float = 1.0
-var ij: InterfaceJoueur  # player input state (army selection, building placement)
+var zoom_level: float = 1.0   # Camera2D zoom: world pixel per interface pixel
+## Player input state (army selection, building placement); its keyboard zoom
+## starts from the current one
+var ij: InterfaceJoueur:
+	set(v):
+		ij = v
+		if v != null:
+			v.zoom = zoom_utilisateur
+
+## Default camera: HAUTEUR_VUE world pixels from top to bottom on any screen,
+## i.e. a world pixel is screen_height / HAUTEUR_VUE screen pixels. The
+## interface scale s already makes the logical height screen_height / s, so
+## the camera adds logical_height / HAUTEUR_VUE (never below 1: the world is
+## not shown smaller than the interface). 1080p: x1.5 in all, 1440p: x2,
+## 2160p: x3. The mouse wheel multiplies it by zoom_utilisateur.
+const HAUTEUR_VUE: float = 720.0
+const ZOOM_MIN: float = 0.5    # zoom_utilisateur range
+const ZOOM_MAX: float = 4.0
+const PAS_MOLETTE: float = 1.189207115   # 2^(1/4): four notches double the zoom
+var zoom_utilisateur: float = 1.0
 const DEMI_CURSEUR: float = 12.0  # AffSouris.Largeur / 2 (24 px cursor)
 const RECT_SELECTION_MIN: float = 16.0  # RectangleSelectionMinX / Y
 
@@ -67,6 +85,8 @@ func _ready() -> void:
 	camera.enabled = true
 	camera.zoom = Vector2(zoom_level, zoom_level)
 	add_child(camera)
+	# A new resolution or interface scale changes the default zoom
+	get_viewport().size_changed.connect(appliquer_zoom)
 	_plaine_tex = composer.get_tex("Terrains/Plaine")
 	_res_tex = composer.get_tex("Decors/Ressources")
 	_treasures_tex = composer.get_tex("Decors/Tresors")
@@ -174,7 +194,10 @@ func bind_simulation(p_sim: GameSimulation) -> void:
 		camera.limit_right = sim.world.pixel_w
 		camera.limit_bottom = sim.world.pixel_h
 		camera.limit_smoothed = false
-	set_zoom_level(zoom_level)
+	zoom_utilisateur = clampf(float(SaveManager.settings.get("zoom_camera", 1.0)), ZOOM_MIN, ZOOM_MAX)
+	if ij != null:
+		ij.zoom = zoom_utilisateur
+	appliquer_zoom()
 	center_on_player()
 	queue_redraw()
 
@@ -188,9 +211,43 @@ func get_min_zoom() -> float:
 	return maxf(0.5, maxf(vp_sz.x / float(sim.world.pixel_w), vp_sz.y / float(sim.world.pixel_h)))
 
 
+## Camera zoom for this screen before the mouse wheel (see HAUTEUR_VUE)
+func zoom_defaut() -> float:
+	var h: float = get_viewport_rect().size.y
+	if h <= 0.0:
+		h = 768.0
+	return maxf(1.0, h / HAUTEUR_VUE)
+
+
+func appliquer_zoom() -> void:
+	if sim == null:
+		return
+	set_zoom_level(zoom_defaut() * zoom_utilisateur)
+
+
+## The wheel / keyboard zoom (1 = the screen's default), kept in the settings
+func definir_zoom_utilisateur(z: float, enregistrer: bool = true) -> void:
+	zoom_utilisateur = clampf(z, ZOOM_MIN, ZOOM_MAX)
+	if ij != null:
+		ij.zoom = zoom_utilisateur
+	appliquer_zoom()
+	if enregistrer and not is_equal_approx(float(SaveManager.settings.get("zoom_camera", 1.0)), zoom_utilisateur):
+		SaveManager.settings["zoom_camera"] = zoom_utilisateur
+		SaveManager.save_settings()
+
+
+## Mouse wheel over the map: crans > 0 zooms in. When the camera does not
+## follow the hero, the world point under the cursor stays under it.
+func zoomer(crans: int, ancre_ecran: Vector2, enregistrer: bool = true) -> void:
+	var avant: Vector2 = screen_to_world(ancre_ecran)
+	definir_zoom_utilisateur(zoom_utilisateur * pow(PAS_MOLETTE, float(crans)), enregistrer)
+	if not follow_player and camera != null:
+		camera.position = _clamp_cam_pos(camera.position + avant - screen_to_world(ancre_ecran))
+
+
 func set_zoom_level(new_zoom: float) -> void:
 	var min_z: float = get_min_zoom()
-	zoom_level = clampf(new_zoom, min_z, maxf(3.0, min_z))
+	zoom_level = clampf(new_zoom, min_z, maxf(zoom_defaut() * ZOOM_MAX, min_z))
 	if camera != null:
 		camera.zoom = Vector2(zoom_level, zoom_level)
 		camera.position = _clamp_cam_pos(camera.position)

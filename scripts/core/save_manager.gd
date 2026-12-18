@@ -19,6 +19,7 @@ var settings: Dictionary = {
 	"max_fps": 0,            # 0 = unlimited
 	"vsync": false,
 	"ui_scale": 0,           # 0 = auto (DisplaySettings.auto_scale), else 1..8
+	"zoom_camera": 1.0,      # mouse-wheel zoom, times the resolution's default
 	"smooth_motion": true,   # draw characters between simulation ticks
 	"enhanced_fx": true,     # ground shadows, effect glow, hit flashes
 	"settings_version": SETTINGS_VERSION,
@@ -28,8 +29,8 @@ var settings: Dictionary = {
 ## VSync ones saved by earlier builds
 const SETTINGS_VERSION: int = 2
 
-signal ui_scale_changed(scale: int)
-var _ui_scale: int = 1
+signal ui_scale_changed(scale: float)
+var _ui_scale: float = 1.0
 
 
 ## Values written by the options window. VB stored them by rewriting its
@@ -218,8 +219,8 @@ func _update_ui_scale() -> void:
 		win.content_scale_mode = m["mode"]
 	if not is_equal_approx(win.content_scale_factor, float(m["facteur"])):
 		win.content_scale_factor = float(m["facteur"])
-	var s: int = int(m["echelle"])
-	if s != _ui_scale:
+	var s: float = float(m["echelle"])
+	if not is_equal_approx(s, _ui_scale):
 		_ui_scale = s
 		ui_scale_changed.emit(s)
 
@@ -231,7 +232,7 @@ static func fenetre_integree() -> bool:
 
 
 ## Screen pixels per interface pixel (1 in headless runs)
-func ui_scale() -> int:
+func ui_scale() -> float:
 	return _ui_scale
 
 

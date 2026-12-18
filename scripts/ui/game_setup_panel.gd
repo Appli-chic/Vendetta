@@ -16,6 +16,8 @@ signal open_help_requested()
 signal quit_requested()
 signal about_requested()
 
+const LIGNES_FICHIERS: int = 5   # appearance / AI files visible without scrolling
+
 var param: ParamPartie = ParamPartie.new()
 var _composer: AppearanceComposer = AppearanceComposer.new()
 var _maj: bool = false   # refreshing the controls (VB: EnregistrerPerso = False)
@@ -206,6 +208,15 @@ func _liste(parent: Control, hauteur: float = 0.0) -> ItemList:
 	return l
 
 
+## Height that shows `n` rows of `l` without scrolling (font, row spacing
+## and the list's frame, from the theme it is drawn with)
+static func hauteur_lignes(l: ItemList, n: int) -> float:
+	var police: Font = l.get_theme_font("font")
+	var ligne: float = police.get_height(l.get_theme_font_size("font_size")) + float(l.get_theme_constant("v_separation"))
+	var cadre: StyleBox = l.get_theme_stylebox("panel")
+	return ceilf(ligne * float(n) + (cadre.get_minimum_size().y if cadre != null else 0.0) + 2.0)
+
+
 func _radios(parent: Control, legendes: Array, action: Callable) -> Array[CheckBox]:
 	var g := ButtonGroup.new()
 	var out: Array[CheckBox] = []
@@ -295,12 +306,15 @@ func _construire_personnage(parent: Control) -> void:
 	c.name = _t("BandeChargerPersonnage", "Charger personnage")
 	_onglets_perso.add_child(c)
 	_etiquette(c, _t("CadreSelectionnerPersonnage"))
-	# The free height goes to the character list (1 part) and to the
-	# Compétences / Bestiaire / Trésors tabs at the bottom of the card (2 parts)
+	# The free height: 1 part to the character list, 6 to the card below it.
+	# Godot shares the whole height by ratio and pins a child whose share is
+	# under its minimum, so the card must claim more than its minimum
+	# (its file list + the tabs) to get any of the free height at 720 lines
 	var hl := HBoxContainer.new()
 	hl.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	c.add_child(hl)
-	_lst_perso = _liste(hl, 110)
+	_lst_perso = _liste(hl)
+	_lst_perso.custom_minimum_size.y = hauteur_lignes(_lst_perso, 2)
 	_lst_perso.select_mode = ItemList.SELECT_MULTI   # MultiSelect = 2 (extended)
 	_lst_perso.multi_selected.connect(func(i: int, _sel: bool) -> void: _clic_perso(i))
 	_lst_perso.item_selected.connect(func(i: int) -> void: _clic_perso(i))
@@ -316,7 +330,7 @@ func _construire_personnage(parent: Control) -> void:
 	vb.add_child(_btn_supprimer)
 	_fiche = VBoxContainer.new()
 	_fiche.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	_fiche.size_flags_stretch_ratio = 2.0
+	_fiche.size_flags_stretch_ratio = 6.0
 	c.add_child(_fiche)
 	var ht := HBoxContainer.new()
 	_fiche.add_child(ht)
@@ -341,8 +355,11 @@ func _construire_personnage(parent: Control) -> void:
 	for cle in ["EtiquetteVie", "EtiquetteEnergie", "EtiquetteMagie", "EtiquetteMoral", "EtiquetteAttaque", "EtiquetteDefense"]:
 		_etiquette(g, GameDB.tr_ui(cle) + " :")
 		_lbl_carac.append(_etiquette(g, ""))
-	var he := HBoxContainer.new()
-	_fiche.add_child(he)
+	# Equipe on the name line: FrmParam must fit a 672-line view unscrolled
+	var he := ht
+	var pousse := Control.new()
+	pousse.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	he.add_child(pousse)
 	_etiquette(he, GameDB.tr_ui("EtiquetteEquipe", "Equipe") + " :")
 	_combo_equipe = OptionButton.new()
 	for i in range(param.fiefs.y):
@@ -352,11 +369,13 @@ func _construire_personnage(parent: Control) -> void:
 			param.changer_equipe(i))
 	he.add_child(_combo_equipe)
 
+	# Apparence / IA: shares the free height with the tabs below (1 part to 2)
+	# while its file list is shown, else only wraps the radio buttons
 	_onglets_fichiers = TabContainer.new()
-	_onglets_fichiers.custom_minimum_size = Vector2(0, 110)
 	_onglets_fichiers.tab_changed.connect(func(i: int) -> void:
 		if not _maj:
-			param.fichiers_selection = i)
+			param.fichiers_selection = i
+		_ajuster_onglets_fichiers())
 	_fiche.add_child(_onglets_fichiers)
 	var pa := VBoxContainer.new()
 	pa.name = _t("BandeApparencePersonnage", "Apparence")
@@ -371,7 +390,8 @@ func _construire_personnage(parent: Control) -> void:
 	_btn_apparence.text = _t("BoutonPersonnaliserApparencePersonnage", "Personnaliser")
 	_btn_apparence.pressed.connect(func() -> void: open_char_creator_requested.emit(param.nom))   # FrmApparence
 	hap.add_child(_btn_apparence)
-	_lst_fichiers_apparence = _liste(pa, 50)
+	_lst_fichiers_apparence = _liste(pa)
+	_lst_fichiers_apparence.custom_minimum_size.y = hauteur_lignes(_lst_fichiers_apparence, LIGNES_FICHIERS)
 	_lst_fichiers_apparence.item_selected.connect(func(i: int) -> void:
 		if not _maj:
 			param.choisir_apparence(true, _lst_fichiers_apparence.get_item_text(i))
@@ -384,7 +404,8 @@ func _construire_personnage(parent: Control) -> void:
 	_opt_ia = _radios(hia, [_t("ChoixIA1"), _t("ChoixIA2"), _t("ChoixIA3")], func(i: int) -> void:
 		param.choisir_ia(i)
 		_rafraichir_fiche())
-	_lst_ia = _liste(pi, 50)
+	_lst_ia = _liste(pi)
+	_lst_ia.custom_minimum_size.y = hauteur_lignes(_lst_ia, LIGNES_FICHIERS)
 	for f in GameDB.ai_player_list:
 		_lst_ia.add_item(f)
 	_lst_ia.item_selected.connect(func(i: int) -> void:
@@ -396,7 +417,8 @@ func _construire_personnage(parent: Control) -> void:
 
 	_onglets_comp = TabContainer.new()
 	_onglets_comp.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	_onglets_comp.custom_minimum_size = Vector2(0, 120)
+	_onglets_comp.size_flags_stretch_ratio = 3.0
+	_onglets_comp.custom_minimum_size = Vector2(0, 90)
 	_onglets_comp.tab_changed.connect(func(i: int) -> void:
 		if not _maj:
 			param.competences_selection = i)
@@ -689,12 +711,20 @@ func _construire_monde(parent: Control) -> void:
 	_construire_cadre_charger_monde()
 
 
+## A description (TxtDescription*): a wrapped text that scrolls in the space
+## it gets, as VB's multi-line TextBox, instead of making the panel taller
+## (Le 4e age.txt keeps its second paragraph 18 blank lines down)
 func _description(parent: Control) -> Label:
+	var defil := ScrollContainer.new()
+	defil.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	defil.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	defil.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	defil.custom_minimum_size = Vector2(200, 60)
+	parent.add_child(defil)
 	var l := Label.new()
 	l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	l.custom_minimum_size = Vector2(200, 0)
-	l.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	parent.add_child(l)
+	l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	defil.add_child(l)
 	return l
 
 
@@ -702,6 +732,11 @@ func _combo(parent: Control, nom_c: String, legende: String, action: Callable) -
 	_etiquette(parent, legende)
 	var o := OptionButton.new()
 	o.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	# Not as wide as its longest choice (the default): cut in the button, whole
+	# in its list, so two rules fit side by side in a 1024-wide view
+	o.fit_to_longest_item = false
+	o.clip_text = true
+	o.custom_minimum_size.x = 60
 	o.item_selected.connect(func(i: int) -> void:
 		if not _maj:
 			action.call(i)
@@ -765,8 +800,9 @@ func _construire_cadre_monde() -> void:
 	_cadre_carte_chargee.add_child(_img_carte)
 	_lbl_desc_carte = _description(_cadre_carte_chargee)
 	_lbl_desc_carte.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	# Two rules per row (6 lists in 3 rows): the column is wide, the screen short
 	var g2 := GridContainer.new()
-	g2.columns = 2
+	g2.columns = 4
 	_cadre_monde.add_child(g2)
 	_combo(g2, "epoque", _t("EtiquetteMondeEpoqueDepart", "Epoque de départ :"), func(i: int) -> void: param.epoque = i)
 	_combo(g2, "ressources_depart", _t("EtiquetteMondeRessourcesDepart", "Ressources de départ :"), func(i: int) -> void: param.ressource_depart = i)
@@ -1105,6 +1141,7 @@ func _rafraichir_fiche() -> void:
 			_opt_ia[i].button_pressed = i == choix_ia
 		_opt_ia[2].visible = false   # FichiersIAScripts: no IAScripts folder
 		_lst_ia.visible = choix_ia == 1
+		_ajuster_onglets_fichiers()
 		var ia: int = GameDB.ai_player_list.find(p.ai_file)
 		if ia >= 0:
 			_lst_ia.select(ia)
@@ -1266,6 +1303,13 @@ func _commencer() -> void:
 	param.remplir_config(GameConfig)
 	param.enregistrer()
 	launch_requested.emit()
+
+
+func _ajuster_onglets_fichiers() -> void:
+	var liste: ItemList = _lst_fichiers_apparence if _onglets_fichiers.current_tab == 0 else _lst_ia
+	if liste == null:   # tab_changed fires while the pages are being added
+		return
+	_onglets_fichiers.size_flags_vertical = Control.SIZE_EXPAND_FILL if liste.visible else Control.SIZE_FILL
 
 
 func _dessiner_apercu() -> void:

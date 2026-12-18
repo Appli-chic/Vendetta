@@ -7,6 +7,9 @@ var renderer: WorldRenderer
 var vendetta_hud: VendettaHUD
 
 var _hud_layer: CanvasLayer
+var menu_pause: MenuPause
+var _couche_menu: CanvasLayer
+var _pause_avant_menu: bool = false   # Jeu.EnPause when Escape opened the menu
 var _tick_accum: float = 0.0
 var _speed_mult: float = 1.0
 
@@ -29,6 +32,12 @@ func _ready() -> void:
 	vendetta_hud.quit_to_menu_requested.connect(_return_to_menu)
 	vendetta_hud.save_world_requested.connect(_quick_save)
 	_hud_layer.add_child(vendetta_hud)
+
+	# Pause menu (Escape), over the HUD
+	_couche_menu = CanvasLayer.new()
+	_couche_menu.layer = 10
+	add_child(_couche_menu)
+	_creer_menu_pause()
 
 	_launch_configured_game()
 
@@ -84,6 +93,57 @@ func _process(delta: float) -> void:
 		if _tick_accum > 0.0 or renderer.interp_alpha < 1.0:
 			renderer.figer()
 		_tick_accum = 0.0
+
+
+## Escape: the game pauses under the menu, and comes back as it was
+## (still paused if the pause button was down)
+func ouvrir_menu_pause() -> void:
+	if sim == null or menu_pause.visible:
+		return
+	_pause_avant_menu = sim.paused
+	sim.paused = true
+	vendetta_hud.radial_open = false
+	menu_pause.ouvrir(sim.campagne)
+
+
+func _fermer_menu_pause() -> void:
+	if sim != null:
+		sim.paused = _pause_avant_menu
+
+
+## Options changed in a game: what is read at the start (keys, Jeu.ini,
+## Combat.ini, Interface1024.ini...) is read again; display and sound are
+## already applied by SaveManager
+func _options_fermees(langue_changee: bool) -> void:
+	InterfaceJoueur._charger_touches()
+	GameSimulation._charger_config()
+	if vendetta_hud.ij != null:
+		vendetta_hud.ij.recharger_options()
+	if langue_changee:
+		# the menu's captions come from the new language
+		menu_pause.queue_free()
+		_creer_menu_pause()
+		menu_pause.ouvrir(sim.campagne if sim != null else false)
+
+
+func _creer_menu_pause() -> void:
+	menu_pause = MenuPause.new()
+	menu_pause.reprise.connect(_fermer_menu_pause)
+	menu_pause.sauvegarde_demandee.connect(func() -> void: _sans_menu_a_l_ecran(_quick_save))
+	menu_pause.quitter_confirme.connect(func() -> void:
+		menu_pause.hide()
+		_sans_menu_a_l_ecran(_return_to_menu))
+	menu_pause.options_fermees.connect(_options_fermees)
+	_couche_menu.add_child(menu_pause)
+
+
+## The save image (SavImageEnQuittant) is the last frame: wait for one
+## drawn without the menu
+func _sans_menu_a_l_ecran(action: Callable) -> void:
+	if GameSimulation.cfg_sav_image_en_quittant and DisplayServer.get_name() != "headless":
+		await RenderingServer.frame_post_draw
+		await RenderingServer.frame_post_draw
+	action.call()
 
 
 func _on_world_sfx_requested(effect_idx: int, wx: float, wy: float, half_ext: float) -> void:
@@ -182,6 +242,12 @@ func _unhandled_input(event: InputEvent) -> void:
 	if key == 15 and alt:  # Alt+Tab
 		return
 
+	# Pause menu: only Escape (ToucheQuitter) goes past its buttons
+	if menu_pause.visible:
+		if not kev.echo and (key == int(InterfaceJoueur.touches.get("ToucheQuitter", 1)) or kev.keycode == KEY_ESCAPE):
+			menu_pause.retour()
+		return
+
 	if vendetta_hud.windows.confirm_visible:
 		if kev.echo:
 			return
@@ -213,8 +279,10 @@ func _unhandled_input(event: InputEvent) -> void:
 	var vue: Rect2 = renderer.get_view_world_rect()
 	var action: String = ij.presser_touche(key, ctrl, shift, alt, slot >= 0, vue)
 	match action:
+		"menu_pause":
+			ouvrir_menu_pause()
 		"zoom":
-			renderer.set_zoom_level(ij.zoom)
+			renderer.definir_zoom_utilisateur(ij.zoom)
 		"conseil":
 			vendetta_hud.messages.show_tip()
 		"plein_ecran":
@@ -235,7 +303,7 @@ func _unhandled_input(event: InputEvent) -> void:
 ## Direction keys of Touches.ini (-1 = disabled by default)
 func _physics_process(_delta: float) -> void:
 	var ij: InterfaceJoueur = vendetta_hud.ij if vendetta_hud != null else null
-	if ij == null or sim == null or ij.afficher_dialogue:
+	if ij == null or sim == null or ij.afficher_dialogue or menu_pause.visible:
 		return
 	var t: Dictionary = InterfaceJoueur.touches
 	ij.touches_direction(InterfaceJoueur.touche_enfoncee(int(t.get("ToucheDirectionHaut", -1))),

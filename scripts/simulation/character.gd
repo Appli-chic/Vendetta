@@ -4317,7 +4317,9 @@ func charger_sauvegarde(d: Dictionary) -> void:
 	female = bool(d.get("female", false))
 	if d.has("equipe"):
 		fief_id = int(d["equipe"])  # NumeroFief = Val(Equipe)
-	choose_appearance = bool(d.get("choose_appearance", not (d.get("appearance_files", []) as Array).is_empty()))
+	# Files without the key: a hero with layers was customised (Personnalisée);
+	# the race's DefinirApparence (set by changer_race_personnage) still wins
+	choose_appearance = bool(d.get("choose_appearance", choose_appearance or (d.get("appearance_files", []) as Array).is_empty()))
 	var af: Array = d.get("appearance_files", [])
 	if not af.is_empty():
 		appearance_files.clear()

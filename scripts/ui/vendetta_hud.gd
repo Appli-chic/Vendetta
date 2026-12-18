@@ -268,7 +268,7 @@ func _build_offset_x() -> float:
 
 ## The 24 px cursors of Curseurs/ArrowCursor, enlarged by the interface scale
 ## (the OS draws hardware cursors at screen pixels, not interface pixels)
-func _build_hw_cursors(echelle: int) -> void:
+func _build_hw_cursors(echelle: float) -> void:
 	_cursor_textures.clear()
 	_last_hw_cursor = -1
 	if _tex_cursor == null:
@@ -279,12 +279,13 @@ func _build_hw_cursors(echelle: int) -> void:
 	var n_cur: int = int(c_img.get_width()) / 24
 	for ci in range(n_cur):
 		var sub: Image = c_img.get_region(Rect2i(ci * 24, 0, 24, mini(24, c_img.get_height())))
-		if echelle > 1:
-			sub.resize(sub.get_width() * echelle, sub.get_height() * echelle, Image.INTERPOLATE_NEAREST)
+		var cote: int = roundi(24.0 * echelle)
+		if cote > 24:
+			sub.resize(cote, roundi(float(sub.get_height()) * echelle), Image.INTERPOLATE_NEAREST)
 		_cursor_textures.append(ImageTexture.create_from_image(sub))
 
 
-func _on_ui_scale_changed(echelle: int) -> void:
+func _on_ui_scale_changed(echelle: float) -> void:
 	var cur: int = _cur_cursor
 	_build_hw_cursors(echelle)
 	_apply_hw_cursor(cur)
@@ -528,15 +529,19 @@ func _gui_input(event: InputEvent) -> void:
 			_attaquer_terrain()
 			return
 
-		# Mouse wheel: radial rotation, status bar threshold, else window scrolling
+		# Mouse wheel: radial rotation, status bar threshold, window scrolling
+		# over the interface; over the map it zooms the camera (VB scrolled the
+		# windows wherever the mouse was)
 		if mb.pressed and (mb.button_index == MOUSE_BUTTON_WHEEL_UP or mb.button_index == MOUSE_BUTTON_WHEEL_DOWN):
 			var z_dir: int = 1 if mb.button_index == MOUSE_BUTTON_WHEEL_UP else -1
 			if radial_open:
 				radial_angles[radial_cat] = fmod(radial_angles[radial_cat] + 1.57 * float(z_dir) + TAU, TAU)
 			elif _bar_hover_idx >= 0:
 				ij.molette_barre_statut(_bar_hover_idx, z_dir)
-			else:
+			elif _sur_interface or renderer == null:
 				windows.handle_mouse_wheel(_mouse_pos, z_dir)
+			else:
+				renderer.zoomer(z_dir, _mouse_pos)
 			return
 
 		# Release of a press that started on the terrain (over the interface it is
