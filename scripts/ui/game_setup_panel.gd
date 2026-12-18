@@ -792,7 +792,8 @@ func _construire_cadre_fiefs() -> void:
 		l.custom_minimum_size.x = d[1]
 	var defil := ScrollContainer.new()
 	defil.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	defil.custom_minimum_size = Vector2(0, 120)
+	# Grows with the screen; the floor keeps FrmParam within a 720-high view
+	defil.custom_minimum_size = Vector2(0, 90)
 	_cadre_fiefs.add_child(defil)
 	var lignes := VBoxContainer.new()
 	lignes.size_flags_horizontal = Control.SIZE_EXPAND_FILL

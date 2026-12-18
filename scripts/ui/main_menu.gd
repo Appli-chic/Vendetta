@@ -16,6 +16,7 @@ static var _apres_partie: bool = false  # CmdCommencer_Click ends with "Load Me"
 
 var _composer: AppearanceComposer = AppearanceComposer.new()
 var _setup_panel: GameSetupPanel
+var _fond: TextureRect
 var _char_creator: CharacterCreator
 var _races_modal: InfoRacesWindow
 var _options_modal: OptionsWindow
@@ -42,6 +43,7 @@ func _ready() -> void:
 		Input.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
 	_afficher = afficher_chargement()   # FrmChargement.Form_Load
 	_build_ui()
+	get_viewport().size_changed.connect(_choisir_fond)
 	VendettaAudio.play_music_mood("Menu", false)
 	if _apres_partie:
 		_apres_partie = false
@@ -60,25 +62,6 @@ func _notification(what: int) -> void:
 		_setup_panel.enregistrer()
 
 
-func _unhandled_input(event: InputEvent) -> void:
-	if event is InputEventKey:
-		var kev: InputEventKey = event
-		if kev.pressed and not kev.echo and kev.alt_pressed and (kev.keycode == KEY_ENTER or kev.keycode == KEY_KP_ENTER):
-			_toggle_fullscreen()
-
-
-func _toggle_fullscreen() -> void:
-	if DisplayServer.get_name() == "headless" or Engine.is_embedded_in_editor():
-		return
-	var win: Window = get_window()
-	if win == null:
-		return
-	var to_fs: bool = not (win.mode == Window.MODE_FULLSCREEN or win.mode == Window.MODE_EXCLUSIVE_FULLSCREEN)
-	win.mode = Window.MODE_FULLSCREEN if to_fs else Window.MODE_WINDOWED
-	SaveManager.settings["fullscreen"] = to_fs
-	SaveManager.save_settings()
-
-
 ## FrmChargement.Afficher as Form_Load reads it ("0": FrmParam opens at once)
 static func afficher_chargement() -> bool:
 	return SaveManager.lire_ini(GameDB.lang_dir + FICHIER_MENU).get_int(SECTION_MENU, "Afficher", 0) != 0
@@ -91,18 +74,33 @@ func _definir_afficher(valeur: bool) -> void:
 	SaveManager.save_settings()
 
 
+func _choisir_fond() -> void:
+	if _fond == null or not is_instance_valid(_fond):
+		return
+	var largeur: float = get_viewport_rect().size.x
+	var nom: String = "Fond1600"
+	for l in [640, 800, 1024, 1280]:
+		if largeur <= float(l):
+			nom = "Fond%d" % l
+			break
+	var tex: Texture2D = _composer.get_tex(nom)
+	if tex == null:
+		tex = _composer.get_tex("Fond1024")
+	if tex != null and _fond.texture != tex:
+		_fond.texture = tex
+
+
 func _build_ui() -> void:
 	for ch in get_children():
 		ch.queue_free()
 
-	# Backdrop of the MDI window (Fond1024)
-	var bg := TextureRect.new()
-	bg.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	bg.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
-	var bg_tex: Texture2D = _composer.get_tex("Fond1024")
-	if bg_tex != null:
-		bg.texture = bg_tex
-	add_child(bg)
+	# Backdrop of the MDI window (Fond640 ... Fond1600, the one drawn for the
+	# closest screen width, as each VB resolution had its own)
+	_fond = TextureRect.new()
+	_fond.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_fond.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
+	add_child(_fond)
+	_choisir_fond()
 
 	# FrmChargement (Chargement.png centred in the dark MDI workspace)
 	_chargement_frame = Control.new()
@@ -124,14 +122,20 @@ func _build_ui() -> void:
 	ch_bg.texture = _composer.get_tex("Chargement")
 	_carte.add_child(ch_bg)
 
-	# FrmParam
+	# FrmParam, in a scroll area for screens shorter than the form
+	var defil := ScrollContainer.new()
+	defil.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	defil.offset_left = 14.0
+	defil.offset_top = 44.0
+	defil.offset_right = -14.0
+	defil.offset_bottom = -14.0
+	defil.visible = false
+	add_child(defil)
 	_setup_panel = GameSetupPanel.new()
-	_setup_panel.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	_setup_panel.offset_left = 14.0
-	_setup_panel.offset_top = 44.0
-	_setup_panel.offset_right = -14.0
-	_setup_panel.offset_bottom = -14.0
+	_setup_panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_setup_panel.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	_setup_panel.visible = false
+	_setup_panel.visibility_changed.connect(func() -> void: defil.visible = _setup_panel.visible)
 	_setup_panel.launch_requested.connect(_on_launch_game)
 	_setup_panel.closed.connect(_show_chargement)
 	_setup_panel.open_char_creator_requested.connect(_open_char_creator)
@@ -140,7 +144,7 @@ func _build_ui() -> void:
 	_setup_panel.open_help_requested.connect(_open_help_modal)
 	_setup_panel.quit_requested.connect(_quitter)
 	_setup_panel.about_requested.connect(_open_apropos_modal)
-	add_child(_setup_panel)
+	defil.add_child(_setup_panel)
 
 	# MDIFrmMain menu bar, over both forms
 	_barre = PanelContainer.new()

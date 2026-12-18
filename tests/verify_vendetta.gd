@@ -25,6 +25,7 @@ func _run_all() -> void:
 	_test_interface_joueur()
 	_test_messages_et_scripts()
 	_test_options_et_stastistiques()
+	await _test_affichage()
 	_test_param_partie()
 	_test_audio_system()
 	_test_gameplay_fixes()
@@ -783,6 +784,103 @@ func _test_options_et_stastistiques() -> void:
 	SaveManager.save_settings()
 	SaveManager.recharger_options()
 
+
+
+func _test_affichage() -> void:
+	print("[5f] Screen sizes, pixel scale, smooth motion, builders on top, effect glow...")
+	# Auto scale: the largest whole factor leaving a 1024 x 672 interface
+	_assert(DisplaySettings.auto_scale(Vector2i(1920, 1080)) == 1, "1920x1080 -> x1")
+	_assert(DisplaySettings.auto_scale(Vector2i(2560, 1440)) == 2, "2560x1440 -> x2")
+	_assert(DisplaySettings.auto_scale(Vector2i(3440, 1440)) == 2, "3440x1440 -> x2")
+	_assert(DisplaySettings.auto_scale(Vector2i(3440, 1371)) == 2, "3440x1440 maximized window -> x2")
+	_assert(DisplaySettings.auto_scale(Vector2i(3840, 2160)) == 3, "3840x2160 -> x3")
+	_assert(DisplaySettings.auto_scale(Vector2i(800, 600)) == 1, "Small windows stay at x1")
+	_assert(DisplaySettings.scale_for(Vector2i(1920, 1080), 4) == 2, "A manual factor is capped to keep 640x480")
+	_assert(DisplaySettings.scale_for(Vector2i(1920, 1080), 2) == 2, "A manual factor that fits is kept")
+	var tailles: Array[Vector2i] = DisplaySettings.window_sizes(Vector2i(2560, 1440))
+	_assert(tailles.has(Vector2i(2560, 1440)) and tailles.has(Vector2i(1920, 1080)) and not tailles.has(Vector2i(3840, 2160)), "Window sizes fit the screen and include it (%s)" % str(tailles))
+	_assert(DisplaySettings.window_sizes(Vector2i(1700, 1000)).back() == Vector2i(1700, 1000), "An unusual screen size is offered too")
+	_assert(OptionsJeu.resolutions()[0] == Vector2i.ZERO, "ComboResolution starts with Automatique")
+	# Automatique: whole-factor scale; a chosen resolution: rendered at that
+	# size and stretched to the window / screen, shape kept
+	var auto_m: Dictionary = DisplaySettings.mode_affichage(Vector2i(3440, 1440), Vector2i.ZERO, 0)
+	_assert(auto_m["mode"] == Window.CONTENT_SCALE_MODE_DISABLED and auto_m["facteur"] == 2.0, "Automatique on 3440x1440: x2 (%s)" % str(auto_m))
+	var fixe: Dictionary = DisplaySettings.mode_affichage(Vector2i(3440, 1440), Vector2i(1280, 720), 0)
+	_assert(fixe["mode"] == Window.CONTENT_SCALE_MODE_CANVAS_ITEMS and fixe["taille"] == Vector2i(1280, 720) and fixe["facteur"] == 1.0 and fixe["echelle"] == 2,
+		"1280x720 on a 3440x1440 screen: rendered at 1280x720, shown x2 (%s)" % str(fixe))
+	_assert(DisplaySettings.mode_affichage(Vector2i(3440, 1440), Vector2i(2560, 1440), 3)["echelle"] == 1, "2560x1440 on 3440x1440: x1, the pixel size option is ignored")
+	_assert(DisplaySettings.taille_fenetre(Vector2i(1920, 1080), Vector2i(3440, 1408)) == Vector2i(1920, 1080), "A window that fits takes the resolution")
+	_assert(DisplaySettings.taille_fenetre(Vector2i(3440, 1440), Vector2i(3440, 1408)) == Vector2i(3363, 1408), "A window too big for the screen shrinks, same shape")
+	_assert(int(SaveManager.settings.get("settings_version", 0)) == SaveManager.SETTINGS_VERSION, "Settings carry their version")
+
+	var sim := GameSimulation.new()
+	sim.setup_custom_world(GameConfig)
+	var r := WorldRenderer.new()
+	get_tree().root.add_child(r)
+	r.bind_simulation(sim)
+	var p: VendettaCharacter = sim.get_player()
+	# Smooth motion: drawn between the positions before and after a tick
+	r._lisser = true
+	var depart := Vector2(p.x, p.y)
+	r.avant_tick()
+	p.x += 10.0
+	r.interp_alpha = 0.5
+	_assert(r.position_affichee(p).is_equal_approx(depart + Vector2(5.0, 0.0)), "Halfway through a tick, drawn halfway (%s)" % str(r.position_affichee(p)))
+	r.interp_alpha = 1.0
+	_assert(r.position_affichee(p).is_equal_approx(Vector2(p.x, p.y)), "At the end of the tick, drawn where the simulation is")
+	r.interp_alpha = 0.5
+	p.x += 400.0
+	_assert(r.position_affichee(p).is_equal_approx(Vector2(p.x, p.y)), "A teleport is not lerped")
+	r.figer()
+	_assert(r.position_affichee(p).is_equal_approx(Vector2(p.x, p.y)), "Paused: drawn where the simulation is")
+	r._lisser = false
+	r.avant_tick()
+	p.x -= 410.0
+	r.interp_alpha = 0.5
+	_assert(r.position_affichee(p).is_equal_approx(Vector2(p.x, p.y)), "Smooth motion off: raw positions")
+	r._lisser = true
+
+	# Builders are drawn over the house they are building (MaisonEnConstruction)
+	var h: VendettaBuilding = sim.houses[p.id]
+	h.x = int(p.x)
+	h.y = int(p.y)
+	h.max_hp = 100
+	h.hp = 40.0
+	h.built = false
+	p.target_house_id = h.id
+	p.action = 6
+	_assert(r._chantier_de(p) == h, "Building (action 6): on the site")
+	p.action = 7
+	_assert(r._chantier_de(p) == h, "Walking to build (action 7): on the site")
+	h.built = true
+	_assert(r._chantier_de(p) == h, "Repairing a damaged house: on the site")
+	h.hp = 100.0
+	_assert(r._chantier_de(p) == null, "A finished, full-life house is no building site")
+	h.built = false
+	h.hp = 40.0
+	p.action = 0
+	_assert(r._chantier_de(p) == null, "Standing still: not building")
+
+	# Hit flash after a tick that cost life
+	r._effets = true
+	r.avant_tick()
+	p.hp = maxf(1.0, p.hp - 5.0)
+	r.avant_tick()
+	_assert(r._flashs.has(p.get_instance_id()), "Losing life starts a hit flash")
+	r._suivre_flashs(1.0)
+	_assert(not r._flashs.has(p.get_instance_id()), "The flash ends")
+
+	# Effect glow: fire glows orange
+	var brasier: int = -1
+	for i in range(GameDB.effects.size()):
+		if str(GameDB.effects[i].get("file", "")).begins_with("Brasier"):
+			brasier = i
+	_assert(brasier >= 0, "Brasier effect found")
+	if brasier >= 0:
+		var lueur: Color = r._couleur_lueur(brasier)
+		_assert(lueur.a > 0.1 and lueur.r > lueur.b, "Brasier glows warm (%s)" % str(lueur))
+	r.queue_free()
+	await get_tree().process_frame
 
 
 func _test_messages_et_scripts() -> void:

@@ -13,12 +13,23 @@ var settings: Dictionary = {
 	"sfx_volume_db": -4.0,
 	"default_speed": 10,
 	"auto_restore_threshold": 0.5,
-	"window_width": 1024,
-	"window_height": 768,
-	"fullscreen": false,
-	"max_fps": 60,
-	"vsync": true,
+	"window_width": 0,       # windowed size; 0 = maximized on the current screen
+	"window_height": 0,
+	"fullscreen": true,      # borderless at the screen's native resolution
+	"max_fps": 0,            # 0 = unlimited
+	"vsync": false,
+	"ui_scale": 0,           # 0 = auto (DisplaySettings.auto_scale), else 1..8
+	"smooth_motion": true,   # draw characters between simulation ticks
+	"enhanced_fx": true,     # ground shadows, effect glow, hit flashes
+	"settings_version": SETTINGS_VERSION,
 }
+
+## 2: native resolution / unlimited FPS defaults replace the 1024x768, 60 FPS,
+## VSync ones saved by earlier builds
+const SETTINGS_VERSION: int = 2
+
+signal ui_scale_changed(scale: int)
+var _ui_scale: int = 1
 
 
 ## Values written by the options window. VB stored them by rewriting its
@@ -66,7 +77,19 @@ func lire_ini(fichier: String) -> VendettaIni:
 func _ready() -> void:
 	DirAccess.make_dir_recursive_absolute(CHARS_DIR)
 	DirAccess.make_dir_recursive_absolute(WORLDS_DIR)
+	if DisplayServer.get_name() != "headless":
+		get_window().size_changed.connect(_update_ui_scale)
 	load_settings()
+
+
+## Alt+Enter anywhere: full screen <-> window
+func _input(event: InputEvent) -> void:
+	if event is InputEventKey:
+		var k: InputEventKey = event
+		if k.pressed and not k.echo and k.alt_pressed and (k.keycode == KEY_ENTER or k.keycode == KEY_KP_ENTER):
+			settings["fullscreen"] = not bool(settings.get("fullscreen", true))
+			save_settings()
+			get_viewport().set_input_as_handled()
 
 
 func load_settings() -> void:
@@ -75,6 +98,13 @@ func load_settings() -> void:
 		for k in settings.keys():
 			if cfg.has_section_key("vendetta", str(k)):
 				settings[k] = cfg.get_value("vendetta", str(k), settings[k])
+		if not cfg.has_section_key("vendetta", "settings_version") or int(settings["settings_version"]) < SETTINGS_VERSION:
+			settings["window_width"] = 0
+			settings["window_height"] = 0
+			settings["fullscreen"] = true
+			settings["max_fps"] = 0
+			settings["vsync"] = false
+			settings["settings_version"] = SETTINGS_VERSION
 		options_ini.clear()
 		if cfg.has_section("options_ini"):
 			for k in cfg.get_section_keys("options_ini"):
@@ -115,34 +145,94 @@ func save_settings() -> void:
 
 
 func apply_display_settings() -> void:
-	Engine.max_fps = clampi(int(settings.get("max_fps", 60)), 0, 1000)
+	Engine.max_fps = maxi(0, int(settings.get("max_fps", 0)))
 	if DisplayServer.get_name() == "headless":
 		return
 	DisplayServer.window_set_vsync_mode(
-		DisplayServer.VSYNC_ENABLED if bool(settings.get("vsync", true)) else DisplayServer.VSYNC_DISABLED
+		DisplayServer.VSYNC_ENABLED if bool(settings.get("vsync", false)) else DisplayServer.VSYNC_DISABLED
 	)
-	if Engine.is_embedded_in_editor():
+	var win: Window = get_window()
+	if win == null:
+		return
+	if not Engine.is_embedded_in_editor():
+		_apply_window_mode(win)
+	_update_ui_scale()
+
+
+## "Résolution" chosen in the options; ZERO = Automatique
+func resolution() -> Vector2i:
+	return Vector2i(int(settings.get("window_width", 0)), int(settings.get("window_height", 0)))
+
+
+## Full screen always covers the whole screen (Linux cannot switch the
+## monitor's video mode): a chosen resolution is then rendered and stretched
+## to it by _update_ui_scale. In a window, the window takes that size.
+func _apply_window_mode(win: Window) -> void:
+	if bool(settings.get("fullscreen", true)):
+		if win.mode != Window.MODE_FULLSCREEN and win.mode != Window.MODE_EXCLUSIVE_FULLSCREEN:
+			win.mode = Window.MODE_FULLSCREEN
+		return
+	var res: Vector2i = resolution()
+	if res.x <= 0 or res.y <= 0:
+		if win.mode != Window.MODE_MAXIMIZED:
+			win.mode = Window.MODE_MAXIMIZED
+		return
+	var etait_fenetre: bool = win.mode == Window.MODE_WINDOWED
+	if not etait_fenetre:
+		win.mode = Window.MODE_WINDOWED
+	_redimensionner(win, res)
+	if not etait_fenetre:
+		# Leaving full screen / maximized, the window manager restores the old
+		# size a moment later: size it again once that is done
+		await get_tree().create_timer(0.2).timeout
+		if is_instance_valid(win) and win.mode == Window.MODE_WINDOWED and resolution() == res:
+			_redimensionner(win, res)
+
+
+func _redimensionner(win: Window, res: Vector2i) -> void:
+	var usable: Rect2i = DisplayServer.screen_get_usable_rect(DisplayServer.window_get_current_screen())
+	var taille: Vector2i = DisplaySettings.taille_fenetre(res, usable.size)
+	if win.size != taille:
+		win.size = taille
+	if usable.size.x > 0 and usable.size.y > 0:
+		win.position = usable.position + ((usable.size - taille) / 2).max(Vector2i.ZERO)
+
+
+## How the game is scaled in the window (DisplaySettings.mode_affichage);
+## runs again on every resize
+func _update_ui_scale() -> void:
+	if DisplayServer.get_name() == "headless":
 		return
 	var win: Window = get_window()
 	if win == null:
 		return
-	if bool(settings.get("fullscreen", false)):
-		if win.mode != Window.MODE_FULLSCREEN and win.mode != Window.MODE_EXCLUSIVE_FULLSCREEN:
-			win.mode = Window.MODE_FULLSCREEN
-	else:
-		if win.mode != Window.MODE_WINDOWED:
-			win.mode = Window.MODE_WINDOWED
-		var req_w: int = clampi(int(settings.get("window_width", 1024)), 640, 7680)
-		var req_h: int = clampi(int(settings.get("window_height", 768)), 480, 4320)
-		var target_sz := Vector2i(req_w, req_h)
-		if win.size != target_sz:
-			win.size = target_sz
-			var scr: int = DisplayServer.window_get_current_screen()
-			var usable: Rect2i = DisplayServer.screen_get_usable_rect(scr)
-			if usable.size.x > 0 and usable.size.y > 0:
-				var px: int = usable.position.x + maxi(0, (usable.size.x - req_w) / 2)
-				var py: int = usable.position.y + maxi(0, (usable.size.y - req_h) / 2)
-				win.position = Vector2i(px, py)
+	# project.godot keeps canvas_items / expand (1024 x 768) for headless runs
+	# and the first frame; a real window is set up here
+	var m: Dictionary = DisplaySettings.mode_affichage(win.size, resolution(), int(settings.get("ui_scale", 0)))
+	if m["mode"] == Window.CONTENT_SCALE_MODE_CANVAS_ITEMS:
+		win.content_scale_aspect = Window.CONTENT_SCALE_ASPECT_KEEP
+		win.content_scale_stretch = Window.CONTENT_SCALE_STRETCH_FRACTIONAL
+		if win.content_scale_size != m["taille"]:
+			win.content_scale_size = m["taille"]
+	if win.content_scale_mode != m["mode"]:
+		win.content_scale_mode = m["mode"]
+	if not is_equal_approx(win.content_scale_factor, float(m["facteur"])):
+		win.content_scale_factor = float(m["facteur"])
+	var s: int = int(m["echelle"])
+	if s != _ui_scale:
+		_ui_scale = s
+		ui_scale_changed.emit(s)
+
+
+## The game runs inside the editor's Game tab: Godot then ignores full screen
+## and window size requests (the editor owns that window)
+static func fenetre_integree() -> bool:
+	return Engine.is_embedded_in_editor()
+
+
+## Screen pixels per interface pixel (1 in headless runs)
+func ui_scale() -> int:
+	return _ui_scale
 
 
 # ---------- Persistent Characters ----------

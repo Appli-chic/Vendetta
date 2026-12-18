@@ -24,6 +24,11 @@ static func _t(cle: String, defaut: String = "") -> String:
 	return GameDB.tr_ui(cle, defaut).replace("&", "").replace("\n", " ")
 
 
+## Captions of the controls the port adds (no Fenetre_Options.ini key)
+static func _tl(fr: String, en: String) -> String:
+	return en if GameDB.lang_idx == 1 else fr
+
+
 func _ready() -> void:
 	custom_minimum_size = Vector2(720, 0)
 
@@ -210,8 +215,10 @@ func _remplir_cadres() -> void:
 	var jeu: VendettaIni = SaveManager.lire_ini("Jeu.ini")
 	# 0 Jeu
 	_curseur(0, "SliderVitesse", "Vitesse :", jeu.get_int("Jeu", "VitesseMin", 5), jeu.get_int("Jeu", "VitesseMax", 30), func(x: int) -> String: return str(x))
-	_curseur(0, "SliderFPS", "FPS Max :", jeu.get_int("Jeu", "FPSMin", 5), jeu.get_int("Jeu", "FPSMax", 60), func(x: int) -> String: return str(x))
-	_case(0, "CheckAffichageRapide", "Désactiver la limite de FPS")
+	# FPSMax (60) was the VB timer's ceiling; the port can go to any refresh rate
+	var fps_max: int = maxi(jeu.get_int("Jeu", "FPSMax", 60), maxi(360, ceili(DisplaySettings.refresh_rate())))
+	_curseur(0, "SliderFPS", _tl("FPS max :", "Max FPS:"), jeu.get_int("Jeu", "FPSMin", 5), fps_max, func(x: int) -> String: return str(x))
+	_case(0, "CheckAffichageRapide", _tl("FPS illimités", "Unlimited FPS"))
 	var langues: VendettaIni = SaveManager.lire_ini("Langues.ini")
 	var noms: Array = []
 	for i in range(1, langues.get_int("Langues", "NombreLangues", 2) + 1):
@@ -221,13 +228,35 @@ func _remplir_cadres() -> void:
 	_curseur(1, "SliderRegle0", _t("EtiquetteRegle1"), 0, 20, func(x: int) -> String: return str(x * 10) + " " + _t("EtiquettePourcent", "%"))
 	_case(1, "CheckRegles1", _t("EtiquetteRegle2"))
 	_case(1, "CheckAfficherProjectiles", _t("EtiquettePersonnagesProjectiles"))
-	# 2 Affichage
+	# 2 Affichage: the resolution is what the game renders; full screen
+	# stretches it to the whole screen. Applied at once (VB asked for a restart).
+	var ecran: Vector2i = DisplaySettings.screen_size()
+	if SaveManager.fenetre_integree():
+		var note := Label.new()
+		note.text = _tl("Le jeu tourne dans l'onglet Jeu de l'éditeur Godot : le plein écran et la taille de la fenêtre n'y changent rien. Désactivez « Intégrer le jeu à la prochaine exécution » dans l'onglet Jeu, ou lancez le jeu hors de l'éditeur.",
+			"The game runs in the Godot editor's Game tab: full screen and window size have no effect there. Turn off \"Embed Game on Next Play\" in the Game tab, or run the game outside the editor.")
+		note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		note.custom_minimum_size = Vector2(480, 0)
+		note.add_theme_color_override("font_color", Color(0.95, 0.45, 0.2))
+		_cadres[2].add_child(note)
+	_case(2, "CheckModeFenetre", _tl("Plein écran", "Full screen"))
 	var res: Array = []
 	for r in OptionsJeu.resolutions():
-		res.append("%d * %d" % [r.x, r.y])
-	_liste(2, "ComboResolution", _t("EtiquetteResolutionsAffichage"), res)
-	_case(2, "CheckModeFenetre", _t("EtiquetteModeFenetre"))
+		if r == Vector2i.ZERO:
+			res.append(_tl("Automatique (pixels nets)", "Automatic (sharp pixels)"))
+		elif r == ecran:
+			res.append("%d * %d (%s)" % [r.x, r.y, _tl("écran", "screen")])
+		else:
+			res.append("%d * %d" % [r.x, r.y])
+	_liste(2, "ComboResolution", _tl("Résolution :", "Resolution:"), res)
+	var echelles: Array = [_tl("Automatique", "Automatic")]
+	for e in range(1, DisplaySettings.max_scale(ecran) + 1):
+		echelles.append("x%d" % e)
+	_controles["ComboEchelleInterface"] = _liste(2, "ComboEchelleInterface", _tl("Taille des pixels :", "Pixel size:"), echelles)
+	_case(2, "CheckVSync", _tl("Synchronisation verticale (limite les FPS à l'écran)", "Vertical sync (caps FPS to the screen)"))
 	_case(2, "CheckOptimiserAffichage", _t("EtiquetteOptimiserAffichage"))
+	_case(2, "CheckMouvementsFluides", _tl("Mouvements fluides entre les tours de jeu", "Smooth movement between game ticks"))
+	_case(2, "CheckEffetsGraphiques", _tl("Effets graphiques (ombres, lueurs des sorts, impacts)", "Graphic effects (shadows, spell glow, hit flashes)"))
 	# 3 Interface
 	for d in [["CheckAfficherMessageModeAuto", "EtiquetteInterfaceModeAuto"], ["CheckAfficherInfosBulles", "EtiquetteInterfaceInfoBulles"],
 			["CheckAfficherFPS", "EtiquetteInterfaceFPS"], ["CheckAfficherAction", "EtiquetteInterfaceActions"],
@@ -298,7 +327,7 @@ func _remplir_cadres() -> void:
 	var docs: VendettaIni = SaveManager.lire_ini("Documents.ini")
 	_liste(11, "ComboNavigateurWeb", _t("EtiquetteNavigateurWeb"), [docs.get_str("Documents", "LogicielIExplorer", "IExplorer"), docs.get_str("Documents", "LogicielFireFox", "FireFox")])
 	_bouton(11, _t("BoutonConsulterStastistiques"), func() -> void: DocumentsStastistiques.afficher(self))
-	for nom in ["CheckAffichageRapide", "CheckMessagesAfficher", "CheckAfficherFantomes0", "CheckEnregistrerStastistiques"]:
+	for nom in ["CheckAffichageRapide", "ComboResolution", "CheckMessagesAfficher", "CheckAfficherFantomes0", "CheckEnregistrerStastistiques"]:
 		_etats_dependants(nom)
 
 
@@ -314,6 +343,10 @@ func _etats_dependants(nom: String) -> void:
 		"CheckAffichageRapide":
 			if _controles.has("SliderFPS"):
 				_controles["SliderFPS"].visible = not bool(_valeurs["CheckAffichageRapide"])
+		"ComboResolution":
+			# The pixel size only applies to the automatic resolution
+			if _controles.has("ComboEchelleInterface"):
+				(_controles["ComboEchelleInterface"] as OptionButton).disabled = int(_valeurs["ComboResolution"]) != 0
 		"CheckMessagesAfficher":
 			for k in ["CheckMessagesAfficherConseil", "CheckMessagesAfficherVie", "CheckMessagesAfficherBestiaire",
 					"CheckMessagesAfficherArgent", "CheckMessagesAfficherObjets", "CheckMessagesAfficherRessources",

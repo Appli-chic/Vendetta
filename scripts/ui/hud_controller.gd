@@ -75,9 +75,14 @@ func _process(delta: float) -> void:
 		var steps: int = 0
 		while _tick_accum >= step_dt and steps < 6:
 			_tick_accum -= step_dt
+			renderer.avant_tick()
 			sim.step_tick()
 			steps += 1
+		# How far into the next tick this frame is drawn (smooth motion)
+		renderer.interp_alpha = clampf(_tick_accum / step_dt, 0.0, 1.0)
 	else:
+		if _tick_accum > 0.0 or renderer.interp_alpha < 1.0:
+			renderer.figer()
 		_tick_accum = 0.0
 
 

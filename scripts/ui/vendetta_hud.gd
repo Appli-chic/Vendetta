@@ -78,6 +78,7 @@ func _ready() -> void:
 		get_viewport().size_changed.connect(_sync_viewport_size)
 	mouse_filter = Control.MOUSE_FILTER_STOP
 	_load_assets()
+	SaveManager.ui_scale_changed.connect(_on_ui_scale_changed)
 	_build_end_buttons()
 	if DisplayServer.get_name() != "headless":
 		Input.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
@@ -90,6 +91,13 @@ func _vp_w() -> float:
 
 func _vp_h() -> float:
 	return maxf(480.0, size.y if size.y > 0.0 else get_viewport_rect().size.y)
+
+
+## A position of the 1024 x 768 layout (Interface1024.ini) on the current
+## screen: what sits in the right / bottom half keeps its distance to that edge
+func _ancrer(p: Vector2) -> Vector2:
+	return Vector2(p.x + (_vp_w() - SCREEN_W if p.x > SCREEN_W * 0.5 else 0.0),
+		p.y + (_vp_h() - SCREEN_H if p.y > SCREEN_H * 0.5 else 0.0))
 
 
 func _sync_viewport_size() -> void:
@@ -118,14 +126,7 @@ func _load_assets() -> void:
 	_tex_vic_en = composer.get_tex("Fenetres/VictoireDefaiteEN")
 	_tex_gold = composer.get_tex("Ressources/Or")
 
-	_cursor_textures.clear()
-	if _tex_cursor != null:
-		var c_img: Image = _tex_cursor.get_image()
-		if c_img != null:
-			var n_cur: int = int(c_img.get_width()) / 24
-			for ci in range(n_cur):
-				var sub: Image = c_img.get_region(Rect2i(ci * 24, 0, 24, mini(24, c_img.get_height())))
-				_cursor_textures.append(ImageTexture.create_from_image(sub))
+	_build_hw_cursors(SaveManager.ui_scale())
 
 	_build_list = [-1]
 	for bi in GameDB.buildings_sorted:
@@ -263,6 +264,30 @@ func _depl_offset_x(army_selected: bool) -> float:
 
 func _build_offset_x() -> float:
 	return lerp(0.0, -80.0, _build_slide)
+
+
+## The 24 px cursors of Curseurs/ArrowCursor, enlarged by the interface scale
+## (the OS draws hardware cursors at screen pixels, not interface pixels)
+func _build_hw_cursors(echelle: int) -> void:
+	_cursor_textures.clear()
+	_last_hw_cursor = -1
+	if _tex_cursor == null:
+		return
+	var c_img: Image = _tex_cursor.get_image()
+	if c_img == null:
+		return
+	var n_cur: int = int(c_img.get_width()) / 24
+	for ci in range(n_cur):
+		var sub: Image = c_img.get_region(Rect2i(ci * 24, 0, 24, mini(24, c_img.get_height())))
+		if echelle > 1:
+			sub.resize(sub.get_width() * echelle, sub.get_height() * echelle, Image.INTERPOLATE_NEAREST)
+		_cursor_textures.append(ImageTexture.create_from_image(sub))
+
+
+func _on_ui_scale_changed(echelle: int) -> void:
+	var cur: int = _cur_cursor
+	_build_hw_cursors(echelle)
+	_apply_hw_cursor(cur)
 
 
 func _apply_hw_cursor(cur_idx: int) -> void:
@@ -742,7 +767,7 @@ func _draw() -> void:
 	if ij.affiche("BoutonsConstruire"):
 		_draw_build_bar(p)
 	if InterfaceJoueur.afficher_message_mode_auto and p.is_ai:  # Afficher_ModeAuto
-		VendettaMessages.afficher_texte(self, font, InterfaceJoueur.mode_auto_position, GameDB.tr_iface("MessageModeAutoMessage", "Mode#Auto"), InterfaceJoueur.mode_auto_couleur)
+		VendettaMessages.afficher_texte(self, font, _ancrer(InterfaceJoueur.mode_auto_position), GameDB.tr_iface("MessageModeAutoMessage", "Mode#Auto"), InterfaceJoueur.mode_auto_couleur)
 	_draw_info_and_menu_buttons()
 
 	# 3. Windows, radial buttons, interface effects, dialogue, confirmation
@@ -836,7 +861,7 @@ func _draw_age_and_fps(font: Font, p: VendettaCharacter) -> void:
 	if ij.affiche("Epoques") and f != null and f.age >= 0 and f.age < GameDB.fief_ages.size():
 		draw_string(font, Vector2(_vp_w() * 0.5 + 16.0, 14.0), str(GameDB.fief_ages[f.age].get("name", "")), HORIZONTAL_ALIGNMENT_LEFT, 160, 12, Color(0.55, 0.55, 0.55))
 	if InterfaceJoueur.afficher_fps:  # Afficher_FPS
-		VendettaMessages.afficher_texte(self, font, InterfaceJoueur.fps_position, GameDB.tr_iface("FPSMessage", "FPS : ") + str(int(Engine.get_frames_per_second())), InterfaceJoueur.fps_couleur)
+		VendettaMessages.afficher_texte(self, font, _ancrer(InterfaceJoueur.fps_position), GameDB.tr_iface("FPSMessage", "FPS : ") + str(int(Engine.get_frames_per_second())), InterfaceJoueur.fps_couleur)
 
 
 func _draw_hotbar_and_temp_effects(font: Font, p: VendettaCharacter) -> void:

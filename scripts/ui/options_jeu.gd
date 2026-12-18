@@ -24,9 +24,7 @@ const CHAMPS: Dictionary = {
 	"SliderRegle0": ["Jeu.ini", "Jeu", "Regle1", "x10"],
 	"CheckRegles1": ["Jeu.ini", "Jeu", "Regle2", "int"],
 	"CheckAfficherProjectiles": ["Jeu.ini", "Jeu", "AfficherProjectiles", "bool"],
-	# Affichage
-	"ComboResolution": ["Ecran.ini", "Ecran", "Resolution", "plus1"],
-	"CheckModeFenetre": ["Ecran.ini", "Ecran", "ModeFenetre", "inv"],
+	# Affichage (ComboResolution and CheckModeFenetre live in the port's settings)
 	"CheckOptimiserAffichage": [LANGUE + "Terrain.ini", "Terrains", "TerrainOptimise", "bool"],
 	# Terrain
 	"CheckTerrainAnime": [LANGUE + "Terrain.ini", "Terrains", "TerrainAnime", "bool"],
@@ -85,8 +83,9 @@ const CHAMPS: Dictionary = {
 }
 
 ## Controls whose click shows "Redémarrez le jeu..." (LblRedemarrer)
-const REDEMARRER: Array[String] = ["CheckAfficherProjectiles", "CheckModeFenetre", "CheckOuverturePort",
-	"CheckRegles1", "CheckReseauActif", "CheckTerrainAnime", "ComboLangues", "ComboResolution",
+## (the display ones apply at once in the port)
+const REDEMARRER: Array[String] = ["CheckAfficherProjectiles", "CheckOuverturePort",
+	"CheckRegles1", "CheckReseauActif", "CheckTerrainAnime", "ComboLangues",
 	"OptionLecteurMusique1"]
 
 
@@ -123,7 +122,17 @@ static func charger() -> Dictionary:
 	v["CheckJouerBruitages"] = bool(SaveManager.settings.get("sfx_enabled", true))
 	v["CheckJouerMusiques"] = bool(SaveManager.settings.get("music_enabled", true))
 	v["ComboLangues"] = int(SaveManager.settings.get("language", 0))
-	v["CheckModeFenetre"] = bool(SaveManager.settings.get("fullscreen", false))
+	v["CheckModeFenetre"] = bool(SaveManager.settings.get("fullscreen", true))
+	var taille := Vector2i(int(SaveManager.settings.get("window_width", 0)), int(SaveManager.settings.get("window_height", 0)))
+	v["ComboResolution"] = maxi(0, resolutions().find(taille))
+	v["ComboEchelleInterface"] = clampi(int(SaveManager.settings.get("ui_scale", 0)), 0, DisplaySettings.MAX_SCALE)
+	v["CheckVSync"] = bool(SaveManager.settings.get("vsync", false))
+	v["CheckMouvementsFluides"] = bool(SaveManager.settings.get("smooth_motion", true))
+	v["CheckEffetsGraphiques"] = bool(SaveManager.settings.get("enhanced_fx", true))
+	var fps: int = int(SaveManager.settings.get("max_fps", 0))
+	v["CheckAffichageRapide"] = fps <= 0
+	if fps > 0:
+		v["SliderFPS"] = fps
 	v["CheckAfficherDegats"] = SaveManager.afficher_degats()
 	if not v["CheckEnregistrerStastistiques"]:
 		v["CheckAfficherStastistiquesEnQuittant"] = false
@@ -155,22 +164,24 @@ static func appliquer(v: Dictionary) -> void:
 	SaveManager.settings["sfx_enabled"] = bool(v.get("CheckJouerBruitages", true))
 	SaveManager.settings["music_enabled"] = bool(v.get("CheckJouerMusiques", true))
 	SaveManager.settings["language"] = int(v.get("ComboLangues", 0))
-	SaveManager.settings["fullscreen"] = bool(v.get("CheckModeFenetre", false))
-	SaveManager.settings["max_fps"] = 0 if bool(v.get("CheckAffichageRapide", false)) else int(v.get("SliderFPS", 60))
-	var res: Vector2i = resolution(int(v.get("ComboResolution", 2)))
-	if res != Vector2i.ZERO:
-		SaveManager.settings["window_width"] = res.x
-		SaveManager.settings["window_height"] = res.y
+	SaveManager.settings["fullscreen"] = bool(v.get("CheckModeFenetre", true))
+	SaveManager.settings["max_fps"] = 0 if bool(v.get("CheckAffichageRapide", true)) else int(v.get("SliderFPS", 60))
+	var res: Vector2i = resolution(int(v.get("ComboResolution", 0)))
+	SaveManager.settings["window_width"] = res.x
+	SaveManager.settings["window_height"] = res.y
+	SaveManager.settings["ui_scale"] = int(v.get("ComboEchelleInterface", 0))
+	SaveManager.settings["vsync"] = bool(v.get("CheckVSync", false))
+	SaveManager.settings["smooth_motion"] = bool(v.get("CheckMouvementsFluides", true))
+	SaveManager.settings["enhanced_fx"] = bool(v.get("CheckEffetsGraphiques", true))
 	SaveManager.save_settings()
 	SaveManager.recharger_options()
 
 
-## Ecran.ini resolutions (ComboResolution)
+## Window sizes of ComboResolution: index 0 (ZERO) is "maximized", then the
+## sizes that fit on this screen (VB listed Ecran.ini's five 4:3 modes)
 static func resolutions() -> Array[Vector2i]:
-	var ini: VendettaIni = SaveManager.lire_ini("Ecran.ini")
-	var out: Array[Vector2i] = []
-	for i in range(1, ini.get_int("Ecran", "NombreResolution", 0) + 1):
-		out.append(Vector2i(ini.get_int("Resolution_%d" % i, "Largeur", 0), ini.get_int("Resolution_%d" % i, "Hauteur", 0)))
+	var out: Array[Vector2i] = [Vector2i.ZERO]
+	out.append_array(DisplaySettings.window_sizes())
 	return out
 
 

@@ -102,10 +102,11 @@ func get_decor_tex(decor_type: int) -> Texture2D:
 	return get_tex("Decors/" + str(GameDB.decors[decor_type].get("image", "")))
 
 
-func draw_character(canvas: CanvasItem, c: VendettaCharacter, screen_pos: Vector2, alpha: float = 1.0, water_clip_y: int = 0) -> void:
+## teinte: modulate of every layer (above 1 brightens, for the hit flash)
+func draw_character(canvas: CanvasItem, c: VendettaCharacter, screen_pos: Vector2, alpha: float = 1.0, water_clip_y: int = 0, teinte: Color = Color.WHITE) -> void:
 	var col: int = 1 if c.walk_step == 3 else clampi(c.walk_step, 0, 2)
 	var row: int = clampi(c.facing - 1, 0, 3)
-	var mod := Color(1.0, 1.0, 1.0, alpha)
+	var mod := Color(teinte.r, teinte.g, teinte.b, alpha)
 
 	var mount_tex: Texture2D = null
 	var mount_fg: bool = false

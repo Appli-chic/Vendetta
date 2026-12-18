@@ -26,6 +26,34 @@ var _water_anim_frame: int = 0
 var _water_anim_dir: int = 1
 var _water_anim_timer: float = 0.0
 
+# ---- Smooth motion: the simulation moves characters 10 times a second (Vitesse);
+# between two ticks they are drawn on the line from their previous position
+var interp_alpha: float = 1.0          # fraction of the current tick elapsed
+var _pos_precedentes: Dictionary = {}  # instance id -> Vector2 before the last tick
+const SAUT_MAX: float = 128.0          # farther in one tick = a teleport, not lerped
+var _lisser: bool = true               # SaveManager "smooth_motion"
+
+# ---- Graphic effects the original did not have (SaveManager "enhanced_fx")
+var _effets: bool = true
+var _maillage_ombre: ArrayMesh         # soft ellipse under characters
+var _maillage_halo: ArrayMesh          # soft disc added over spell effects
+var _couche_lueurs: _CoucheLueurs      # additive layer drawing the halos
+var _couleurs_lueurs: Dictionary = {}  # effect index -> Color (a = strength)
+var _pv_vus: Dictionary = {}           # instance id -> hp at the last tick
+var _flashs: Dictionary = {}           # instance id -> seconds of hit flash left
+const DUREE_FLASH: float = 0.16
+var _temps: float = 0.0
+
+
+## Additive child layer (drawn after the world, so halos light what is under them)
+class _CoucheLueurs extends Node2D:
+	var renderer: WorldRenderer
+
+	func _draw() -> void:
+		if renderer != null:
+			renderer._dessiner_lueurs(self)
+
+
 var _bouton_terrain: int = -1  # button pressed on the terrain
 var _press_screen: Vector2 = Vector2.ZERO  # SourisTemp
 var _selection_armee: bool = false  # SelectionArmee
@@ -42,6 +70,98 @@ func _ready() -> void:
 	_plaine_tex = composer.get_tex("Terrains/Plaine")
 	_res_tex = composer.get_tex("Decors/Ressources")
 	_treasures_tex = composer.get_tex("Decors/Tresors")
+	_maillage_ombre = _creer_disque(Color.BLACK, [Vector2(0.0, 1.0), Vector2(0.6, 0.7), Vector2(1.0, 0.0)])
+	_maillage_halo = _creer_disque(Color.WHITE, [Vector2(0.0, 0.8), Vector2(0.35, 0.55), Vector2(0.7, 0.18), Vector2(1.0, 0.0)])
+	_couche_lueurs = _CoucheLueurs.new()
+	_couche_lueurs.renderer = self
+	var additif := CanvasItemMaterial.new()
+	additif.blend_mode = CanvasItemMaterial.BLEND_MODE_ADD
+	_couche_lueurs.material = additif
+	add_child(_couche_lueurs)
+	appliquer_reglages()
+
+
+## Reads the graphic options (the options window is only reachable from the menu)
+func appliquer_reglages() -> void:
+	_lisser = bool(SaveManager.settings.get("smooth_motion", true))
+	_effets = bool(SaveManager.settings.get("enhanced_fx", true))
+	if _couche_lueurs != null:
+		_couche_lueurs.visible = _effets
+
+
+## Unit disc (radius 1) as a triangle fan with alpha falling off by rings:
+## anneaux = [Vector2(radius, alpha), ...] from the centre outwards
+static func _creer_disque(couleur: Color, anneaux: Array) -> ArrayMesh:
+	const SEGMENTS: int = 24
+	var sommets := PackedVector2Array()
+	var couleurs := PackedColorArray()
+	var anneau := func(r: float, i: int) -> Vector2:
+		var a: float = TAU * float(i) / float(SEGMENTS)
+		return Vector2(cos(a), sin(a)) * r
+	var teinte := func(alpha: float) -> Color:
+		return Color(couleur.r, couleur.g, couleur.b, alpha)
+	for k in range(anneaux.size() - 1):
+		var r0: float = anneaux[k].x
+		var r1: float = anneaux[k + 1].x
+		var c0: Color = teinte.call(anneaux[k].y)
+		var c1: Color = teinte.call(anneaux[k + 1].y)
+		for i in range(SEGMENTS):
+			var a0: Vector2 = anneau.call(r0, i)
+			var b0: Vector2 = anneau.call(r0, i + 1)
+			var a1: Vector2 = anneau.call(r1, i)
+			var b1: Vector2 = anneau.call(r1, i + 1)
+			sommets.append_array([a0, a1, b1])
+			couleurs.append_array([c0, c1, c1])
+			if r0 > 0.0:
+				sommets.append_array([a0, b1, b0])
+				couleurs.append_array([c0, c1, c0])
+	var tableaux: Array = []
+	tableaux.resize(Mesh.ARRAY_MAX)
+	tableaux[Mesh.ARRAY_VERTEX] = sommets
+	tableaux[Mesh.ARRAY_COLOR] = couleurs
+	var m := ArrayMesh.new()
+	m.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, tableaux)
+	return m
+
+
+# ------------------------------------------------------------ smooth motion
+## Called by the game loop just before each simulation tick
+## Also starts the hit flash of whoever lost life in the previous tick (shown
+## with the interpolated positions, which are one tick behind as well)
+func avant_tick() -> void:
+	if sim == null:
+		return
+	var pos: Dictionary = {}
+	for c in sim.characters:
+		var id: int = c.get_instance_id()
+		pos[id] = Vector2(c.x, c.y)
+		if _effets and not c.is_projectile:
+			var avant = _pv_vus.get(id)
+			if avant != null and c.hp < float(avant) - 0.5 and c.alive:
+				_flashs[id] = DUREE_FLASH
+			_pv_vus[id] = c.hp
+	_pos_precedentes = pos
+
+
+## While paused, the previous positions become the current ones, so resuming
+## does not draw everyone one tick back
+func figer() -> void:
+	_pos_precedentes.clear()
+	interp_alpha = 1.0
+
+
+## Where to draw a character this frame
+func position_affichee(c: VendettaCharacter) -> Vector2:
+	var cur := Vector2(c.x, c.y)
+	if not _lisser or interp_alpha >= 1.0:
+		return cur
+	var prev = _pos_precedentes.get(c.get_instance_id())
+	if prev == null:
+		return cur
+	var p: Vector2 = prev
+	if p.distance_squared_to(cur) > SAUT_MAX * SAUT_MAX:
+		return cur
+	return p.lerp(cur, interp_alpha)
 
 
 func bind_simulation(p_sim: GameSimulation) -> void:
@@ -215,12 +335,27 @@ func _process(delta: float) -> void:
 	if follow_player:
 		var p: VendettaCharacter = sim.get_player()
 		if p != null:
-			var target: Vector2 = _clamp_cam_pos(Vector2(p.x + float(p.width) * 0.5, p.y + float(p.height) * 0.5))
-			camera.position = _clamp_cam_pos(camera.position.lerp(target, clampf(delta * 10.0, 0.0, 1.0)))
+			var pp: Vector2 = position_affichee(p)
+			var target: Vector2 = _clamp_cam_pos(pp + Vector2(float(p.width), float(p.height)) * 0.5)
+			# Exponential follow, the same at 30 or 1000 FPS
+			camera.position = _clamp_cam_pos(camera.position.lerp(target, 1.0 - exp(-10.0 * delta)))
 	else:
 		camera.position = _clamp_cam_pos(camera.position)
 
+	_temps += delta
+	_suivre_flashs(delta)
 	queue_redraw()
+	if _couche_lueurs != null and _couche_lueurs.visible:
+		_couche_lueurs.queue_redraw()
+
+
+func _suivre_flashs(delta: float) -> void:
+	for k in _flashs.keys():
+		var t: float = float(_flashs[k]) - delta
+		if t <= 0.0:
+			_flashs.erase(k)
+		else:
+			_flashs[k] = t
 
 
 ## Terrain mouse handling of FrmMoteur2D.MoteurJeu. A press starts on the
@@ -338,6 +473,20 @@ func _police_degats() -> Font:
 	return _police_degats_cache
 
 
+## The house `c` is building or repairing (on its way, action 7, or at the
+## entry, action 6), or null: the renderer then draws `c` over that house
+## instead of Y-sorting it. h.under_construction is not used: deplacement3
+## clears it on every tick the builder moves.
+func _chantier_de(c: VendettaCharacter) -> VendettaBuilding:
+	if c.action != 6 and c.action != 7:
+		return null
+	var h: VendettaBuilding = sim.get_house(c.target_house_id)
+	# ClSurPerso.MaisonEnConstruction: Visible And Not (Construit And Vie = MaxVie)
+	if h == null or not h.is_visible() or (h.built and h.get_vie() == float(h.max_hp)):
+		return null
+	return h
+
+
 func _get_viewport_world_rect() -> Rect2:
 	var vr: Rect2 = get_view_world_rect()
 	return Rect2(vr.position - Vector2(128.0, 128.0), vr.size + Vector2(256.0, 256.0))
@@ -417,16 +566,28 @@ func _draw() -> void:
 	var fief_joueur: int = sim.characters[sim.no_perso].fief_id if sim.no_perso >= 0 and sim.no_perso < sim.characters.size() else -1
 	for c in sim.characters:
 		if c.is_projectile:
+			if c.alive:
+				var ppos: Vector2 = position_affichee(c)
+				if view_rect.intersects(Rect2(ppos, Vector2(float(c.width), float(c.height)))):
+					draw_list.append({"sort_y": ppos.y + float(c.height), "kind": 2, "obj": c, "pos": ppos})
 			continue
 		var visible_or_ghost: bool = c.is_visible() \
 			and (c.alive or (sim.nopersos.has(c.id) and GameSimulation.cfg_afficher_fantomes) \
 				or (GameSimulation.cfg_afficher_fantomes_pnj and c.fief_id == fief_joueur)) \
 			and (not c.is_summon or c.alive)
-		if visible_or_ghost and view_rect.intersects(Rect2(c.x - 16.0, c.y - 16.0, float(c.width + 32), float(c.height + 32))):
-			draw_list.append({"sort_y": c.y + float(c.height), "kind": 2, "obj": c})
-	for pr in sim.projectiles:
-		if pr.alive and view_rect.intersects(Rect2(pr.x, pr.y, float(pr.width), float(pr.height))):
-			draw_list.append({"sort_y": pr.y + float(pr.height), "kind": 2, "obj": pr})
+		if not visible_or_ghost:
+			continue
+		var pos: Vector2 = position_affichee(c)
+		if view_rect.intersects(Rect2(pos.x - 16.0, pos.y - 16.0, float(c.width + 32), float(c.height + 32))):
+			var sort_y: float = pos.y + float(c.height)
+			# VB draws every building before every character (Afficher_Batiments
+			# then Afficher_Persos); the port Y-sorts, which hides a builder
+			# standing at the entry inside the footprint. Lift the builder just
+			# past the bottom of the building it works on.
+			var chantier: VendettaBuilding = _chantier_de(c)
+			if chantier != null:
+				sort_y = maxf(sort_y, float(chantier.y + chantier.height) + 0.5)
+			draw_list.append({"sort_y": sort_y, "kind": 2, "obj": c, "pos": pos})
 
 	draw_list.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
 		return float(a["sort_y"]) < float(b["sort_y"])
@@ -460,7 +621,7 @@ func _draw() -> void:
 		elif kind == 1:
 			_draw_house(item["obj"], font)
 		else:
-			_draw_character_entity(item["obj"], p, font)
+			_draw_character_entity(item["obj"], p, font, item["pos"])
 
 	# 6c. Afficher_Etat_Travail (white progress bar above active player or occupied building)
 	if p != null:
@@ -525,7 +686,7 @@ func _draw() -> void:
 	if GameSimulation.cfg_commentaires_afficher:
 		for c in sim.characters:
 			if c.speech_text != "" and c.alive:
-				var ancre := Vector2(c.x, c.y) + GameSimulation.cfg_commentaires_decalage
+				var ancre := position_affichee(c) + GameSimulation.cfg_commentaires_decalage
 				if ancre.x > view_rect.position.x and ancre.x < view_rect.end.x and ancre.y > view_rect.position.y and ancre.y < view_rect.end.y:
 					VendettaMessages.afficher_texte(self, font, ancre, c.speech_text, GameSimulation.cfg_commentaires_couleur)
 
@@ -558,42 +719,123 @@ func _draw_house(h: VendettaBuilding, _font: Font) -> void:
 		_draw_hp_bar(float(h.x), float(h.y + h.height + 1), float(h.width), 4.0, h.effective_hp(), float(h.max_hp))
 
 
-func _draw_character_entity(c: VendettaCharacter, player: VendettaCharacter, font: Font) -> void:
-	var feet := Vector2(c.x + float(c.width) * 0.5, c.y + float(c.height) - 3.0)
-	if c.is_player:
-		var pcol := Color(1.0, 1.0, 1.0, 0.9)  # Idle = White
-		if c.is_in_combat():
-			pcol = Color(1.0, 0.1, 0.1, 0.95)  # Combat = Red
-		elif not c.is_idle():
-			pcol = Color(0.0, 0.15, 0.85, 0.95)  # Moving/Working = Blue
-		draw_arc(feet, 11.0, 0.0, TAU, 20, pcol, 1.5)
-	elif ij != null and ij.armee_selectionnee and ij.soldats_selectionnes.has(c.id):
-		draw_arc(feet, 10.0, 0.0, TAU, 20, Color(0.2, 0.9, 1.0, 0.9), 1.5)
-	elif player != null and player.action == VendettaCharacter.ACTION_ATTACK_CHAR and player.target_char_id == c.id:
-		draw_arc(feet, 11.0, 0.0, TAU, 20, Color(1.0, 0.2, 0.2, 0.9), 1.5)
+func _draw_character_entity(c: VendettaCharacter, player: VendettaCharacter, _font: Font, pos: Vector2) -> void:
+	var feet := Vector2(pos.x + float(c.width) * 0.5, pos.y + float(c.height) - 3.0)
 
 	var water_clip: int = 0
 	if not c.effective_flying() and c.alive:
 		var w_off: Vector2i = sim.world.water_offset_at(c.x + float(c.width) * 0.5, c.y + float(c.height) - 6.0)
 		water_clip = w_off.y
 
+	# Soft ground shadow (not for ghosts, projectiles, or feet in the water);
+	# a flying creature's shadow stays on the ground below it, smaller
+	if _effets and c.alive and not c.is_projectile and water_clip <= 0:
+		var vole: bool = c.effective_flying()
+		var rx: float = float(c.width) * (0.32 if vole else 0.42)
+		var centre: Vector2 = feet + Vector2(0.0, 14.0 if vole else 1.0)
+		draw_mesh(_maillage_ombre, null, Transform2D(0.0, Vector2(rx, maxf(3.0, rx * 0.36)), 0.0, centre),
+			Color(1.0, 1.0, 1.0, 0.22 if vole else 0.38))
+
+	if c.is_player:
+		var pcol := Color(1.0, 1.0, 1.0, 0.9)  # Idle = White
+		if c.is_in_combat():
+			pcol = Color(1.0, 0.1, 0.1, 0.95)  # Combat = Red
+		elif not c.is_idle():
+			pcol = Color(0.0, 0.15, 0.85, 0.95)  # Moving/Working = Blue
+		draw_arc(feet, 11.0, 0.0, TAU, 32, pcol, 1.5, true)
+	elif ij != null and ij.armee_selectionnee and ij.soldats_selectionnes.has(c.id):
+		draw_arc(feet, 10.0, 0.0, TAU, 32, Color(0.2, 0.9, 1.0, 0.9), 1.5, true)
+	elif player != null and player.action == VendettaCharacter.ACTION_ATTACK_CHAR and player.target_char_id == c.id:
+		draw_arc(feet, 11.0, 0.0, TAU, 32, Color(1.0, 0.2, 0.2, 0.9), 1.5, true)
+
 	var alpha: float = 1.0 if c.alive else 0.45
-	composer.draw_character(self, c, Vector2(c.x, c.y), alpha, water_clip)
+	var teinte := Color.WHITE
+	var flash = _flashs.get(c.get_instance_id())
+	if flash != null:
+		# Hit: the sprite brightens towards white-red, then fades back
+		var k: float = clampf(float(flash) / DUREE_FLASH, 0.0, 1.0)
+		teinte = Color(1.0 + 2.2 * k, 1.0 + 1.1 * k, 1.0 + 1.1 * k)
+	composer.draw_character(self, c, pos, alpha, water_clip, teinte)
 
 	# 3 compact bars BELOW character when < max (HP green/red, Attack red, Defense blue)
 	if c.alive and not c.is_projectile:
-		var by_off: float = c.y + float(c.height) + 1.0
+		var by_off: float = pos.y + float(c.height) + 1.0
 		if c.hp < float(c.bonus_max_hp):
-			_draw_hp_bar(c.x, by_off, float(c.width), 3.0, c.hp, float(c.bonus_max_hp))
+			_draw_hp_bar(pos.x, by_off, float(c.width), 3.0, c.hp, float(c.bonus_max_hp))
 			by_off += 4.0
 		if c.attack < float(c.bonus_max_attack):
-			_draw_hp_bar(c.x, by_off, float(c.width), 3.0, c.attack, float(c.bonus_max_attack), Color(0.95, 0.1, 0.1))
+			_draw_hp_bar(pos.x, by_off, float(c.width), 3.0, c.attack, float(c.bonus_max_attack), Color(0.95, 0.1, 0.1))
 			by_off += 4.0
 		if c.defense < float(c.bonus_max_defense):
-			_draw_hp_bar(c.x, by_off, float(c.width), 3.0, c.defense, float(c.bonus_max_defense), Color(0.15, 0.45, 1.0))
+			_draw_hp_bar(pos.x, by_off, float(c.width), 3.0, c.defense, float(c.bonus_max_defense), Color(0.15, 0.45, 1.0))
 	elif not c.alive and c.action == VendettaCharacter.ACTION_RESURRECT:
-		_draw_hp_bar(c.x, c.y - 6.0, float(c.width), 3.0, 100.0 - c.resurrection_timer, 100.0, Color(0.95, 0.95, 1.0))
+		_draw_hp_bar(pos.x, pos.y - 6.0, float(c.width), 3.0, 100.0 - c.resurrection_timer, 100.0, Color(0.95, 0.95, 1.0))
 
+
+# ------------------------------------------------------------ effect glow
+## Additive halos under the bright spell / fire effects (_CoucheLueurs._draw)
+func _dessiner_lueurs(couche: CanvasItem) -> void:
+	if sim == null or not _effets:
+		return
+	var vue: Rect2 = _get_viewport_world_rect()
+	for ve in sim.effects:
+		if not ve.active:
+			continue
+		var lueur: Color = _couleur_lueur(ve.effect_idx)
+		if lueur.a <= 0.0:
+			continue
+		var ed: Dictionary = GameDB.effects[ve.effect_idx]
+		var ew: float = float(ed.get("width", 48))
+		var eh: float = float(ed.get("height", 48))
+		# A pool of light on the ground around the effect's base, wider than tall
+		var rayon: float = maxf(ew, eh) * 1.1
+		var centre := Vector2(float(ve.x) + ew * 0.5, float(ve.y) + eh * 0.82)
+		if not vue.intersects(Rect2(centre - Vector2(rayon, rayon), Vector2(rayon, rayon) * 2.0)):
+			continue
+		# Rises and fades with the animation, with a slight flicker
+		var t: float = clampf(ve.temps / maxf(1.0, float(ve.nombre_etapes)), 0.0, 1.0)
+		var enveloppe: float = sin(PI * minf(1.0, t * 1.4 + 0.15))
+		var vacille: float = 0.9 + 0.1 * sin(_temps * 23.0 + float(ve.x) * 0.37)
+		var force: float = lueur.a * enveloppe * vacille
+		couche.draw_mesh(_maillage_halo, null, Transform2D(0.0, Vector2(rayon, rayon * 0.6), 0.0, centre),
+			Color(lueur.r, lueur.g, lueur.b, force))
+
+
+## Halo colour of an effect from its own sprite sheet: the hue of its bright
+## pixels, and a strength that grows with how bright and saturated they are
+## (fire and magic glow, a dark claw mark hardly does)
+func _couleur_lueur(idx: int) -> Color:
+	if _couleurs_lueurs.has(idx):
+		return _couleurs_lueurs[idx]
+	var resultat := Color(0.0, 0.0, 0.0, 0.0)
+	var tex: Texture2D = composer.get_effect_tex(idx)
+	var img: Image = tex.get_image() if tex != null else null
+	if img != null:
+		if img.is_compressed():
+			img.decompress()
+		var somme := Vector3.ZERO
+		var poids: float = 0.0
+		var n: int = 0
+		var pas_x: int = maxi(1, img.get_width() / 160)
+		var pas_y: int = maxi(1, img.get_height() / 48)
+		for y in range(0, img.get_height(), pas_y):
+			for x in range(0, img.get_width(), pas_x):
+				var px: Color = img.get_pixel(x, y)
+				if px.a < 0.5:
+					continue
+				n += 1
+				var v: float = maxf(px.r, maxf(px.g, px.b))
+				var w: float = v * v * v * (0.35 + px.s)  # bright, colourful pixels set the hue
+				somme += Vector3(px.r, px.g, px.b) * w
+				poids += w
+		if n > 0 and poids > 0.0:
+			var c: Vector3 = somme / poids
+			var m: float = maxf(c.x, maxf(c.y, c.z))
+			if m > 0.0:
+				c /= m
+			resultat = Color(c.x, c.y, c.z, clampf(poids / float(n) * 0.6, 0.0, 0.34))
+	_couleurs_lueurs[idx] = resultat
+	return resultat
 
 
 func _draw_hp_bar(bx: float, by: float, bw: float, bh: float, cur: float, max_v: float, fill_col: Color = Color.TRANSPARENT) -> void:
@@ -628,7 +870,8 @@ func _draw_player_work_bar(p: VendettaCharacter) -> void:
 		var r: int = p.current_resource
 		match p.action:
 			2:
-				_draw_hp_bar(p.x, p.y - 5.0, float(p.width), 5.0, p.get_ressource(r), p.get_max_ressources(r), Color.WHITE)
+				var pp: Vector2 = position_affichee(p)
+				_draw_hp_bar(pp.x, pp.y - 5.0, float(p.width), 5.0, p.get_ressource(r), p.get_max_ressources(r), Color.WHITE)
 			102:
 				_draw_hp_bar(float(h.x), float(h.y) - 5.0, float(h.width), 5.0, p.get_ressource(r), p.get_max_ressources(r), Color.WHITE)
 				var mp: int = int(VB.res(r).get("raw_material", -1))
