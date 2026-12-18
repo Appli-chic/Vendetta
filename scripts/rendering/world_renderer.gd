@@ -940,21 +940,42 @@ func _draw_player_work_bar(p: VendettaCharacter) -> void:
 		_draw_vertical_bar(float(h.x + h.width), float(h.y), 5.0, float(h.height), h.get_stock(), h.max_stock, Color.WHITE)
 
 
-## AffTemps.Afficher: tiles of Largeur x Hauteur anchored to the world, so
-## the pattern scrolls with the terrain; nothing when the period has no image
+## AffTemps.Afficher. The Temps images are a screen door (12.5 to 50 % of
+## the pixels solid, the rest holes) that VB tiled at 1:1 to darken the
+## world; scaled by the zoom each dot became a visible grid. The same
+## darkening is drawn as one flat tint: the dots' mean colour, as opaque as
+## the share of the image they cover.
 func dessiner_temps(canvas: CanvasItem, indice: int, zone: Rect2) -> void:
 	var liste: Array = GameSimulation.cfg_temps.get("temps", [])
 	if indice < 0 or indice >= liste.size() or not bool(liste[indice]["afficher"]):
 		return
-	var tex: Texture2D = composer.get_tex("Temps/" + str(liste[indice]["image"]))
-	if tex == null:
-		return
-	var l: float = float(GameSimulation.cfg_temps.get("largeur", 512))
-	var h: float = float(GameSimulation.cfg_temps.get("hauteur", 512))
-	var x: float = floorf(zone.position.x / l) * l
-	while x < zone.end.x:
-		var y: float = floorf(zone.position.y / h) * h
-		while y < zone.end.y:
-			canvas.draw_texture_rect(tex, Rect2(x, y, l, h), false)
-			y += h
-		x += l
+	var teinte: Color = teinte_temps(str(liste[indice]["image"]))
+	if teinte.a > 0.0:
+		canvas.draw_rect(zone, teinte)
+
+
+static var _teintes_temps: Dictionary = {}
+
+## Mean colour of a Temps image's solid pixels, alpha = their share
+func teinte_temps(image: String) -> Color:
+	if _teintes_temps.has(image):
+		return _teintes_temps[image]
+	var teinte := Color(0, 0, 0, 0)
+	var tex: Texture2D = composer.get_tex("Temps/" + image)
+	var im: Image = tex.get_image() if tex != null else null
+	if im != null and not im.is_empty():
+		if im.is_compressed():
+			im.decompress()
+		var somme := Color(0, 0, 0, 0)
+		var pleins: int = 0
+		for y in im.get_height():
+			for x in im.get_width():
+				var c: Color = im.get_pixel(x, y)
+				if c.a > 0.5:
+					somme += c
+					pleins += 1
+		if pleins > 0:
+			teinte = Color(somme.r / pleins, somme.g / pleins, somme.b / pleins,
+				float(pleins) / float(im.get_width() * im.get_height()))
+	_teintes_temps[image] = teinte
+	return teinte

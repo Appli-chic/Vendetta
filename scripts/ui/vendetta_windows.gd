@@ -1245,7 +1245,7 @@ func _draw_win_resources(canvas: CanvasItem, font: Font, wp: Vector2, p: Vendett
 		var lbl: String = ("%s : %d" % [GameDB.tr_ui("EtiquettePrix", "Prix"), int(rd.get("sell_price", 1))]) if in_trade else (str(rd.get("name", "")) + " :")
 		canvas.draw_string(font, wp + Vector2(32.0, ry + 12.0), lbl, HORIZONTAL_ALIGNMENT_LEFT, 72, 11, COL_INK)
 		_draw_res_icon(canvas, wp + Vector2(104.0, ry - 6.0), ri)
-		canvas.draw_string(font, wp + Vector2(136.0, ry + 12.0), "%d/%d" % [int(p.get_resource(ri)), int(p.max_resources())], HORIZONTAL_ALIGNMENT_LEFT, 48, 10, COL_INK)
+		canvas.draw_string(font, wp + Vector2(136.0, ry + 12.0), "%d/%d" % [int(p.get_resource(ri)), int(p.max_resources(ri))], HORIZONTAL_ALIGNMENT_LEFT, 48, 10, COL_INK)
 		canvas.draw_line(wp + Vector2(32.0, ry + 18.0), wp + Vector2(248.0, ry + 18.0), COL_INK, 1.0)
 		if bool(rd.get("edible", false)):
 			_draw_sprite(canvas, _tex_action, wp + Vector2(184.0, ry - 6.0), 0, 0 if p.alive else 1, 24, 24)

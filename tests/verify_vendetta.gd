@@ -1467,6 +1467,33 @@ func _test_scenes_instantiation() -> void:
 		var avant: bool = vhud.ij.boutons_infos[0]
 		gw_inst._unhandled_input(kb)
 		_assert(vhud.ij.boutons_infos[0] != avant, "Key B through hud_controller toggles window 0")
+		# Temps: a flat tint as dark as the dithered image (no dot grid)
+		var t_soir: Color = gw_inst.renderer.teinte_temps("Soir1")
+		var t_nuit: Color = gw_inst.renderer.teinte_temps("Nuit")
+		_assert(is_equal_approx(t_soir.a, 0.125) and is_equal_approx(t_nuit.a, 0.5), "Temps tints cover as the dithered images did (%s, %s)" % [str(t_soir), str(t_nuit)])
+		_assert(t_nuit.v < t_soir.v, "The night tint is darker than the evening's")
+		# Each resource row shows its own maximum (they grow with the skills)
+		var pj: VendettaCharacter = gw_inst.sim.get_player()
+		pj.max_resources_arr[1] += 3
+		_assert(pj.max_resources(1) == pj.max_resources(0) + 3.0, "Resources have their own maximum")
+		pj.max_resources_arr[1] -= 3
+		# Build button tooltip: what the building makes, red when out of reach
+		var bt_fab: int = -1
+		for bi in range(GameDB.buildings.size()):
+			if not (GameDB.buildings[bi].get("crafted_objects", []) as Array).is_empty():
+				bt_fab = bi
+				break
+		_assert(bt_fab >= 0, "Some building makes objects")
+		if bt_fab >= 0:
+			var nb_fab: int = (GameDB.buildings[bt_fab]["crafted_objects"] as Array).size()
+			var lf: Array[String] = VendettaHUD.lignes_fabrication(bt_fab, gw_inst.sim.get_player(), -1)
+			_assert(lf.size() == nb_fab + 2, "The tooltip lists the %d objects it makes (got %d lines)" % [nb_fab, lf.size() - 2])
+			var tous_rouges := true
+			for l in lf.slice(2):
+				if not l.begins_with("&"):
+					tous_rouges = false
+			_assert(tous_rouges, "Before their age every object is red")
+			_assert(lf[2].contains(" / "), "Each resource shows have / need (%s)" % lf[2])
 		# Escape: pause menu over the game, which pauses under it
 		var echap := InputEventKey.new()
 		echap.physical_keycode = KEY_ESCAPE

@@ -717,7 +717,7 @@ func _get_depl_tooltip(di: int, p: VendettaCharacter) -> String:
 		var tr_idx: int = di - 2
 		var r_type: int = int(GameDB.terrain_resources[tr_idx].get("resource_type", tr_idx)) if tr_idx < GameDB.terrain_resources.size() else tr_idx
 		if r_type >= 0 and r_type < GameDB.resources.size():
-			base += "\n%s : %d / %d" % [str(GameDB.resources[r_type].get("name", "")), int(p.get_resource(r_type)), int(p.max_resources())]
+			base += "\n%s : %d / %d" % [str(GameDB.resources[r_type].get("name", "")), int(p.get_resource(r_type)), int(p.max_resources(r_type))]
 	return base
 
 
@@ -745,7 +745,46 @@ func _get_build_tooltip(bi: int, p: VendettaCharacter) -> String:
 		var have: float = p.get_resource(ri)
 		var pref: String = "&" if have < float(req) else ""
 		lines.append("%s(%d %s)" % [pref, req, str(GameDB.resources[ri].get("name", "")).to_lower()])
+	lines.append_array(lignes_fabrication(b_type, p, age_idx))
 	return "\n".join(lines)
+
+
+## What a building makes (not in VB's tooltip): each object with what it
+## costs as "have / need"; red ("&") when the age or a resource is missing
+static func lignes_fabrication(b_type: int, p: VendettaCharacter, age_fief: int) -> Array[String]:
+	var out: Array[String] = []
+	var co: Array = GameDB.buildings[b_type].get("crafted_objects", [])
+	if co.is_empty():
+		return out
+	out.append(" ")
+	out.append("Fabrique :" if GameDB.lang_idx != 1 else "Makes:")
+	for o in co:
+		var oi: int = int(o)
+		if oi < 0 or oi >= GameDB.objects.size():
+			continue
+		var od: Dictionary = GameDB.objects[oi]
+		var manque: bool = false
+		var couts: Array[String] = []
+		var pr: Dictionary = od.get("price_resources", {})
+		for rk in pr.keys():
+			var ri: int = int(rk)
+			var req: int = int(pr[rk])
+			if req <= 0 or ri < 0 or ri >= GameDB.resources.size():
+				continue
+			var have: int = int(p.get_resource(ri))
+			if have < req:
+				manque = true
+			couts.append("%d / %d %s" % [have, req, str(GameDB.resources[ri].get("name", "")).to_lower()])
+		var ligne: String = "  " + str(od.get("name", ""))
+		if not couts.is_empty():
+			ligne += " : " + ", ".join(couts)
+		var age_obj: int = int(VB.of(oi, "age", 1)) - 1
+		if age_obj > age_fief:
+			manque = true
+			if age_obj < GameDB.fief_ages.size():
+				ligne += " [%s]" % str(GameDB.fief_ages[age_obj].get("name", ""))
+		out.append(("&" if manque else "") + ligne)
+	return out
 
 
 # ---------- Main HUD Draw Pass ----------
