@@ -1446,24 +1446,53 @@ func _texte_ombre(font: Font, pos: Vector2, t: String, al: HorizontalAlignment, 
 
 
 func _draw_stats_bottom_right(font: Font, p: VendettaCharacter) -> void:
-	# The frags, then each nation still in the game with its living / total
-	# population, the player's own in gold (no clock, no lives)
-	var lignes: Array = [["Frags : %d" % p.kills_chars, Color.WHITE]]
+	# Dark-slate & warm-gold card: frags header, then each active nation row
 	var noms: Dictionary = {}
 	for f in sim.fiefs:
 		noms[f.name] = int(noms.get(f.name, 0)) + 1
-	for f in nations_en_jeu():
-		# two fiefs of one people share its name: their number tells them apart
+	var nations: Array[Fief] = nations_en_jeu()
+	var rows: Array[Dictionary] = []
+	var max_name_w: float = 0.0
+	for f in nations:
 		var nom: String = f.name if int(noms[f.name]) == 1 else "%s %d" % [f.name, f.id + 1]
-		lignes.append(["%s : %d/%d" % [nom, maxi(0, f.citizen_count - f.dead_count), f.citizen_count],
-			Color(1.0, 0.85, 0.35) if f.id == p.fief_id else Color.WHITE])
-	var largeur: float = 204.0
-	var x: float = _vp_w() - largeur - 4.0
-	var y: float = _vp_h() - 11.0
-	for k in range(lignes.size() - 1, -1, -1):
-		draw_string_outline(font, Vector2(x, y), lignes[k][0], HORIZONTAL_ALIGNMENT_RIGHT, largeur, 11, 3, Color(0.0, 0.0, 0.0, 0.8))
-		draw_string(font, Vector2(x, y), lignes[k][0], HORIZONTAL_ALIGNMENT_RIGHT, largeur, 11, lignes[k][1])
-		y -= 14.0
+		var living: int = maxi(0, f.citizen_count - f.dead_count)
+		var pop_txt: String = "%d/%d" % [living, f.citizen_count]
+		max_name_w = maxf(max_name_w, font.get_string_size(nom, HORIZONTAL_ALIGNMENT_LEFT, -1, 10).x)
+		rows.append({"nom": nom, "pop": pop_txt, "living": living, "total": f.citizen_count, "own": f.id == p.fief_id, "ally": f.team_id == p.team_id})
+
+	var w: float = clampf(max_name_w + 80.0, 168.0, 236.0)
+	var h: float = 24.0 + float(rows.size()) * 17.0 + 5.0
+	var card := Rect2(roundf(_vp_w() - w - 4.0), roundf(_vp_h() - h - 4.0), w, h)
+	_boite(Rect2(card.position + Vector2(2.0, 2.0), card.size), Color(0.0, 0.0, 0.0, 0.30), Color.TRANSPARENT, 6)
+	_boite(card, Color(ThemeFactory.COL_PANEL, 0.86), Color(ThemeFactory.COL_GOLD_DIM, 0.85), 5)
+
+	# Header strip: Frags
+	_boite(Rect2(card.position + Vector2(1.0, 1.0), Vector2(w - 2.0, 21.0)), Color(0.06, 0.07, 0.11, 0.78), Color.TRANSPARENT, 4)
+	draw_line(card.position + Vector2(6.0, 22.0), Vector2(card.end.x - 6.0, card.position.y + 22.0), Color(ThemeFactory.COL_GOLD_DIM, 0.45), 1.0)
+	_texte_ombre(font, card.position + Vector2(9.0, 15.0), "Frags", HORIZONTAL_ALIGNMENT_LEFT, 80.0, 10, ThemeFactory.COL_GOLD_DIM)
+	_texte_ombre(font, card.position + Vector2(90.0, 15.5), "%d" % p.kills_chars, HORIZONTAL_ALIGNMENT_RIGHT, w - 99.0, 11, ThemeFactory.COL_GOLD)
+
+	# Nation rows
+	for i in range(rows.size()):
+		var rd: Dictionary = rows[i]
+		var ry: float = card.position.y + 25.0 + float(i) * 17.0
+		var row_r := Rect2(card.position.x + 4.0, ry, w - 8.0, 16.0)
+		var is_own: bool = bool(rd["own"])
+		var is_ally: bool = bool(rd["ally"])
+		var living: int = int(rd["living"])
+		var total: int = int(rd["total"])
+		if is_own:
+			_boite(row_r, Color(0.24, 0.19, 0.09, 0.55), Color(ThemeFactory.COL_GOLD, 0.45), 3)
+			draw_rect(Rect2(row_r.position.x + 1.5, ry + 3.0, 2.0, 10.0), ThemeFactory.COL_GOLD, true)
+		elif i % 2 == 1:
+			_boite(row_r, Color(1.0, 1.0, 1.0, 0.025), Color.TRANSPARENT, 3)
+		var dot_col: Color = ThemeFactory.COL_GOLD if is_own else (Color(0.36, 0.68, 1.0) if is_ally else Color(0.94, 0.30, 0.26))
+		draw_circle(Vector2(card.position.x + 11.0, ry + 7.5), 2.6, dot_col)
+		var nm_col: Color = Color(1.0, 0.92, 0.58) if is_own else ThemeFactory.COL_TEXT
+		_texte_ombre(font, Vector2(card.position.x + 19.0, ry + 11.5), str(rd["nom"]), HORIZONTAL_ALIGNMENT_LEFT, w - 74.0, 10, nm_col)
+		var low_pop: bool = total > 0 and float(living) / float(total) <= 0.25
+		var pop_col: Color = Color(1.0, 0.92, 0.58) if is_own else (Color(0.96, 0.46, 0.42) if low_pop else ThemeFactory.COL_TEXT_DIM)
+		_texte_ombre(font, Vector2(card.end.x - 56.0, ry + 11.5), str(rd["pop"]), HORIZONTAL_ALIGNMENT_RIGHT, 48.0, 10, pop_col)
 
 
 ## The fiefs still in the game, as the victory check counts them: the castle
@@ -1477,26 +1506,49 @@ func nations_en_jeu() -> Array[Fief]:
 	return l
 
 
+func _age_card_rect(font: Font, f: Fief) -> Rect2:
+	var cur_name: String = str(GameDB.fief_ages[f.age].get("name", ""))
+	var cur_w: float = font.get_string_size(cur_name, HORIZONTAL_ALIGNMENT_LEFT, -1, 12).x
+	var w: float
+	var h: float
+	if f.changing_age and f.age + 1 < GameDB.fief_ages.size():
+		var next_name: String = str(GameDB.fief_ages[f.age + 1].get("name", ""))
+		var next_lbl: String = "%s  %d%%" % [next_name, int(f.progression_epoque() * 100.0)]
+		var next_w: float = font.get_string_size(next_lbl, HORIZONTAL_ALIGNMENT_LEFT, -1, 10).x
+		w = clampf(maxf(cur_w, next_w) + 34.0, 168.0, 224.0)
+		h = 38.0
+	else:
+		w = clampf(cur_w + 32.0, 112.0, 210.0)
+		h = 26.0
+	return Rect2(roundf(_vp_w() * 0.5 - w * 0.5), 1.0, w, h)
+
+
 func _draw_age_and_fps(font: Font, p: VendettaCharacter) -> void:
 	var f: Fief = sim.fiefs[p.fief_id] if p.fief_id >= 0 and p.fief_id < sim.fiefs.size() else null
 	if ij.affiche("Epoques") and f != null and f.age >= 0 and f.age < GameDB.fief_ages.size():
-		# VB drew it grey at the left of centre: centred, white, outlined here,
-		# with the change to the next age as a bar under it
-		var largeur: float = 200.0
-		var gx: float = roundf(_vp_w() * 0.5 - largeur * 0.5)
-		draw_string_outline(font, Vector2(gx, 15.0), str(GameDB.fief_ages[f.age].get("name", "")), HORIZONTAL_ALIGNMENT_CENTER, largeur, 13, 3, Color(0.0, 0.0, 0.0, 0.85))
-		draw_string(font, Vector2(gx, 15.0), str(GameDB.fief_ages[f.age].get("name", "")), HORIZONTAL_ALIGNMENT_CENTER, largeur, 13, Color.WHITE)
-		if f.changing_age and f.age + 1 < GameDB.fief_ages.size():
-			var prog: float = f.progression_epoque()
-			var barre := Rect2(gx + 20.0, 20.0, largeur - 40.0, 12.0)
-			draw_rect(barre.grow(1.0), Color(0.0, 0.0, 0.0, 0.75), true)
-			draw_rect(Rect2(barre.position, Vector2(barre.size.x * prog, barre.size.y)), Color(0.95, 0.8, 0.25), true)
-			draw_rect(barre.grow(1.0), Color(0.95, 0.85, 0.5, 0.9), false, 1.0)
-			var legende: String = "%s %d %%" % [str(GameDB.fief_ages[f.age + 1].get("name", "")), int(prog * 100.0)]
-			draw_string_outline(font, barre.position + Vector2(0.0, 10.0), legende, HORIZONTAL_ALIGNMENT_CENTER, barre.size.x, 10, 3, Color(0.0, 0.0, 0.0, 0.9))
-			draw_string(font, barre.position + Vector2(0.0, 10.0), legende, HORIZONTAL_ALIGNMENT_CENTER, barre.size.x, 10, Color.WHITE)
+		var card: Rect2 = _age_card_rect(font, f)
+		var advancing: bool = f.changing_age and f.age + 1 < GameDB.fief_ages.size()
+		_boite(Rect2(card.position + Vector2(2.0, 2.0), card.size), Color(0.0, 0.0, 0.0, 0.32), Color.TRANSPARENT, 6)
+		_boite(card, Color(ThemeFactory.COL_PANEL, 0.90), ThemeFactory.COL_GOLD if advancing else Color(ThemeFactory.COL_GOLD_DIM, 0.85), 5)
+		var cur_name: String = str(GameDB.fief_ages[f.age].get("name", ""))
+		if not advancing:
+			var dc_y: float = card.get_center().y
+			draw_circle(Vector2(card.position.x + 10.0, dc_y), 2.0, Color(ThemeFactory.COL_GOLD_DIM, 0.85))
+			draw_circle(Vector2(card.end.x - 10.0, dc_y), 2.0, Color(ThemeFactory.COL_GOLD_DIM, 0.85))
+			_texte_ombre(font, Vector2(card.position.x, card.position.y + 17.5), cur_name, HORIZONTAL_ALIGNMENT_CENTER, card.size.x, 12, ThemeFactory.COL_GOLD)
+		else:
+			_texte_ombre(font, Vector2(card.position.x, card.position.y + 13.5), cur_name, HORIZONTAL_ALIGNMENT_CENTER, card.size.x, 11, ThemeFactory.COL_GOLD)
+			var prog: float = clampf(f.progression_epoque(), 0.0, 1.0)
+			var barre := Rect2(card.position.x + 8.0, card.position.y + 18.0, card.size.x - 16.0, 14.0)
+			_boite(barre, Color(0.03, 0.03, 0.06, 0.92), Color(ThemeFactory.COL_GOLD_DIM, 0.55), 3)
+			if prog > 0.0:
+				_barre_degrade(Rect2(barre.position + Vector2(1.0, 1.0), Vector2(maxf(2.0, (barre.size.x - 2.0) * prog), barre.size.y - 2.0)), Color(0.86, 0.68, 0.22))
+			var legende: String = "%s  %d%%" % [str(GameDB.fief_ages[f.age + 1].get("name", "")), int(prog * 100.0)]
+			_texte_ombre(font, barre.position + Vector2(0.0, 10.5), legende, HORIZONTAL_ALIGNMENT_CENTER, barre.size.x, 10, Color(1.0, 0.98, 0.90))
 	if InterfaceJoueur.afficher_fps:  # Afficher_FPS
-		VendettaMessages.afficher_texte(self, font, _ancrer(InterfaceJoueur.fps_position), GameDB.tr_iface("FPSMessage", "FPS : ") + str(int(Engine.get_frames_per_second())), InterfaceJoueur.fps_couleur)
+		var fps_r := Rect2(_vp_w() - 82.0, 1.0, 72.0, 22.0)
+		_boite(fps_r, Color(ThemeFactory.COL_PANEL, 0.84), Color(ThemeFactory.COL_GOLD_DIM, 0.65), 4)
+		_texte_ombre(font, fps_r.position + Vector2(0.0, 14.5), "FPS : %d" % int(Engine.get_frames_per_second()), HORIZONTAL_ALIGNMENT_CENTER, fps_r.size.x, 10, ThemeFactory.COL_TEXT_DIM)
 
 
 func _draw_hotbar_and_temp_effects(font: Font, p: VendettaCharacter) -> void:

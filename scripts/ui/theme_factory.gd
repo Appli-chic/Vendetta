@@ -23,26 +23,43 @@ static func build_theme() -> Theme:
 	var btn_hov := make_box(Color(0.24, 0.26, 0.36, 0.98), COL_GOLD, 1, 4, 6)
 	var btn_prs := make_box(Color(0.32, 0.27, 0.16, 1.0), COL_GOLD, 2, 4, 6)
 	var btn_dis := make_box(Color(0.10, 0.11, 0.15, 0.7), Color(0.3, 0.3, 0.35, 0.5), 1, 4, 6)
+	var btn_focus := make_focus_box(COL_GOLD, 2, 4)
 
 	for cls in ["Button", "OptionButton", "MenuButton"]:
 		t.set_stylebox("normal", cls, btn_norm)
 		t.set_stylebox("hover", cls, btn_hov)
 		t.set_stylebox("pressed", cls, btn_prs)
 		t.set_stylebox("disabled", cls, btn_dis)
+		t.set_stylebox("focus", cls, btn_focus)
 		t.set_color("font_color", cls, COL_TEXT)
 		t.set_color("font_hover_color", cls, Color(1.0, 0.96, 0.8))
+		t.set_color("font_focus_color", cls, Color(1.0, 0.96, 0.8))
 		t.set_color("font_disabled_color", cls, COL_TEXT_DIM)
+
+	t.set_stylebox("focus", "CheckButton", btn_focus)
+	t.set_color("font_focus_color", "CheckButton", Color(1.0, 0.96, 0.8))
+	t.set_stylebox("focus", "CheckBox", make_focus_box(Color(COL_GOLD, 0.85), 1, 4))
+	t.set_color("font_focus_color", "CheckBox", Color(1.0, 0.96, 0.8))
 
 	var tab_unsel := make_box(Color(0.10, 0.11, 0.16, 0.9), COL_GOLD_DIM, 1, 3, 6)
 	var tab_sel := make_box(Color(0.20, 0.22, 0.30, 1.0), COL_GOLD, 2, 3, 6)
+	var tab_focus := make_focus_box(COL_GOLD, 2, 3)
 	t.set_stylebox("tab_unselected", "TabContainer", tab_unsel)
 	t.set_stylebox("tab_selected", "TabContainer", tab_sel)
+	t.set_stylebox("tab_focus", "TabContainer", tab_focus)
+	t.set_stylebox("tab_focus", "TabBar", tab_focus)
 	t.set_stylebox("panel", "TabContainer", panel_sb)
 
 	var edit_sb := make_box(Color(0.06, 0.07, 0.10, 0.95), COL_GOLD_DIM, 1, 4, 6)
 	t.set_stylebox("normal", "LineEdit", edit_sb)
+	t.set_stylebox("focus", "LineEdit", btn_focus)
 	t.set_color("font_color", "LineEdit", COL_TEXT)
+	t.set_stylebox("focus", "TextEdit", btn_focus)
+	t.set_stylebox("focus", "Tree", btn_focus)
 	t.set_stylebox("panel", "ItemList", edit_sb)
+	t.set_stylebox("focus", "ItemList", btn_focus)
+	t.set_stylebox("selected", "ItemList", make_box(Color(0.20, 0.17, 0.10, 0.90), COL_GOLD_DIM, 1, 3, 4))
+	t.set_stylebox("selected_focus", "ItemList", make_box(Color(0.26, 0.21, 0.11, 0.96), COL_GOLD, 1, 3, 4))
 	t.set_color("font_color", "ItemList", COL_TEXT)
 
 	t.set_color("font_color", "Label", COL_TEXT)
@@ -58,4 +75,15 @@ static func make_box(bg: Color, border: Color, bw: int = 1, radius: int = 4, pad
 	sb.set_border_width_all(bw)
 	sb.set_corner_radius_all(radius)
 	sb.set_content_margin_all(float(pad))
+	return sb
+
+
+static func make_focus_box(border: Color, bw: int = 2, radius: int = 4) -> StyleBoxFlat:
+	var sb := StyleBoxFlat.new()
+	sb.draw_center = false
+	sb.border_color = border
+	sb.set_border_width_all(bw)
+	sb.set_corner_radius_all(radius)
+	sb.set_expand_margin_all(0.0)
+	sb.anti_aliasing = true
 	return sb

@@ -3062,6 +3062,38 @@ func _test_scenes_instantiation() -> void:
 		fe.changing_age = sauve_fe[0]
 		fe.age_timer = sauve_fe[1]
 		fe.age_timer_max = sauve_fe[2]
+		# Redesigned top-center age card (idle & advancing + FPS pill) and bottom-right stats card
+		var hud_p: VendettaCharacter = gw_inst.sim.get_player()
+		var hud_f: Fief = gw_inst.sim.fiefs[hud_p.fief_id]
+		var hud_f_saved: Array = [hud_f.changing_age, hud_f.age_timer, hud_f.age_timer_max]
+		var hud_fps_saved: bool = InterfaceJoueur.afficher_fps
+		hud_f.changing_age = false
+		var r_age_idle: Rect2 = vhud._age_card_rect(ThemeDB.fallback_font, hud_f)
+		_assert(is_equal_approx(r_age_idle.position.y, 1.0) and r_age_idle.end.y <= 39.0 and r_age_idle.end.y < VendettaWindows.TOP_HUD_SAFE_Y, "Idle age card clears TOP_HUD_SAFE_Y (%s)" % str(r_age_idle))
+		hud_f.changing_age = true
+		hud_f.age_timer_max = 1000
+		hud_f.age_timer = 320
+		var r_age_adv: Rect2 = vhud._age_card_rect(ThemeDB.fallback_font, hud_f)
+		_assert(is_equal_approx(r_age_adv.position.y, 1.0) and is_equal_approx(r_age_adv.size.y, 38.0) and r_age_adv.end.y < VendettaWindows.TOP_HUD_SAFE_Y, "Advancing age card matches top dock height and clears TOP_HUD_SAFE_Y (%s)" % str(r_age_adv))
+		InterfaceJoueur.afficher_fps = true
+		var panels_drawn := [0]
+		var dessiner_panels := func() -> void:
+			hud_f.changing_age = false
+			vhud._draw_age_and_fps(ThemeDB.fallback_font, hud_p)
+			hud_f.changing_age = true
+			vhud._draw_age_and_fps(ThemeDB.fallback_font, hud_p)
+			vhud._draw_stats_bottom_right(ThemeDB.fallback_font, hud_p)
+			panels_drawn[0] += 1
+		vhud.draw.connect(dessiner_panels)
+		vhud.queue_redraw()
+		await get_tree().process_frame
+		await get_tree().process_frame
+		vhud.draw.disconnect(dessiner_panels)
+		_assert(panels_drawn[0] > 0, "Redesigned age card, FPS pill, and bottom-right stats card render cleanly")
+		hud_f.changing_age = hud_f_saved[0]
+		hud_f.age_timer = hud_f_saved[1]
+		hud_f.age_timer_max = hud_f_saved[2]
+		InterfaceJoueur.afficher_fps = hud_fps_saved
 		# Equipment looks are found by name under Apparences (horses, helmets...)
 		var sans_image: Array[String] = []
 		for o in GameDB.objects:
@@ -3229,6 +3261,16 @@ func _test_scenes_instantiation() -> void:
 		if vhud.ij.boutons_infos[7]:
 			vhud.ij.actionner_boutons_infos(7)
 		_assert(not gw_inst.sim.paused, "Pause released")
+		# ThemeFactory focus outlines match each control's rounded corners with zero outer gap
+		var th_fx: Theme = ThemeFactory.build_theme()
+		for f_cls in ["Button", "OptionButton", "MenuButton", "LineEdit", "ItemList"]:
+			var fsb: StyleBoxFlat = th_fx.get_stylebox("focus", f_cls) as StyleBoxFlat
+			_assert(fsb != null and not fsb.draw_center and is_equal_approx(fsb.expand_margin_left, 0.0) and fsb.corner_radius_top_left == 4, "%s focus stylebox matches rounded radius 4 without expand margin" % f_cls)
+		for t_cls in ["TabContainer", "TabBar"]:
+			var tfsb: StyleBoxFlat = th_fx.get_stylebox("tab_focus", t_cls) as StyleBoxFlat
+			_assert(tfsb != null and not tfsb.draw_center and is_equal_approx(tfsb.expand_margin_left, 0.0) and tfsb.corner_radius_top_left == 3, "%s tab_focus stylebox matches rounded radius 3 without expand margin" % t_cls)
+		var cb_fsb: StyleBoxFlat = th_fx.get_stylebox("focus", "CheckBox") as StyleBoxFlat
+		_assert(cb_fsb != null and not cb_fsb.draw_center and cb_fsb.corner_radius_top_left == 4, "CheckBox focus stylebox matches rounded radius 4")
 		# Legacy top-right menu/pause arrow (info button 7) and Save/Quit dropdown are removed
 		var hud_saved_obj: bool = vhud.ij.afficher_objectifs
 		var hud_saved_infos: Array[bool] = vhud.ij.boutons_infos.duplicate()
