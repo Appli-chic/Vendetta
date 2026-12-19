@@ -208,7 +208,7 @@ static func utilise_apparence_fixe(c: VendettaCharacter) -> bool:
 func _resolve_overlay_tex(sub_dir: String, fname: String) -> Texture2D:
 	if fname.is_empty():
 		return null
-	var sub: String = sub_dir.replace("\\", "/").strip_edges()
+	var sub: String = sub_dir.replace("\\", "/").strip_edges().trim_suffix("/")   # ".\Images\Persos\...\" ends with a separator
 	var candidates: Array[String] = []
 	if not sub.is_empty():
 		candidates.append("Apparences/" + sub + "/" + fname)
@@ -223,4 +223,24 @@ func _resolve_overlay_tex(sub_dir: String, fname: String) -> Texture2D:
 		var t: Texture2D = get_tex(path)
 		if t != null:
 			return t
-	return null
+	# VB finds an object's file anywhere under Apparences (the horses are in
+	# Apparences/Objets/Chevaux, helmets in .../Casques...): by its name
+	var chemin: String = chemin_apparence_par_nom(fname)
+	return get_tex(chemin) if chemin != "" else null
+
+
+static var _apparences_par_nom: Dictionary = {}
+
+## The image of that file name (any extension) under Apparences, Objets first
+static func chemin_apparence_par_nom(fname: String) -> String:
+	if _apparences_par_nom.is_empty():
+		var cles: Array = GameDB._images_map.keys()
+		cles.sort_custom(func(a: String, b: String) -> bool:
+			return (0 if a.begins_with("apparences/objets/") else 1) < (0 if b.begins_with("apparences/objets/") else 1))
+		for k in cles:
+			var cle: String = str(k)
+			if cle.begins_with("apparences/"):
+				var nom: String = cle.get_file().get_basename()
+				if not _apparences_par_nom.has(nom):
+					_apparences_par_nom[nom] = cle
+	return str(_apparences_par_nom.get(fname.replace("\\", "/").get_file().get_basename().to_lower(), ""))

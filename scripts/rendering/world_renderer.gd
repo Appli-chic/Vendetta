@@ -756,8 +756,9 @@ func _draw_castle(cs: VendettaBuilding, font: Font) -> void:
 		draw_texture_rect_region(ctex, Rect2(float(cs.x), float(cs.y), float(cs.width), float(cs.height)), Rect2(0.0, float(state * cs.height), float(cs.width), float(cs.height)))
 	if cs.hp < float(cs.max_hp):
 		_draw_hp_bar(float(cs.x), float(cs.y + cs.height + 2), float(cs.width), 5.0, cs.hp, float(cs.max_hp))
-	if fief.changing_age and fief.age_timer_max > 0.0:
-		var prog: float = 1.0 - (fief.age_timer / fief.age_timer_max)
+	if fief.changing_age:
+		# (an int division made it 0 until the new age: the bar stayed full)
+		var prog: float = fief.progression_epoque()
 		draw_rect(Rect2(float(cs.x + cs.width + 2), float(cs.y), 5.0, float(cs.height)), Color(0.1, 0.1, 0.1, 0.8), true)
 		draw_rect(Rect2(float(cs.x + cs.width + 2), float(cs.y) + float(cs.height) * (1.0 - prog), 5.0, float(cs.height) * prog), Color(0.95, 0.85, 0.25), true)
 	draw_string(font, Vector2(float(cs.x), float(cs.y - 4)), fief.name, HORIZONTAL_ALIGNMENT_LEFT, -1, 11, Color(1.0, 0.92, 0.65))

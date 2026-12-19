@@ -18,6 +18,7 @@ var _notes: Array[Label] = []       # Label6, Label7, Label8 (EtiquetteNotes1..3
 var _redemarrer: Label
 var _langue_initiale: int = 0
 var _pile: MarginContainer    # holds the frames; its height is the window's
+var _zone_notes: VBoxContainer   # notes + restart warning, as tall as their tallest set
 var _cadre_choisi: int = 0
 var _ini: VendettaIni   # Fenetre_Options.ini of the current language
 
@@ -63,26 +64,49 @@ func ouvrir() -> void:
 	_ajuster_hauteur()
 
 
-## Makes the frame area as tall as the longest frame (Interface has 15
-## options), within the screen, so no frame scrolls when there is room. The
-## frames are measured laid out at their real width (wrapped captions), all
-## shown at once for two frames while the window is transparent.
+## Gives the window one size whatever the frame shown or the clicks: the
+## frame area as wide and tall as the largest frame (Interface has 15
+## options, within the screen, so no frame scrolls when there is room), and
+## the notes area as tall as its tallest set (Terrain's two notes or
+## Personnages' one, plus the restart warning). Everything is measured laid
+## out at its real width (wrapped captions), shown at once for two frames
+## while the window is transparent.
 func _ajuster_hauteur() -> void:
 	if not is_inside_tree() or _pile == null:
 		return
 	modulate.a = 0.0
+	custom_minimum_size = Vector2(720, 0)
 	for c in _cadres:
 		c.get_parent().visible = true
+	for n in _notes:
+		n.visible = true
+	var redemarrer_vu: bool = _redemarrer.visible
+	_redemarrer.visible = true
 	await get_tree().process_frame
 	await get_tree().process_frame
 	if not is_instance_valid(_pile):
 		return
 	var haut: float = 0.0
+	var large: float = LARGEUR_CADRE
 	for c in _cadres:
-		haut = maxf(haut, c.get_combined_minimum_size().y)
+		var m: Vector2 = c.get_combined_minimum_size()
+		haut = maxf(haut, m.y)
+		large = maxf(large, m.x)
+	var sep: float = float(_zone_notes.get_theme_constant("separation"))
+	var hn: Array[float] = []
+	for n in _notes:
+		hn.append(n.get_combined_minimum_size().y)
+	_zone_notes.custom_minimum_size.y = maxf(hn[0] + sep + hn[2], hn[1]) + sep + _redemarrer.get_combined_minimum_size().y
+	_redemarrer.visible = redemarrer_vu
 	var reste: float = get_viewport_rect().size.y - (size.y - _pile.size.y) - 24.0
-	_pile.custom_minimum_size.y = clampf(haut + 4.0, HAUTEUR_CADRE_MIN, maxf(HAUTEUR_CADRE_MIN, reste))
+	_pile.custom_minimum_size = Vector2(large, clampf(haut + 4.0, HAUTEUR_CADRE_MIN, maxf(HAUTEUR_CADRE_MIN, reste)))
 	_selectionner(_cadre_choisi)
+	await get_tree().process_frame
+	if not is_instance_valid(_pile):
+		return
+	custom_minimum_size = get_combined_minimum_size()   # frozen: no frame or note changes it
+	size = custom_minimum_size
+	position = ((get_parent_area_size() - size) * 0.5).round()
 	modulate.a = 1.0
 
 
@@ -143,13 +167,15 @@ func _construire() -> void:
 		cadre.add_child(lt)
 		_cadres.append(cadre)
 	_remplir_cadres()
+	_zone_notes = VBoxContainer.new()
+	droite.add_child(_zone_notes)
 	for k in range(1, 4):
 		var n := Label.new()
 		n.text = _t("EtiquetteNotes%d" % k)
 		n.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		n.custom_minimum_size = Vector2(LARGEUR_CADRE, 0)
 		n.add_theme_font_size_override("font_size", 11)
-		droite.add_child(n)
+		_zone_notes.add_child(n)
 		_notes.append(n)
 	_redemarrer = Label.new()
 	_redemarrer.text = _t("EtiquetteAvertissementRedemarrer")
@@ -157,7 +183,7 @@ func _construire() -> void:
 	_redemarrer.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_redemarrer.custom_minimum_size = Vector2(LARGEUR_CADRE, 0)
 	_redemarrer.visible = false
-	droite.add_child(_redemarrer)
+	_zone_notes.add_child(_redemarrer)
 
 	var boutons := HBoxContainer.new()
 	boutons.alignment = BoxContainer.ALIGNMENT_END

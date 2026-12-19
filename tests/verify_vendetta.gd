@@ -1217,6 +1217,15 @@ func _test_menu_principal() -> void:
 		if (b as Button).text == GameDB.tr_ui("BoutonRetour", "Retour").replace("&", ""):
 			retour_vu = true
 	_assert(not retour_vu, "FrmParam has no Retour button")
+	var quitter_vu: Button = null
+	var options_vu: Button = null
+	for b in m._setup_panel.find_children("*", "Button", true, false):
+		if (b as Button).text == GameDB.tr_ui("MenuPartieQuitter", "Quitter").replace("&", ""):
+			quitter_vu = b
+		elif (b as Button).text == GameDB.tr_ui("MenuOptions", "Options").replace("&", ""):
+			options_vu = b
+	_assert(quitter_vu != null and options_vu != null and quitter_vu.get_parent() == options_vu.get_parent() and quitter_vu.get_index() == options_vu.get_index() + 1, "A Quitter button sits right after Options")
+	_assert(m._setup_panel.quit_requested.is_connected(m._quitter), "Quitter quits the game (saving FrmParam first)")
 	_assert(not m._setup_panel.has_signal("closed"), "FrmParam cannot be closed to another screen")
 	_assert(not m.find_children("*", "MenuBar", true, false).is_empty(), "The MDIFrmMain menu bar is there")
 	m._open_options_modal()
@@ -1366,11 +1375,18 @@ func _test_scenes_instantiation() -> void:
 		_assert(opt_rect.position.y >= 0.0 and opt_rect.end.y <= vue_menu.end.y and opt_rect.size.y < 700.0, "Options modal fits inside the viewport (got %s in %s)" % [str(opt_rect), str(vue_menu)])
 		# Every control of every frame stays inside the window, whatever its caption
 		var ow: OptionsWindow = main_inst._options_modal
+		for _k in range(4):
+			await get_tree().process_frame
+		var taille_options: Vector2 = ow.size
+		var tailles_vues: Array[String] = []
 		var debordements: Array[String] = []
 		for j in range(ow._cadres.size()):
 			ow._selectionner(j)
+			ow._redemarrer.visible = j % 2 == 1   # the restart warning comes and goes
 			await get_tree().process_frame
 			await get_tree().process_frame
+			if not ow.size.is_equal_approx(taille_options):
+				tailles_vues.append("%s %s" % [OptionsWindow.CADRES[j], str(ow.size)])
 			var bord: Rect2 = ow.get_global_rect()
 			var controles: Array = ow._cadres[j].find_children("*", "Control", true, false)
 			controles.append(ow._cadres[j])
@@ -1383,6 +1399,8 @@ func _test_scenes_instantiation() -> void:
 			if bord.end.x > 1024.0 or bord.position.x < 0.0:
 				debordements.append("%s: window %s" % [OptionsWindow.CADRES[j], str(bord)])
 		_assert(debordements.is_empty(), "No options control sticks out of the window (%s)" % ", ".join(debordements))
+		_assert(tailles_vues.is_empty(), "The options window keeps one size %s on every frame (%s)" % [str(taille_options), ", ".join(tailles_vues)])
+		ow._redemarrer.visible = false
 		var titre_options: String = (ow.get_child(0).get_child(0) as Label).text
 		_assert(not titre_options.contains("propos") and not titre_options.contains("About"), "Options window title is its own (got '%s')" % titre_options)
 		ow._selectionner(0)
@@ -1477,6 +1495,47 @@ func _test_scenes_instantiation() -> void:
 		pj.max_resources_arr[1] += 3
 		_assert(pj.max_resources(1) == pj.max_resources(0) + 3.0, "Resources have their own maximum")
 		pj.max_resources_arr[1] -= 3
+		# Age change progress: a float, half way when half the time is gone
+		var fe: Fief = gw_inst.sim.fiefs[0]
+		var sauve_fe: Array = [fe.changing_age, fe.age_timer, fe.age_timer_max]
+		fe.changing_age = true
+		fe.age_timer_max = 1000
+		fe.age_timer = 500
+		_assert(is_equal_approx(fe.progression_epoque(), 0.5), "Age change at half time is 50 %% (got %.2f)" % fe.progression_epoque())
+		fe.age_timer_max = 0   # an older save
+		_assert(fe.progression_epoque() >= 0.0 and fe.progression_epoque() <= 1.0, "Without age_timer_max the progress comes from the age's duration")
+		fe.changing_age = sauve_fe[0]
+		fe.age_timer = sauve_fe[1]
+		fe.age_timer_max = sauve_fe[2]
+		# Equipment looks are found by name under Apparences (horses, helmets...)
+		var sans_image: Array[String] = []
+		for o in GameDB.objects:
+			var fo: String = str(o.get("appearance_file_m", ""))
+			if fo != "" and wr_comp_test(gw_inst)._resolve_overlay_tex(str(o.get("appearance_path", "")), fo) == null:
+				sans_image.append(str(o.get("name", "")))
+		_assert(sans_image.is_empty(), "Every object look has its image (missing: %s)" % ", ".join(sans_image))
+		# Attack orders: the first strike is forced, a re-click while the gauge
+		# refills is not
+		var tireur: VendettaCharacter = gw_inst.sim.get_player()
+		var cible_t: int = -1
+		for ct in gw_inst.sim.characters:
+			if ct != tireur and ct.is_alive():
+				cible_t = ct.id
+				break
+		if cible_t >= 0:
+			var sauve_action: int = tireur.action
+			tireur.en_recharge = false
+			tireur.attaquer_perso(cible_t)
+			_assert(tireur.force_attack, "A first attack order strikes at once")
+			tireur.en_recharge = true
+			tireur.attaquer_perso(cible_t)
+			_assert(not tireur.force_attack, "Clicking again while reloading does not force another shot")
+			tireur.attack = tireur.get_max_attaque()
+			tireur.recuperation_rapide()
+			_assert(not tireur.en_recharge, "A full attack gauge ends the reload")
+			tireur.force_attack = false
+			tireur.arreter()
+			tireur.action = sauve_action
 		# Build button tooltip: what the building makes, red when out of reach
 		var bt_fab: int = -1
 		for bi in range(GameDB.buildings.size()):
@@ -1503,6 +1562,8 @@ func _test_scenes_instantiation() -> void:
 		gw_inst.sim.paused = false
 		gw_inst._unhandled_input(echap)
 		_assert(mp.visible and gw_inst.sim.paused, "Escape opens the pause menu and pauses the game")
+		vhud._process(0.016)
+		_assert(vhud.entree_bloquee and vhud._cur_cursor == 0 and vhud._hud_tooltip == "" and vhud._world_tooltip == "", "Under the pause menu the game gives no cursor or tooltip")
 		_assert(not vhud.windows.confirm_visible, "Escape no longer asks to quit at once")
 		var avant_b: bool = vhud.ij.boutons_infos[0]
 		gw_inst._unhandled_input(kb)
@@ -1522,6 +1583,7 @@ func _test_scenes_instantiation() -> void:
 		_assert(mp._menu.visible and mp.visible, "Escape answers no")
 		gw_inst._unhandled_input(echap)
 		_assert(not mp.visible and not gw_inst.sim.paused, "Escape again closes the menu and resumes")
+		_assert(not vhud.entree_bloquee, "The game has the mouse back after the menu")
 		gw_inst.sim.paused = true   # the pause button (F10) was down
 		gw_inst.ouvrir_menu_pause()
 		mp.fermer()
@@ -1600,3 +1662,7 @@ func _test_scenes_instantiation() -> void:
 		gw_inst.queue_free()
 		VendettaAudio.stop_music()
 		await get_tree().create_timer(0.1).timeout
+
+
+func wr_comp_test(gw: Node) -> AppearanceComposer:
+	return gw.renderer.composer

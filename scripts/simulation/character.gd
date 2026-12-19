@@ -314,6 +314,12 @@ var cost_res_qty: float = 0.0        # PerteRessourceQuantite
 var poison_dps: int = 0              # Poison
 var poison_attacker_id: int = -1     # PoisonLanceur
 var attack_cooldown: int = 0         # DureeRechargeAttaque
+## Fired since the attack gauge was last full. VB's attack orders set
+## ForcerAttaque, which fires at once whatever the gauge: clicking the target
+## again and again fired a shot per click. An order forces the shot only
+## when the gauge has refilled since the last one (the first strike stays
+## immediate).
+var en_recharge: bool = false
 var attack_cooldown_max: int = 0     # DureeRechargeAttaqueMax
 var attack_cooldown_obj: int = 0     # DureeRechargeAttaqueObjet
 var armor: int = 0                   # Armure
@@ -1038,7 +1044,7 @@ func attaquer_perso(indice: int) -> void:
 		set_visible(true)
 	attack_cooldown = attack_cooldown_obj
 	attack_cooldown_max = attack_cooldown_obj
-	force_attack = true
+	force_attack = not en_recharge
 	if soldiers_count > 0:
 		_ordonner_chargez()
 
@@ -1050,7 +1056,7 @@ func attaquer_maison(indice: int) -> void:
 	set_visible(true)
 	attack_cooldown = attack_cooldown_obj
 	attack_cooldown_max = attack_cooldown_obj
-	force_attack = true
+	force_attack = not en_recharge
 	if soldiers_count > 0:
 		_ordonner_chargez()
 
@@ -1062,7 +1068,7 @@ func attaquer_chateau(indice: int) -> void:
 	set_visible(true)
 	attack_cooldown = attack_cooldown_obj
 	attack_cooldown_max = attack_cooldown_obj
-	force_attack = true
+	force_attack = not en_recharge
 	if soldiers_count > 0:
 		_ordonner_chargez()
 
@@ -1077,7 +1083,7 @@ func attaquer_terrain(px: int, py: int, type_cible: int = 0) -> void:
 			set_visible(true)
 		attack_cooldown = attack_cooldown_obj
 		attack_cooldown_max = attack_cooldown_obj
-		force_attack = true
+		force_attack = not en_recharge
 		target_ground_x = px
 		target_ground_y = py
 		orienter_direction(target_ground_x, target_ground_y)
@@ -1292,6 +1298,7 @@ func deplacement2(perso_cible: VendettaCharacter, maison_cible: VendettaBuilding
 												if _eq_actif(1) and bool(VB.of(_eq_num(1), "single_use", false)):
 													_slot_decharger_eq(1)
 											force_attack = false
+											en_recharge = true
 											set_argent(get_argent() - cost_gold)
 											set_ressource(cost_res_idx, get_ressource(cost_res_idx) - cost_res_qty)
 											attack_cooldown = attack_cooldown_obj
@@ -1901,6 +1908,8 @@ func recuperation_rapide() -> void:
 	if is_alive():
 		if get_attaque() < get_max_attaque():
 			set_attaque(get_attaque() + VitesseRecuperationAttaque * vitality * bonus_max_attack / maxf(1.0, max_attack))
+		if get_attaque() >= get_max_attaque():
+			en_recharge = false
 		if get_defense() < get_max_defense():
 			set_defense(get_defense() + VitesseRecuperationDefense * vitality * bonus_max_defense / maxf(1.0, max_defense))
 		if attack_cooldown > 0:

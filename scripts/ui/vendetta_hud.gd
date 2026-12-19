@@ -300,6 +300,28 @@ func _apply_hw_cursor(cur_idx: int) -> void:
 		Input.set_custom_mouse_cursor(_cursor_textures[idx], Input.CURSOR_ARROW, Vector2.ZERO)
 
 
+## Set while a menu covers the game (pause menu, its options): the mouse is
+## the menu's, so no hover, tooltip or game cursor from what lies beneath
+var entree_bloquee: bool = false:
+	set(v):
+		entree_bloquee = v
+		if v:
+			_effacer_survol()
+
+
+func _effacer_survol() -> void:
+	_hud_tooltip = ""
+	_world_tooltip = ""
+	_depl_hover_idx = -1
+	_build_hover_idx = -1
+	_info_hover_idx = -1
+	_menu_hover_idx = -1
+	_bar_hover_idx = -1
+	radial_hover_idx = -1
+	_cur_cursor = 0
+	_apply_hw_cursor(0)
+
+
 func _process(delta: float) -> void:
 	if get_viewport() != null and DisplayServer.get_name() != "headless":
 		_mouse_pos = get_local_mouse_position()
@@ -318,7 +340,10 @@ func _process(delta: float) -> void:
 	var want_build: bool = _build_hover_idx >= 0 or (ij != null and ij.forcer_curseur_sur_bouton_construire) or not InterfaceJoueur.masquer_auto_boutons_construire
 	_depl_slide = move_toward(_depl_slide, 0.0 if want_depl else 1.0, delta * 5.0)
 	_build_slide = move_toward(_build_slide, 0.0 if want_build else 1.0, delta * 5.0)
-	_refresh_hover_state()
+	if entree_bloquee:
+		_effacer_survol()
+	else:
+		_refresh_hover_state()
 	_apply_hw_cursor(_cur_cursor)
 	queue_redraw()
 
@@ -903,7 +928,21 @@ func _draw_stats_bottom_right(font: Font, p: VendettaCharacter) -> void:
 func _draw_age_and_fps(font: Font, p: VendettaCharacter) -> void:
 	var f: Fief = sim.fiefs[p.fief_id] if p.fief_id >= 0 and p.fief_id < sim.fiefs.size() else null
 	if ij.affiche("Epoques") and f != null and f.age >= 0 and f.age < GameDB.fief_ages.size():
-		draw_string(font, Vector2(_vp_w() * 0.5 + 16.0, 14.0), str(GameDB.fief_ages[f.age].get("name", "")), HORIZONTAL_ALIGNMENT_LEFT, 160, 12, Color(0.55, 0.55, 0.55))
+		# VB drew it grey at the left of centre: centred, white, outlined here,
+		# with the change to the next age as a bar under it
+		var largeur: float = 200.0
+		var gx: float = roundf(_vp_w() * 0.5 - largeur * 0.5)
+		draw_string_outline(font, Vector2(gx, 15.0), str(GameDB.fief_ages[f.age].get("name", "")), HORIZONTAL_ALIGNMENT_CENTER, largeur, 13, 3, Color(0.0, 0.0, 0.0, 0.85))
+		draw_string(font, Vector2(gx, 15.0), str(GameDB.fief_ages[f.age].get("name", "")), HORIZONTAL_ALIGNMENT_CENTER, largeur, 13, Color.WHITE)
+		if f.changing_age and f.age + 1 < GameDB.fief_ages.size():
+			var prog: float = f.progression_epoque()
+			var barre := Rect2(gx + 20.0, 20.0, largeur - 40.0, 12.0)
+			draw_rect(barre.grow(1.0), Color(0.0, 0.0, 0.0, 0.75), true)
+			draw_rect(Rect2(barre.position, Vector2(barre.size.x * prog, barre.size.y)), Color(0.95, 0.8, 0.25), true)
+			draw_rect(barre.grow(1.0), Color(0.95, 0.85, 0.5, 0.9), false, 1.0)
+			var legende: String = "%s %d %%" % [str(GameDB.fief_ages[f.age + 1].get("name", "")), int(prog * 100.0)]
+			draw_string_outline(font, barre.position + Vector2(0.0, 10.0), legende, HORIZONTAL_ALIGNMENT_CENTER, barre.size.x, 10, 3, Color(0.0, 0.0, 0.0, 0.9))
+			draw_string(font, barre.position + Vector2(0.0, 10.0), legende, HORIZONTAL_ALIGNMENT_CENTER, barre.size.x, 10, Color.WHITE)
 	if InterfaceJoueur.afficher_fps:  # Afficher_FPS
 		VendettaMessages.afficher_texte(self, font, _ancrer(InterfaceJoueur.fps_position), GameDB.tr_iface("FPSMessage", "FPS : ") + str(int(Engine.get_frames_per_second())), InterfaceJoueur.fps_couleur)
 

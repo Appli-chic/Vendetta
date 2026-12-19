@@ -103,10 +103,12 @@ func ouvrir_menu_pause() -> void:
 	_pause_avant_menu = sim.paused
 	sim.paused = true
 	vendetta_hud.radial_open = false
+	vendetta_hud.entree_bloquee = true
 	menu_pause.ouvrir(sim.campagne)
 
 
 func _fermer_menu_pause() -> void:
+	vendetta_hud.entree_bloquee = false
 	if sim != null:
 		sim.paused = _pause_avant_menu
 

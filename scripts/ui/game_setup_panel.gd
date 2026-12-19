@@ -167,8 +167,9 @@ func _construire() -> void:
 	# CmdRetour: FrmChargement, where it led, is not in the port
 	var bas := HBoxContainer.new()
 	racine.add_child(bas)
+	# Quitter: MDIFrmMain.MenuPartieQuitter as a button, next to Options
 	for d in [[_t("MenuAideRaces", "Races"), open_races_requested], [_t("MenuOptions", "Options"), open_options_requested],
-			[_t("MenuAide", "?"), open_help_requested]]:
+			[_t("MenuPartieQuitter", "Quitter"), quit_requested], [_t("MenuAide", "?"), open_help_requested]]:
 		var b := Button.new()
 		b.text = str(d[0])
 		b.custom_minimum_size = Vector2(84, 34)

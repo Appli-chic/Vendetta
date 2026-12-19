@@ -43,6 +43,19 @@ func set_type_peuple(v: int) -> void:
 		name = str(GameDB.peoples[v].get("name", ""))
 
 
+## 0..1 of the change to the next age (age_timer counts down). A save
+## without age_timer_max uses the age's duration, as the status bar does.
+func progression_epoque() -> float:
+	if not changing_age:
+		return 0.0
+	var total: float = float(age_timer_max)
+	if total <= 0.0 and age + 1 < GameDB.fief_ages.size():
+		total = float(GameDB.fief_ages[age + 1].get("duration", 0)) * _age_coef()
+	if total <= 0.0:
+		return 0.0
+	return clampf(1.0 - float(age_timer) / total, 0.0, 1.0)
+
+
 ## Changer_Epoque
 func changer_epoque(chateau: VendettaBuilding) -> void:
 	if not changing_age and age < GameDB.num_official_ages - 1:
