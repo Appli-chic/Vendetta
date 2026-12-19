@@ -60,10 +60,28 @@ const ECHELLE_MONTAGNE: float = 0.5                # 96 px -> 3 cells wide
 
 const SEUIL_PRAIRIE_SOMBRE: float = 0.22  # noise above it: darker grass
 
+# Small decor from Outside_B (optional: none without the sheet), purely
+# visual, and never on the grass (Herbe: its bush texture is busy enough). Per terrain: the share of its inner cells that get one, then
+# [column, row, weight] of the 48 px tiles to draw from.
+const FEUILLE_DECOR: String = "Outside_B"
+const DECORS: Dictionary = {
+	0: [0.025, [[8, 3, 5.0], [8, 4, 2.0], [9, 4, 1.0], [10, 4, 1.0], [11, 4, 1.5], [10, 15, 2.0], [11, 3, 2.0], [10, 13, 0.4], [12, 3, 0.3], [11, 5, 0.6]]],  # plain: tufts, flowers
+	2: [0.025, [[11, 5, 3.0], [12, 15, 2.0], [15, 13, 2.0], [15, 14, 1.0], [12, 4, 0.3], [8, 3, 1.0]]],    # dirt: pebbles, dead leaves
+	3: [0.02, [[15, 13, 3.0], [15, 14, 2.0], [11, 15, 1.0], [14, 13, 0.8], [11, 5, 1.0]]],                 # desert: dry tufts, cactus
+	10: [0.025, [[9, 11, 3.0], [10, 11, 2.0], [11, 12, 2.0], [12, 11, 1.0], [12, 10, 1.0], [8, 10, 0.3]]],  # snow: frosted tufts
+	11: [0.008, [[13, 15, 2.0], [14, 15, 1.0], [15, 15, 1.0]]],                                            # water: lily pads
+}
+const ECHELLE_DECOR: float = 1.0 / 3.0  # 48 px tile -> one 16 px cell
+const DECALAGE_DECOR: int = 3           # px of jitter inside the cell
+const GROUPES_DECOR: float = 0.08       # noise frequency: decor comes in patches
+const CHUNK_DECOR: int = 32             # cells per side of a decor node (culled alone)
+
 static var _materiau: ShaderMaterial
 
 var tileset: TileSet
 var _tex_montagne: ImageTexture
+var _tex_decor: ImageTexture
+var _rect_decor: Dictionary = {}  # Vector2i(column, row) -> Rect2 in _tex_decor
 var _formes: PackedInt32Array = PackedInt32Array()  # neighbour mask -> atlas column
 var _lignes: Dictionary = {}                         # terrain type -> atlas row
 var _nb_formes: int = 0
@@ -168,6 +186,33 @@ func _construire() -> void:
 	var m_img: Image = feuilles["World_B"].get_region(SPRITE_MONTAGNE)
 	m_img.generate_mipmaps()
 	_tex_montagne = ImageTexture.create_from_image(m_img)
+	_construire_decor()
+
+
+## The decor tiles copied into their own atlas, each with extruded borders
+## (they sit side by side in Outside_B and would bleed when zoomed out)
+func _construire_decor() -> void:
+	if not ResourceLoader.exists(DOSSIER + FEUILLE_DECOR + ".png"):
+		return
+	var feuille: Image = (load(DOSSIER + FEUILLE_DECOR + ".png") as Texture2D).get_image()
+	if feuille.is_compressed():
+		feuille.decompress()
+	feuille.convert(Image.FORMAT_RGBA8)
+	var tuiles: Array[Vector2i] = []
+	for t in DECORS:
+		for d in (DECORS[t] as Array)[1]:
+			var co := Vector2i(int(d[0]), int(d[1]))
+			if not tuiles.has(co):
+				tuiles.append(co)
+	var cols: int = 8
+	var lignes: int = ceili(float(tuiles.size()) / float(cols))
+	var atlas := Image.create(cols * PAS, lignes * PAS, false, Image.FORMAT_RGBA8)
+	for k in range(tuiles.size()):
+		var tuile: Image = feuille.get_region(Rect2i(tuiles[k] * T, Vector2i(T, T)))
+		_poser(atlas, tuile, k % cols, k / cols)
+		_rect_decor[tuiles[k]] = Rect2(float((k % cols) * PAS + BORD), float((k / cols) * PAS + BORD), T, T)
+	atlas.generate_mipmaps()
+	_tex_decor = ImageTexture.create_from_image(atlas)
 
 
 ## One 48 px cell from its four quarters
@@ -263,7 +308,93 @@ func creer_couches(world: WorldMap) -> Array[Node2D]:
 			couche.set_cell(Vector2i(x, y), 0, Vector2i(col, int(_lignes[t])))
 		Chargement.dans(0.9, 0.98, float(y + 1) / float(h))
 
-	return [couche, _creer_montagnes(world, vis)]
+	var couches: Array[Node2D] = [couche]
+	couches.append_array(_creer_decors(world, vis))
+	couches.append(_creer_montagnes(world, vis))
+	return couches
+
+
+## A few tufts, flowers, pebbles, frosted grass or lily pads on the inner
+## cells of each terrain (never on a border, where they would sit across two
+## biomes). Drawn from the cell's position only: every player of a network
+## game sees the same ones. One node per chunk so the hidden ones are culled.
+func _creer_decors(world: WorldMap, vis: PackedInt32Array) -> Array[Node2D]:
+	var out: Array[Node2D] = []
+	if _tex_decor == null:
+		return out
+	var w: int = world.width
+	var h: int = world.height
+	var tw: float = float(world.tile_w)
+	var th: float = float(world.tile_h)
+	var groupes := FastNoiseLite.new()
+	groupes.seed = w * 104729 + h * 7
+	groupes.frequency = GROUPES_DECOR
+	var cumuls: Dictionary = {}  # terrain -> [total weight, tiles]
+	for t in DECORS:
+		var total: float = 0.0
+		for d in (DECORS[t] as Array)[1]:
+			total += float(d[2])
+		cumuls[t] = total
+	for cy in range(0, h, CHUNK_DECOR):
+		for cx in range(0, w, CHUNK_DECOR):
+			var noeud := _Decors.new()
+			noeud.texture = _tex_decor
+			noeud.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+			for y in range(cy, mini(cy + CHUNK_DECOR, h)):
+				for x in range(cx, mini(cx + CHUNK_DECOR, w)):
+					var t: int = vis[y * w + x]
+					if t == PRAIRIE_SOMBRE:
+						t = 0
+					if not DECORS.has(t) or not _interieur(world.terrain_type, w, h, x, y):
+						continue
+					var de: int = hash(Vector2i(x * 31 + 7, y * 17 + 3)) & 0x7FFFFFFF
+					# density follows the patch noise: 0.2x between patches, 1.8x in them
+					var densite: float = float((DECORS[t] as Array)[0]) * (1.0 + groupes.get_noise_2d(x, y) * 0.8 / 0.5)
+					if float(de % 10000) / 10000.0 >= densite:
+						continue
+					var choix: float = float(de / 10000 % 1000) / 1000.0 * float(cumuls[t])
+					var tuile: Array = (DECORS[t] as Array)[1][0]
+					for d in (DECORS[t] as Array)[1]:
+						choix -= float(d[2])
+						if choix < 0.0:
+							tuile = d
+							break
+					var taille := Vector2(T, T) * ECHELLE_DECOR
+					var jx: float = float(de / 10000000 % (2 * DECALAGE_DECOR + 1) - DECALAGE_DECOR)
+					var jy: float = float(de / 300000 % (2 * DECALAGE_DECOR + 1) - DECALAGE_DECOR)
+					var r := Rect2(Vector2(x * tw + jx, y * th + jy), taille)
+					if de / 7 % 2 == 1:
+						r = Rect2(r.position + Vector2(r.size.x, 0.0), Vector2(-r.size.x, r.size.y))
+					noeud.cibles.append(r)
+					noeud.sources.append(_rect_decor[Vector2i(int(tuile[0]), int(tuile[1]))])
+			if not noeud.cibles.is_empty():
+				out.append(noeud)
+			else:
+				noeud.free()
+	return out
+
+
+## The cell and its 8 neighbours are the same terrain (in the simulation's
+## types: the darker grass patches are still plain)
+static func _interieur(types: PackedInt32Array, w: int, h: int, x: int, y: int) -> bool:
+	if x <= 0 or y <= 0 or x >= w - 1 or y >= h - 1:
+		return false
+	var t: int = types[y * w + x]
+	for dy in range(-1, 2):
+		for dx in range(-1, 2):
+			if types[(y + dy) * w + x + dx] != t:
+				return false
+	return true
+
+
+class _Decors extends Node2D:
+	var texture: Texture2D
+	var cibles: Array[Rect2] = []
+	var sources: Array[Rect2] = []
+
+	func _draw() -> void:
+		for i in range(cibles.size()):
+			draw_texture_rect_region(texture, cibles[i], sources[i])
 
 
 ## Big peaks packed over the mountains (every other cell, every row) and

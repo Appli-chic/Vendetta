@@ -141,7 +141,8 @@ func _test_procedural_map_accuracy() -> void:
 	_assert(road0 == 0, "Classique generates 0 road tiles (got %d)" % road0)
 	_assert(_count_isolated_speckles(wm0) == 0, "Classique has 0 isolated 1-tile speckles")
 
-	# 2) Plaines (256x256, preset 1): >70% plain, road tiles after roads, 0 speckles
+	# 2) Plaines (256x256, preset 1): mostly plain (>50%: the coherent biomes give
+	#    each preset its full share of herbs, dirt, water...), roads, 0 speckles
 	GameConfig.mode = GameConfig.LaunchMode.CUSTOM_WORLD
 	GameConfig.use_premade_map = false
 	GameConfig.world_width = 256
@@ -165,7 +166,7 @@ func _test_procedural_map_accuracy() -> void:
 	for t in sim_pl.world.terrain_type:
 		if t == 0: plain1 += 1
 		elif t == 5: road1 += 1
-	_assert(float(plain1) / float(sim_pl.world.terrain_type.size()) > 0.70, "Plaines plain > 70 pct")
+	_assert(float(plain1) / float(sim_pl.world.terrain_type.size()) > 0.50, "Plaines plain > 50 pct")
 	_assert(road1 > 0, "Plaines built roads between castles (road=%d)" % road1)
 	_assert(_count_isolated_speckles(sim_pl.world) == 0, "Plaines has 0 isolated 1-tile speckles")
 

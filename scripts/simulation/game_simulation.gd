@@ -1381,11 +1381,88 @@ func place_castles_procedurally(_start_idx: int = 0) -> void:
 
 ## Placer_Ressources
 func placer_ressources() -> void:
+	if WorldMap.BIOMES_COHERENTS and GameDB.terrain_resources.size() == AFFINITE_RESSOURCES.size():
+		_placer_ressources_par_biome()
+		return
 	for r in resources:
 		var v: Vector2i = find_free_resource_spot()
 		r.x = v.x
 		r.y = v.y
 		r.set_random_type()
+
+
+# ---- Resources where they belong (not in the VB game) ----------------------
+# VB drops every resource anywhere. Each one still draws its type at random
+# (so the amounts stay the same), then takes, among a few free spots, the one
+# its type likes best: trees in woods, ore by the mountains, sulphur in the
+# desert. Per terrain resource (Parametres_RessourcesTerrains order):
+#   [plain, herbs, dirt, desert, snow, by a mountain, by water, grouping]
+const AFFINITE_RESSOURCES: Array = [
+	[0.5, 1.0, 0.2, 0.0, 0.1, 0.0, 0.5, 0.2],    # medicinal herbs
+	[1.0, 0.6, 0.3, 0.0, 0.0, 0.0, 0.2, 0.35],   # apple tree
+	[1.0, 0.8, 0.4, 0.05, 0.3, 0.0, 0.1, 0.35],  # tree: woods
+	[0.2, 0.1, 0.8, 0.4, 0.4, 1.0, 0.0, 0.15],   # stone
+	[0.1, 0.0, 0.7, 0.3, 0.3, 1.2, 0.0, 0.15],   # iron
+	[0.05, 0.0, 0.3, 0.1, 0.9, 1.2, 0.0, 0.15],  # crystal
+	[0.05, 0.0, 0.5, 0.8, 0.2, 1.0, 0.0, 0.15],  # gold
+	[0.05, 0.0, 0.6, 1.0, 0.0, 0.5, 0.0, 0.15],  # sulphur
+]
+const COLONNE_TERRAIN: Dictionary = {WorldMap.T_PLAINE: 0, WorldMap.T_HERBES: 1, WorldMap.T_TERRE: 2, WorldMap.T_DESERT: 3, WorldMap.T_NEIGE: 4}
+const ESSAIS_PAR_RESSOURCE: int = 24
+const RAYON_GROUPE: float = 80.0       # neighbours of the same type within it group
+const GROUPE_MAX: int = 3
+const DISTANCE_PROCHE: int = 4         # cells: "by a mountain", "by water"
+const HASARD_RESSOURCE: float = 0.35   # so not every tree is in the same wood
+
+
+func _placer_ressources_par_biome() -> void:
+	var d_mont: PackedByteArray = world.distance_terrain([WorldMap.T_MONTAGNE], DISTANCE_PROCHE)
+	var d_eau: PackedByteArray = world.distance_terrain([WorldMap.T_EAU], DISTANCE_PROCHE)
+	var lw: float = world.width * world.tile_w - AFF_RES_W
+	var lh: float = world.height * world.tile_h - AFF_RES_H
+	var poses: Dictionary = {}  # type -> Array[Vector2]
+	for r in resources:
+		r.x = -10000  # not placed yet: no obstacle to the others
+		r.y = -10000
+	for r in resources:
+		r.set_random_type()
+		var type_r: int = clampi(r.appearance, 0, AFFINITE_RESSOURCES.size() - 1)
+		var aff: Array = AFFINITE_RESSOURCES[type_r]
+		var memes: Array = poses.get(type_r, [])
+		var meilleur := Vector2i(-1, -1)
+		var meilleur_score: float = -INF
+		for _e in range(ESSAIS_PAR_RESSOURCE):
+			var x: int = VB.clng(VB.rnd() * lw)
+			var y: int = VB.clng(VB.rnd() * lh)
+			if ai.obstacle(0, x, y, AFF_RES_W, AFF_RES_H) != 0:
+				continue
+			var cx: int = clampi((x + AFF_RES_W / 2) / world.tile_w, 0, world.width - 1)
+			var cy: int = clampi((y + AFF_RES_H / 2) / world.tile_h, 0, world.height - 1)
+			var i: int = cy * world.width + cx
+			var t: int = world.terrain_type[i]
+			if not COLONNE_TERRAIN.has(t):
+				continue  # roads
+			var score: float = float(aff[COLONNE_TERRAIN[t]])
+			if d_mont[i] <= DISTANCE_PROCHE:
+				score += float(aff[5])
+			if d_eau[i] <= DISTANCE_PROCHE:
+				score += float(aff[6])
+			var voisins: int = 0
+			for q in memes:
+				if (q as Vector2).distance_to(Vector2(x, y)) < RAYON_GROUPE:
+					voisins += 1
+					if voisins >= GROUPE_MAX:
+						break
+			score += float(voisins) * float(aff[7]) + VB.rnd() * HASARD_RESSOURCE
+			if score > meilleur_score:
+				meilleur_score = score
+				meilleur = Vector2i(x, y)
+		if meilleur.x < 0:
+			meilleur = find_free_resource_spot()
+		r.x = meilleur.x
+		r.y = meilleur.y
+		memes.append(Vector2(meilleur))
+		poses[type_r] = memes
 
 
 func find_free_resource_spot() -> Vector2i:

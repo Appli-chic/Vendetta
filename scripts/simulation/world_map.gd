@@ -62,6 +62,9 @@ func generate_procedural(preset_idx: int = 0) -> void:
 		return
 	var preset: Dictionary = GameDB.world_presets[world_preset_idx]
 	var surfaces: Array = preset.get("surfaces", [])
+	if BIOMES_COHERENTS and not _surfaces_hors_biomes(surfaces):
+		_generer_biomes(preset)
+		return
 	var nt: int = GameDB.terrains.size() - 1  # NombreTypesTerrains
 	var relief: float = 1.0 - float(preset.get("relief", 0.0))
 	var k: int = 0
@@ -110,34 +113,87 @@ const BINS: int = 1024
 
 ## Each biome claims, in this order, its count of the cells scoring highest
 ## for it among those still free. Scores are in [0, 1]; e = elevation,
-## m = moisture. Types not listed keep the cells Generer_Monde gave them.
-static func _score_biome(t: int, e: float, m: float) -> float:
+## m = moisture, f = cold (0 on the warm side of the map, 1 on the cold one).
+## Types not listed keep the cells Generer_Monde gave them.
+static func _score_biome(t: int, e: float, m: float, f: float) -> float:
 	match t:
-		T_EAU: return 1.0 - e                       # the lowest ground
-		T_MONTAGNE: return e                        # the highest
-		T_NEIGE: return e * 0.8 + (1.0 - m) * 0.2   # just below the peaks
-		T_HERBES: return m * 0.7 + (1.0 - e) * 0.3  # wet lowland, by the water
-		T_DESERT: return (1.0 - m) * 0.85 + (1.0 - e) * 0.15  # the driest flats
-		T_TERRE: return e * 0.6 + (1.0 - m) * 0.4   # dry foothills
+		T_EAU: return 1.0 - e                                # the lowest ground
+		T_MONTAGNE: return e                                 # the highest
+		T_NEIGE: return f * 0.75 + e * 0.25                  # the cold side, uphill
+		T_DESERT: return (1.0 - f) * 0.5 + (1.0 - m) * 0.5   # hot and dry
+		T_HERBES: return m * 0.7 + (1.0 - e) * 0.3           # wet lowland, by the water
+		T_TERRE: return e * 0.5 + (1.0 - m) * 0.5            # dry foothills
 	return -1.0
 
 
-const ORDRE_BIOMES: Array[int] = [T_EAU, T_MONTAGNE, T_NEIGE, T_HERBES, T_DESERT, T_TERRE]
+const ORDRE_BIOMES: Array[int] = [T_EAU, T_MONTAGNE, T_NEIGE, T_DESERT, T_HERBES, T_TERRE]
+
+# Share of the map the preset's biomes cover together: from the sum of its
+# Surfaces (how many seeds VB grows) and its Relief (how many cells start as
+# one). Generer_Monde left 70 to 97 % of most maps as plain.
+const PART_PAR_SURFACE: float = 0.008
+const PART_PAR_RELIEF: float = 0.4
+const PART_MIN: float = 0.12
+const PART_MAX: float = 0.6
+const NEIGE_PAR_MONTAGNE: float = 0.6  # snow fields where the preset has peaks
+const PART_EAU_MIN: float = 0.03       # a few lakes even when the preset has none
 
 
-func regrouper_biomes() -> void:
-	var n: int = width * height
+## A preset that also grows roads or walls keeps VB's growth (they are kept
+## in place by regrouper_biomes)
+static func _surfaces_hors_biomes(surfaces: Array) -> bool:
+	for t in range(1, surfaces.size()):
+		if int(surfaces[t]) > 0 and not ORDRE_BIOMES.has(t):
+			return true
+	return false
+
+
+## The preset's biomes in the proportions of its Surfaces, laid out by
+## elevation, moisture and climate (replaces Generer_Monde's random growth,
+## whose amounts depended on luck: 0.2 to 4 % of mountains on the same preset)
+func _generer_biomes(preset: Dictionary) -> void:
+	var surfaces: Array = preset.get("surfaces", [])
+	var somme: int = 0
+	for t in ORDRE_BIOMES:
+		somme += maxi(0, int(VB.dget(surfaces, t, 0)))
+	Chargement.etape(0.05)
 	var compte: Dictionary = {}
-	for i in range(n):
+	if somme > 0:
+		var part: float = clampf(float(somme) * PART_PAR_SURFACE + float(preset.get("relief", 0.0)) * PART_PAR_RELIEF, PART_MIN, PART_MAX)
+		var n: int = width * height
+		for t in ORDRE_BIOMES:
+			var s: int = int(VB.dget(surfaces, t, 0))
+			if s > 0:
+				compte[t] = int(float(n) * part * float(s) / float(somme))
+		if not compte.has(T_EAU):
+			compte[T_EAU] = int(float(n) * PART_EAU_MIN)
+		if int(compte.get(T_MONTAGNE, 0)) > 0 and not compte.has(T_NEIGE):
+			compte[T_NEIGE] = int(float(compte[T_MONTAGNE]) * NEIGE_PAR_MONTAGNE)
+	_placer_biomes(compte)
+	reformer_terrain()
+	Chargement.etape(0.8)
+
+
+## Generer_Monde's terrain regrouped: the same count of each biome, moved to
+## where it belongs
+func regrouper_biomes() -> void:
+	var compte: Dictionary = {}
+	for i in range(width * height):
 		var t: int = terrain_type[i]
 		if t != T_PLAINE and ORDRE_BIOMES.has(t):
 			compte[t] = int(compte.get(t, 0)) + 1
+	_placer_biomes(compte)
+
+
+func _placer_biomes(compte: Dictionary) -> void:
+	var n: int = width * height
 	if compte.is_empty():
 		return
 	var elev: PackedFloat32Array = _carte_bruit(int(VB.rnd() * 1000000.0), 3.0)
 	Chargement.etape(0.71)
 	var humi: PackedFloat32Array = _carte_bruit(int(VB.rnd() * 1000000.0), 2.5)
 	Chargement.etape(0.73)
+	var froid: PackedFloat32Array = _carte_climat(int(VB.rnd() * 1000000.0))
 	var libre := PackedByteArray()
 	libre.resize(n)
 	for i in range(n):
@@ -158,7 +214,7 @@ func regrouper_biomes() -> void:
 		histo.resize(BINS)
 		for i in range(n):
 			if libre[i] == 1:
-				var s: float = clampf(_score_biome(t, elev[i], humi[i]), 0.0, 1.0)
+				var s: float = clampf(_score_biome(t, elev[i], humi[i], froid[i]), 0.0, 1.0)
 				scores[i] = s
 				histo[mini(int(s * BINS), BINS - 1)] += 1
 		var seuil: int = BINS - 1
@@ -178,8 +234,83 @@ func regrouper_biomes() -> void:
 				libre[i] = 0
 	Chargement.etape(0.76)
 	_lisser_biomes(2)
+	_rivages_et_contreforts(froid, humi)
 	Chargement.etape(0.78)
+	_lisser_biomes(1)
 	_retirer_bandes(3)
+
+
+## Cold across the map in [0, 1]: a gradient in a random direction (one side
+## of the map is the north), bent by noise so its edge is not a straight line
+func _carte_climat(graine: int) -> PackedFloat32Array:
+	var bruit: PackedFloat32Array = _carte_bruit(graine, 2.0)
+	var a: float = float(graine % 3600) / 3600.0 * TAU
+	var dir := Vector2(cos(a), sin(a))
+	var c := PackedFloat32Array()
+	c.resize(width * height)
+	var lo: float = INF
+	var hi: float = -INF
+	for y in range(height):
+		for x in range(width):
+			var i: int = y * width + x
+			var v: float = (float(x) / float(width) - 0.5) * dir.x + (float(y) / float(height) - 0.5) * dir.y
+			v = v * 0.65 + (bruit[i] - 0.5) * 0.35
+			c[i] = v
+			lo = minf(lo, v)
+			hi = maxf(hi, v)
+	var ecart: float = maxf(hi - lo, 0.0001)
+	for i in range(c.size()):
+		c[i] = (c[i] - lo) / ecart
+	return c
+
+
+## How far (in cells, up to max_d) each cell is from the nearest cell of
+## one of `types`; max_d + 1 beyond that
+func distance_terrain(types: Array, max_d: int) -> PackedByteArray:
+	var n: int = width * height
+	var d := PackedByteArray()
+	d.resize(n)
+	d.fill(max_d + 1)
+	var front: PackedInt32Array = PackedInt32Array()
+	for i in range(n):
+		if types.has(terrain_type[i]):
+			d[i] = 0
+			front.append(i)
+	for pas in range(1, max_d + 1):
+		var suivant := PackedInt32Array()
+		for i in front:
+			var x: int = i % width
+			var y: int = i / width
+			for v in [Vector2i(x - 1, y), Vector2i(x + 1, y), Vector2i(x, y - 1), Vector2i(x, y + 1)]:
+				if v.x < 0 or v.y < 0 or v.x >= width or v.y >= height:
+					continue
+				var j: int = v.y * width + v.x
+				if d[j] > pas:
+					d[j] = pas
+					suivant.append(j)
+		front = suivant
+	return d
+
+
+const LARGEUR_PLAGE: int = 2       # sand along warm shores
+const LARGEUR_CONTREFORT: int = 2  # dirt at the foot of the mountains
+
+## Sand beaches along the shores on the warm side, and bare dirt at the foot
+## of the mountains (snow there on the cold side): the biomes then meet the
+## water and the peaks the way they would
+func _rivages_et_contreforts(froid: PackedFloat32Array, humi: PackedFloat32Array) -> void:
+	var d_eau: PackedByteArray = distance_terrain([T_EAU], LARGEUR_PLAGE)
+	var d_mont: PackedByteArray = distance_terrain([T_MONTAGNE], LARGEUR_CONTREFORT)
+	# a snowy foot only next to a snow field: alone in the grass it is a ring
+	var d_neige: PackedByteArray = distance_terrain([T_NEIGE], 6)
+	for i in range(width * height):
+		var t: int = terrain_type[i]
+		if t != T_PLAINE and t != T_HERBES:
+			continue
+		if d_eau[i] >= 1 and d_eau[i] <= LARGEUR_PLAGE and froid[i] < 0.45 and humi[i] < 0.6:
+			terrain_type[i] = T_DESERT
+		elif d_mont[i] >= 1 and d_mont[i] <= LARGEUR_CONTREFORT:
+			terrain_type[i] = T_NEIGE if froid[i] > 0.6 and d_neige[i] <= 6 else T_TERRE
 
 
 ## A biome one cell wide (both left and right, or both up and down, are
@@ -278,7 +409,9 @@ func build_roads_between_castles(castles: Array, _decors: Array = []) -> void:
 	var road_t: int = 0
 	if world_preset_idx >= 0 and world_preset_idx < GameDB.world_presets.size():
 		road_t = int(GameDB.world_presets[world_preset_idx].get("road_terrain", 0))
-	if road_t > 0 and castles.size() > 0:
+	if road_t > 0 and castles.size() > 0 and BIOMES_COHERENTS:
+		_routes_contournant(castles, road_t)
+	elif road_t > 0 and castles.size() > 0:
 		var d := VendettaCharacter.new()
 		d.init(0)
 		# Calculer_Longueur_Pas on the fresh dummy (position 0,0)
@@ -331,6 +464,8 @@ func build_roads_between_castles(castles: Array, _decors: Array = []) -> void:
 				guard += 1
 				if not d.marcher2() or guard > 1000000:
 					break
+	if road_t > 0:
+		for c1 in castles:
 			var kx: int = c1.x - tile_w
 			while kx <= c1.x + c1.width + tile_w:
 				var ly: int = c1.y
@@ -339,6 +474,46 @@ func build_roads_between_castles(castles: Array, _decors: Array = []) -> void:
 					ly += tile_h
 				kx += tile_w
 	reformer_terrain()
+
+
+# Cost of a road through each terrain: it goes round the mountains and the
+# lakes, and joins a road already built rather than laying a parallel one
+const COUT_ROUTE: Dictionary = {T_PLAINE: 1.0, T_HERBES: 1.2, T_TERRE: 1.0, T_DESERT: 1.5, T_NEIGE: 1.5, T_MONTAGNE: 30.0, T_EAU: 15.0}
+const COUT_ROUTE_EXISTANTE: float = 0.35
+const COUT_ROUTE_AUTRE: float = 50.0  # walls
+const ONDULATION_ROUTE: float = 2.5   # noise added to the costs: gentle bends
+
+## Contruire_Routes2's roads (castle to the next one, the last to the first)
+## found on the map instead of walked in a straight line: two cells wide,
+## round the obstacles, crossing water only where there is no way round
+func _routes_contournant(castles: Array, road_t: int) -> void:
+	var g := AStarGrid2D.new()
+	g.region = Rect2i(0, 0, width, height)
+	g.cell_size = Vector2.ONE
+	g.diagonal_mode = AStarGrid2D.DIAGONAL_MODE_ALWAYS
+	g.default_compute_heuristic = AStarGrid2D.HEURISTIC_OCTILE
+	g.default_estimate_heuristic = AStarGrid2D.HEURISTIC_OCTILE
+	g.update()
+	var ondul: PackedFloat32Array = _carte_bruit(int(VB.rnd() * 1000000.0), 9.0)
+	for y in range(height):
+		for x in range(width):
+			var i: int = y * width + x
+			var t: int = terrain_type[i]
+			var cout: float = COUT_ROUTE_EXISTANTE if t == road_t else float(COUT_ROUTE.get(t, COUT_ROUTE_AUTRE))
+			g.set_point_weight_scale(Vector2i(x, y), cout + ondul[i] * ONDULATION_ROUTE)
+	for i in range(castles.size()):
+		var c1 = castles[i]
+		var c2 = castles[(i + 1) % castles.size()]
+		if c1 == c2:
+			continue
+		var a := Vector2i(clampi(int((c1.x + c1.width / 2.0) / tile_w), 0, width - 1), clampi(int((c1.y + c1.height / 2.0) / tile_h), 0, height - 1))
+		var b := Vector2i(clampi(int((c2.x + c2.width / 2.0) / tile_w), 0, width - 1), clampi(int((c2.y + c2.height / 2.0) / tile_h), 0, height - 1))
+		for p in g.get_id_path(a, b):
+			for d in [Vector2i.ZERO, Vector2i(1, 0), Vector2i(0, 1), Vector2i(1, 1)]:
+				var q: Vector2i = p + d
+				if q.x < width and q.y < height:
+					_set_cat(q.y * width + q.x, road_t)
+					g.set_point_weight_scale(q, COUT_ROUTE_EXISTANTE)
 
 
 ## On Error Resume Next: out-of-range writes are skipped.
