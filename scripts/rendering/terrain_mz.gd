@@ -12,7 +12,8 @@ extends RefCounted
 const DOSSIER: String = "res://assets/images/Terrains/RPGMakerMZ/"
 const T: int = 48          # MZ tile
 const Q: int = 24          # quarter
-const BORD: int = 2        # extruded border around each atlas cell (no bleeding)
+const BORD: int = 8        # extruded border around each atlas cell: no bleeding,
+                           # even at the 1/8 mipmap seen when zoomed out
 const PAS: int = T + 2 * BORD
 const DUREE_IMAGE: float = 0.35  # water frame, as the classic renderer
 
