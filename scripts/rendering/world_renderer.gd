@@ -1048,6 +1048,18 @@ func _draw_vertical_bar(bx: float, by: float, bw: float, bh: float, cur: float, 
 		_remplir_barre(Rect2(bx, by + bh - fill_h, bw, fill_h), fill_col, true)
 
 
+## What a work bar measures: a small icon on a dark round backing, centred on c
+func _icone_barre(tex: Texture2D, c: Vector2) -> void:
+	if tex == null:
+		return
+	draw_circle(c, 8.0, Color(0.05, 0.05, 0.08, 0.85))
+	draw_arc(c, 8.0, 0.0, TAU, 24, Color(0.84, 0.69, 0.30, 0.8), 1.0, true)
+	var ts: Vector2 = tex.get_size()
+	var k: float = 12.0 / maxf(1.0, maxf(ts.x, ts.y))
+	var taille: Vector2 = ts * k
+	draw_texture_rect(tex, Rect2(c - taille * 0.5, taille), false)
+
+
 ## A bar's filling: lighter on its leading side, a shine along it
 func _remplir_barre(r: Rect2, col: Color, vertical: bool) -> void:
 	var clair: Color = col.lightened(0.3)
@@ -1091,17 +1103,24 @@ func _draw_player_work_bar(p: VendettaCharacter) -> void:
 			2:
 				var pp: Vector2 = position_affichee(p)
 				_draw_hp_bar(pp.x, pp.y - 6.0, float(p.width), 5.0, p.get_ressource(r), p.get_max_ressources(r), Color(0.95, 0.78, 0.32))
+				_icone_barre(composer.get_resource_icon(r), Vector2(pp.x - 8.0, pp.y - 3.5))
 			102:
 				_draw_hp_bar(float(h.x), float(h.y) - 6.0, float(h.width), 5.0, p.get_ressource(r), p.get_max_ressources(r), Color(0.95, 0.78, 0.32))
+				_icone_barre(composer.get_resource_icon(r), Vector2(float(h.x) - 8.0, float(h.y) - 3.5))
 				var mp: int = int(VB.res(r).get("raw_material", -1))
 				if mp >= 0:
-					_draw_vertical_bar(float(h.x) - 7.0, float(h.y), 5.0, float(h.height), p.get_ressource(mp), p.get_max_ressources(mp), Color(0.85, 0.52, 0.28))
+					_draw_vertical_bar(float(h.x) - 7.0, float(h.y) + 11.0, 5.0, float(h.height) - 11.0, p.get_ressource(mp), p.get_max_ressources(mp), Color(0.85, 0.52, 0.28))
+					_icone_barre(composer.get_resource_icon(mp), Vector2(float(h.x) - 4.5, float(h.y) + 1.0))
 	elif p.action == 500:
 		var co: Array = VB.bat(h.building_type).get("crafted_objects", [])
 		var oi: int = int(co[p.craft_idx]) if p.craft_idx >= 0 and p.craft_idx < co.size() else -1
 		_draw_hp_bar(float(h.x), float(h.y) - 6.0, float(h.width), 5.0, p.craft_progress, float(VB.of(oi, "craft_duration", 1)), Color(0.95, 0.78, 0.32))
+		_icone_barre(composer.get_item_icon(oi), Vector2(float(h.x) - 8.0, float(h.y) - 3.5))
 	if p.in_own_house and h.max_stock > 0.0:
-		_draw_vertical_bar(float(h.x + h.width) + 2.0, float(h.y), 5.0, float(h.height), h.get_stock(), h.max_stock, Color(0.93, 0.89, 0.78))
+		_draw_vertical_bar(float(h.x + h.width) + 2.0, float(h.y) + 11.0, 5.0, float(h.height) - 11.0, h.get_stock(), h.max_stock, Color(0.93, 0.89, 0.78))
+		var r_stock: int = int(VB.bat(h.building_type).get("crafted_resource", -1))
+		_icone_barre(composer.get_resource_icon(r_stock) if r_stock >= 0 else composer.get_building_icon(h.building_type),
+			Vector2(float(h.x + h.width) + 4.5, float(h.y) + 1.0))
 
 
 ## AffTemps.Afficher. The Temps images are a screen door (12.5 to 50 % of
