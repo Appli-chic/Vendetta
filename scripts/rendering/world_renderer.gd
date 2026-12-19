@@ -499,6 +499,51 @@ func handle_world_input(event: InputEvent) -> void:
 				(absf(mm.position.x - _press_screen.x) >= RECT_SELECTION_MIN or absf(mm.position.y - _press_screen.y) >= RECT_SELECTION_MIN)
 
 
+## The build site under the cursor: a light fill, diagonal stripes sliding
+## slowly, a dashed border running round and corner brackets (green where the
+## building fits, red where it does not)
+static func dessiner_cadre_placement(ci: CanvasItem, r: Rect2, valide: bool) -> void:
+	var base := Color(0.35, 1.0, 0.45) if valide else Color(1.0, 0.3, 0.3)
+	var t: float = float(Time.get_ticks_msec()) / 1000.0
+	ci.draw_rect(r, Color(base, 0.12))
+	# stripes at 45°: x - y = c, clipped to the rectangle
+	var pas: float = 12.0
+	var decalage: float = fmod(t * 8.0, pas)
+	var c: float = -r.size.y + decalage
+	while c < r.size.x:
+		var a := Vector2(maxf(0.0, c), maxf(0.0, c) - c)          # entry (top or left edge)
+		var bx: float = minf(r.size.x, c + r.size.y)
+		var b := Vector2(bx, bx - c)                               # exit (bottom or right edge)
+		if b.x > a.x:
+			ci.draw_line(r.position + a, r.position + b, Color(base.lightened(0.5), 0.26), 1.5)
+		c += pas
+	# dashed border, the dashes running clockwise
+	var coins: Array[Vector2] = [r.position, Vector2(r.end.x, r.position.y), r.end, Vector2(r.position.x, r.end.y)]
+	var tiret: float = 6.0
+	var phase: float = fmod(t * 16.0, tiret * 2.0)
+	for i in range(4):
+		var d: Vector2 = coins[i]
+		var f: Vector2 = coins[(i + 1) % 4]
+		var lg: float = d.distance_to(f)
+		var dir: Vector2 = (f - d) / maxf(lg, 0.001)
+		var u: float = phase - tiret * 2.0
+		while u < lg:
+			var u0: float = maxf(u, 0.0)
+			var u1: float = minf(u + tiret, lg)
+			if u1 > u0:
+				ci.draw_line(d + dir * u0, d + dir * u1, Color(base, 0.9), 1.5)
+			u += tiret * 2.0
+	# corner brackets
+	var k: float = minf(10.0, minf(r.size.x, r.size.y) / 3.0)
+	var vif := Color(base.lightened(0.35), 1.0)
+	for i in range(4):
+		var o: Vector2 = coins[i]
+		var sx: float = 1.0 if i == 0 or i == 3 else -1.0
+		var sy: float = 1.0 if i < 2 else -1.0
+		ci.draw_line(o, o + Vector2(k * sx, 0.0), vif, 2.5)
+		ci.draw_line(o, o + Vector2(0.0, k * sy), vif, 2.5)
+
+
 func is_terrain_pressed() -> bool:
 	return _bouton_terrain >= 0
 
@@ -776,7 +821,7 @@ func _draw() -> void:
 		if btex != null:
 			var stages: int = int(bd.get("build_stages", 5))
 			draw_texture_rect_region(btex, Rect2(float(bpos.x), float(bpos.y), float(bw), float(bh)), Rect2(0.0, float(stages * bh), float(bw), float(bh)), tint)
-		draw_rect(Rect2(float(bpos.x), float(bpos.y), float(bw), float(bh)), tint, false, 2.0)
+		dessiner_cadre_placement(self, Rect2(float(bpos.x), float(bpos.y), float(bw), float(bh)), valid)
 
 	# 13. Selection box (Afficher_CadreSelection_Soldats: white = left, red = right)
 	if _selection_armee and _bouton_terrain >= 0 and p != null and p.alive and p.soldiers_count > 0:   # a real drag only (RectangleSelectionMin)
