@@ -80,6 +80,142 @@ func generate_procedural(preset_idx: int = 0) -> void:
 		for _j in range(s + 1):
 			_faire_pousser(i)
 	reformer_terrain()
+	if BIOMES_COHERENTS:
+		regrouper_biomes()
+		reformer_terrain()
+
+
+# ---- Coherent biomes (not in the VB game) ----------------------------------
+# Generer_Monde scatters every terrain as random seeds that grow into blobs,
+# so a desert can sit in a lake and a mountain speck in the middle of a field.
+# regrouper_biomes keeps how MUCH of each terrain the preset made, and moves
+# it WHERE it belongs on two smooth noise maps: elevation and moisture.
+const BIOMES_COHERENTS: bool = true
+const T_PLAINE: int = 0
+const T_HERBES: int = 1
+const T_TERRE: int = 2
+const T_DESERT: int = 3
+const T_MONTAGNE: int = 4
+const T_NEIGE: int = 10
+const T_EAU: int = 11
+const BINS: int = 1024
+
+## Each biome claims, in this order, its count of the cells scoring highest
+## for it among those still free. Scores are in [0, 1]; e = elevation,
+## m = moisture. Types not listed keep the cells Generer_Monde gave them.
+static func _score_biome(t: int, e: float, m: float) -> float:
+	match t:
+		T_EAU: return 1.0 - e                       # the lowest ground
+		T_MONTAGNE: return e                        # the highest
+		T_NEIGE: return e * 0.8 + (1.0 - m) * 0.2   # just below the peaks
+		T_HERBES: return m * 0.7 + (1.0 - e) * 0.3  # wet lowland, by the water
+		T_DESERT: return (1.0 - m) * 0.85 + (1.0 - e) * 0.15  # the driest flats
+		T_TERRE: return e * 0.6 + (1.0 - m) * 0.4   # dry foothills
+	return -1.0
+
+
+const ORDRE_BIOMES: Array[int] = [T_EAU, T_MONTAGNE, T_NEIGE, T_HERBES, T_DESERT, T_TERRE]
+
+
+func regrouper_biomes() -> void:
+	var n: int = width * height
+	var compte: Dictionary = {}
+	for i in range(n):
+		var t: int = terrain_type[i]
+		if t != T_PLAINE and ORDRE_BIOMES.has(t):
+			compte[t] = int(compte.get(t, 0)) + 1
+	if compte.is_empty():
+		return
+	var elev: PackedFloat32Array = _carte_bruit(int(VB.rnd() * 1000000.0), 3.0)
+	var humi: PackedFloat32Array = _carte_bruit(int(VB.rnd() * 1000000.0), 2.5)
+	var libre := PackedByteArray()
+	libre.resize(n)
+	for i in range(n):
+		var t: int = terrain_type[i]
+		var garde: bool = t != T_PLAINE and not ORDRE_BIOMES.has(t)  # roads, walls...
+		libre[i] = 0 if garde else 1
+		if not garde:
+			terrain_type[i] = T_PLAINE
+	var scores := PackedFloat32Array()
+	scores.resize(n)
+	for t in ORDRE_BIOMES:
+		var voulu: int = int(compte.get(t, 0))
+		if voulu <= 0:
+			continue
+		# Histogram of the free cells' scores, then the cut-off that leaves
+		# about `voulu` cells above it
+		var histo := PackedInt32Array()
+		histo.resize(BINS)
+		for i in range(n):
+			if libre[i] == 1:
+				var s: float = clampf(_score_biome(t, elev[i], humi[i]), 0.0, 1.0)
+				scores[i] = s
+				histo[mini(int(s * BINS), BINS - 1)] += 1
+		var seuil: int = BINS - 1
+		var cumul: int = 0
+		while seuil > 0 and cumul + histo[seuil] < voulu:
+			cumul += histo[seuil]
+			seuil -= 1
+		var reste: int = voulu - cumul  # taken from the cut-off bin itself
+		for i in range(n):
+			if libre[i] == 0:
+				continue
+			var b: int = mini(int(scores[i] * BINS), BINS - 1)
+			if b > seuil or (b == seuil and reste > 0):
+				if b == seuil:
+					reste -= 1
+				terrain_type[i] = t
+				libre[i] = 0
+	_lisser_biomes(2)
+
+
+## Majority filter: a cell joins the type held by 5+ of its 8 neighbours, which
+## rounds off the ragged edges the score cut-offs leave. Cells Generer_Monde
+## kept (roads, walls) neither change nor spread.
+func _lisser_biomes(passes: int) -> void:
+	var w: int = width
+	for _p in range(passes):
+		var avant: PackedInt32Array = terrain_type.duplicate()
+		for y in range(1, height - 1):
+			for x in range(1, w - 1):
+				var i: int = y * w + x
+				if avant[i] != T_PLAINE and not ORDRE_BIOMES.has(avant[i]):
+					continue
+				var votes: Dictionary = {}
+				for d in [-w - 1, -w, -w + 1, -1, 1, w - 1, w, w + 1]:
+					var v: int = avant[i + d]
+					if v == T_PLAINE or ORDRE_BIOMES.has(v):
+						votes[v] = int(votes.get(v, 0)) + 1
+				for v in votes:
+					if int(votes[v]) >= 5 and v != avant[i]:
+						terrain_type[i] = v
+						break
+
+
+## Fractal noise over the map in [0, 1], `taille` features across its long side
+func _carte_bruit(graine: int, taille: float) -> PackedFloat32Array:
+	var b := FastNoiseLite.new()
+	b.seed = graine
+	b.noise_type = FastNoiseLite.TYPE_SIMPLEX_SMOOTH
+	b.frequency = taille / float(maxi(width, height))
+	b.fractal_type = FastNoiseLite.FRACTAL_FBM
+	b.fractal_octaves = 4
+	b.domain_warp_enabled = true
+	b.domain_warp_amplitude = 0.25 * float(maxi(width, height)) / taille
+	var c := PackedFloat32Array()
+	c.resize(width * height)
+	var lo: float = INF
+	var hi: float = -INF
+	for y in range(height):
+		for x in range(width):
+			var v: float = b.get_noise_2d(x, y)
+			c[y * width + x] = v
+			lo = minf(lo, v)
+			hi = maxf(hi, v)
+	var ecart: float = maxf(hi - lo, 0.0001)
+	for i in range(c.size()):
+		c[i] = (c[i] - lo) / ecart
+	return c
 
 
 ## Faire_Pousser

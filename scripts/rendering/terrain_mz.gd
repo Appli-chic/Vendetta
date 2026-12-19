@@ -49,7 +49,7 @@ const TERRAINS: Dictionary = {
 	10: {"feuille": "Outside_A2", "bloc": Vector2i(384, 432)},   # Snow: snow mound
 	11: {"feuille": "Outside_A1", "bloc": Vector2i(0, 0), "images": [0, 96, 192, 96]},  # Water
 	# Not a Vendetta terrain: darker grass patches laid on the plain by noise
-	PRAIRIE_SOMBRE: {"feuille": "Outside_A2", "bloc": Vector2i(672, 288), "opacite": 0.45},  # Moss
+	PRAIRIE_SOMBRE: {"feuille": "Outside_A2", "bloc": Vector2i(672, 288), "opacite": 0.3},  # Moss
 }
 const PRAIRIE_SOMBRE: int = 100
 const FEUILLES: Array[String] = ["Outside_A1", "Outside_A2", "Outside_A4", "World_A2", "World_B"]
