@@ -1513,7 +1513,11 @@ func _test_gameplay_fixes() -> void:
 	_assert(GameDB.resources.size() == 26, "26 resources defined")
 	for ri in range(GameDB.resources.size()):
 		var rtex: Texture2D = comp.get_resource_icon(ri)
-		_assert(rtex != null and rtex.get_width() == 32 and rtex.get_height() == 32, "Resource %d icon resolved as 32x32" % ri)
+		_assert(rtex != null and rtex.get_width() == 64 and rtex.get_height() == 64, "Resource %d icon resolved as 64x64" % ri)
+		_assert(rtex is CanvasTexture and (rtex as CanvasTexture).texture_filter == CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS, "Resource %d icon uses linear-mipmap filtering" % ri)
+	var gtex: Texture2D = comp.get_tex("Ressources/Or")
+	_assert(gtex != null and gtex.get_width() == 64 and gtex.get_height() == 64, "Gold icon resolved as 64x64")
+	_assert(gtex is CanvasTexture and (gtex as CanvasTexture).texture_filter == CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS, "Gold icon uses linear-mipmap filtering")
 
 
 func _test_param_partie() -> void:

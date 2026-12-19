@@ -2326,12 +2326,7 @@ func _draw_win_resources(canvas: CanvasItem, font: Font, wp: Vector2, p: Vendett
 			var er_rel: Rect2 = _res_eat_rect(row)
 			var er := Rect2(wp + er_rel.position, er_rel.size)
 			var e_hov: bool = _res_hover_part == "eat" and _res_hover_row == row
-			var e_bg: Color = Color(0.18, 0.24, 0.14, 0.96) if e_hov else Color(0.09, 0.11, 0.15, 0.92)
-			var e_border: Color = Color(0.68, 0.88, 0.48, 0.95) if e_hov else Color(0.32, 0.38, 0.30, 0.80)
-			_boite(canvas, er, e_bg, e_border, 3)
-			if _tex_action != null:
-				var e_src_y: float = 2.0 if p.alive else 26.0
-				canvas.draw_texture_rect_region(_tex_action, Rect2(er.position + Vector2(3.5, 3.0), Vector2(15.0, 15.0)), Rect2(2.0, e_src_y, 20.0, 20.0))
+			_draw_modern_eat_btn(canvas, er, e_hov, p.alive and cur_q >= 1.0)
 
 		# 3 per-row action pills (1, 5, MAX)
 		var active_row: bool = p.alive and (cur_q >= 1.0 or sel_q > 0.0)
@@ -2679,6 +2674,46 @@ func _draw_modern_close_btn(canvas: CanvasItem, r: Rect2, hovered: bool) -> void
 	var fg: Color = Color(1.0, 0.85, 0.82) if hovered else ThemeFactory.COL_TEXT
 	canvas.draw_line(c + Vector2(-4.5, -4.5), c + Vector2(4.5, 4.5), fg, 1.6, true)
 	canvas.draw_line(c + Vector2(4.5, -4.5), c + Vector2(-4.5, 4.5), fg, 1.6, true)
+
+
+func _draw_modern_eat_btn(canvas: CanvasItem, r: Rect2, hovered: bool, enabled: bool) -> void:
+	var bg: Color
+	var border: Color
+	var fg: Color
+	if hovered and enabled:
+		bg = Color(0.17, 0.27, 0.15, 0.96)
+		border = Color(0.66, 0.90, 0.48, 0.96)
+		fg = Color(0.88, 1.0, 0.74)
+	elif hovered:
+		bg = Color(0.14, 0.16, 0.21, 0.94)
+		border = Color(0.42, 0.46, 0.52, 0.85)
+		fg = Color(0.56, 0.60, 0.66)
+	elif enabled:
+		bg = Color(0.09, 0.13, 0.11, 0.92)
+		border = Color(0.40, 0.56, 0.34, 0.82)
+		fg = Color(0.76, 0.90, 0.62)
+	else:
+		bg = Color(0.08, 0.09, 0.13, 0.88)
+		border = Color(0.26, 0.28, 0.36, 0.72)
+		fg = Color(0.42, 0.44, 0.50)
+	_boite(canvas, r, bg, border, 3)
+	var c: Vector2 = r.get_center()
+	# Fork (left)
+	var fx: float = c.x - 2.8
+	canvas.draw_line(Vector2(fx - 1.8, c.y - 5.0), Vector2(fx - 1.8, c.y - 1.2), fg, 1.0, true)
+	canvas.draw_line(Vector2(fx, c.y - 5.0), Vector2(fx, c.y - 1.2), fg, 1.0, true)
+	canvas.draw_line(Vector2(fx + 1.8, c.y - 5.0), Vector2(fx + 1.8, c.y - 1.2), fg, 1.0, true)
+	canvas.draw_line(Vector2(fx - 1.8, c.y - 1.2), Vector2(fx + 1.8, c.y - 1.2), fg, 1.2, true)
+	canvas.draw_line(Vector2(fx, c.y - 1.2), Vector2(fx, c.y + 5.2), fg, 1.5, true)
+	# Knife (right)
+	var kx: float = c.x + 2.8
+	canvas.draw_colored_polygon(PackedVector2Array([
+		Vector2(kx - 0.5, c.y - 5.2),
+		Vector2(kx + 1.4, c.y - 3.6),
+		Vector2(kx + 1.4, c.y + 0.6),
+		Vector2(kx - 0.5, c.y + 0.6),
+	]), fg)
+	canvas.draw_line(Vector2(kx, c.y + 0.4), Vector2(kx, c.y + 5.2), fg, 1.5, true)
 
 
 func _draw_inv_silhouette(canvas: CanvasItem, wp: Vector2, female: bool) -> void:
