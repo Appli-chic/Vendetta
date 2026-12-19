@@ -1518,6 +1518,9 @@ func _test_gameplay_fixes() -> void:
 	var gtex: Texture2D = comp.get_tex("Ressources/Or")
 	_assert(gtex != null and gtex.get_width() == 64 and gtex.get_height() == 64, "Gold icon resolved as 64x64")
 	_assert(gtex is CanvasTexture and (gtex as CanvasTexture).texture_filter == CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS, "Gold icon uses linear-mipmap filtering")
+	var map_rtex: Texture2D = comp.get_tex("Decors/Ressources")
+	_assert(map_rtex != null and map_rtex.get_width() == 256 and map_rtex.get_height() == 32, "Map resources spritesheet resolved as 256x32")
+	_assert(not (map_rtex is CanvasTexture), "Map resources spritesheet keeps pixel-art nearest filtering")
 
 
 func _test_param_partie() -> void:
