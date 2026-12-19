@@ -984,7 +984,7 @@ func _hover_win_inventory(lp: Vector2, p: VendettaCharacter, _alt: bool, _shift:
 				hovered_inv_slot = si
 				var oi: int = int(p.inventory[si]["obj_idx"])
 				if oi >= 0:
-					return format_object_tooltip(oi, p)
+					return format_object_tooltip(oi, p, true)
 			return ""
 	return ""
 
@@ -1000,7 +1000,9 @@ func _hover_win_map(lp: Vector2, p: VendettaCharacter) -> String:
 	return ""
 
 
-func format_object_tooltip(obj_idx: int, p: VendettaCharacter) -> String:
+## en_sac: an object of the bag (Definir_InfoBulle_Objet's Inventaire), which
+## in a castle or a market says how to sell it
+func format_object_tooltip(obj_idx: int, p: VendettaCharacter, en_sac: bool = false) -> String:
 	if obj_idx < 0 or obj_idx >= GameDB.objects.size():
 		return ""
 	var o: Dictionary = GameDB.objects[obj_idx]
@@ -1025,7 +1027,22 @@ func format_object_tooltip(obj_idx: int, p: VendettaCharacter) -> String:
 	var desc: String = str(o.get("description", "")).strip_edges()
 	if not desc.is_empty():
 		lines.append(desc)
+	if en_sac and p != null and peut_vendre_ici(p):
+		if bool(o.get("inseparable", false)):
+			lines.append("&" + GameDB.tr_ui("EtiquetteObjetInvendable", "(Ne peut être vendu)"))
+		else:
+			# VB: "(Déposez l'objet pour le vendre)"; Ctrl + click does it at once
+			lines.append(GameDB.tr_ui("EtiquetteObjetVendre", "(Déposez l'objet pour le vendre)"))
+			lines.append("Ctrl + clic : %s%d" % [GameDB.tr_ui("EtiquetteObjetVente", "Vendre "), int(o.get("sell_price", 0))])
 	return "\n".join(lines)
+
+
+## DansSonChateau Or DansUnChateau Or (DansUneMaison And Marche)
+func peut_vendre_ici(p: VendettaCharacter) -> bool:
+	if p.in_own_castle or p.in_other_castle:
+		return true
+	var m: VendettaBuilding = sim.get_house(p.target_house_id) if sim != null else null
+	return p.in_other_house and m != null and m.is_market
 
 
 # ---------- Rendering All Visible Windows ----------

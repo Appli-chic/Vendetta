@@ -1511,6 +1511,26 @@ func _test_scenes_instantiation() -> void:
 		vhud.draw.disconnect(dessiner_inv)
 		_assert(dessine[0], "The inventory window draws a bag holding objects")
 		pi.inventory[0] = sauve_slot
+		# Bag objects say how to sell them in a castle (EtiquetteObjetVendre)
+		var arc: int = -1
+		for k in GameDB.objects.size():
+			if str(GameDB.objects[k].get("name", "")) == "Arc court":
+				arc = k
+				break
+		if arc >= 0:
+			var pv: VendettaCharacter = gw_inst.sim.get_player()
+			var sauve_lieu: Array = [pv.in_own_castle, pv.in_other_castle, pv.in_other_house]
+			var indice_vendre: String = GameDB.tr_ui("EtiquetteObjetVendre", "(Déposez l'objet pour le vendre)")
+			pv.in_own_castle = true
+			var tt_dedans: String = vhud.windows.format_object_tooltip(arc, pv, true)
+			_assert(tt_dedans.contains(indice_vendre) and tt_dedans.contains("Ctrl"), "In a castle a bag bow says how to sell it")
+			pv.in_own_castle = false
+			pv.in_other_castle = false
+			pv.in_other_house = false
+			_assert(not vhud.windows.format_object_tooltip(arc, pv, true).contains(indice_vendre), "Outside a castle or market there is no selling hint")
+			pv.in_own_castle = sauve_lieu[0]
+			pv.in_other_castle = sauve_lieu[1]
+			pv.in_other_house = sauve_lieu[2]
 		# Saving again writes over the save this game was loaded from or saved to
 		var sauve_nom: String = gw_inst.nom_sauvegarde
 		var sauve_campagne: bool = gw_inst.sim.campagne
