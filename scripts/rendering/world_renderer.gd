@@ -1097,30 +1097,37 @@ func _draw_player_work_bar(p: VendettaCharacter) -> void:
 		return
 
 	var h: VendettaBuilding = sim.houses[p.id]
-	if p.current_resource >= 0:
+	var or_barre := Color(0.95, 0.78, 0.32)
+	if p.current_resource >= 0 and p.action == 2:   # gathering outside
 		var r: int = p.current_resource
-		match p.action:
-			2:
-				var pp: Vector2 = position_affichee(p)
-				_draw_hp_bar(pp.x, pp.y - 6.0, float(p.width), 5.0, p.get_ressource(r), p.get_max_ressources(r), Color(0.95, 0.78, 0.32))
-				_icone_barre(composer.get_resource_icon(r), Vector2(pp.x - 8.0, pp.y - 3.5))
-			102:
-				_draw_hp_bar(float(h.x), float(h.y) - 6.0, float(h.width), 5.0, p.get_ressource(r), p.get_max_ressources(r), Color(0.95, 0.78, 0.32))
-				_icone_barre(composer.get_resource_icon(r), Vector2(float(h.x) - 8.0, float(h.y) - 3.5))
-				var mp: int = int(VB.res(r).get("raw_material", -1))
-				if mp >= 0:
-					_draw_vertical_bar(float(h.x) - 7.0, float(h.y) + 11.0, 5.0, float(h.height) - 11.0, p.get_ressource(mp), p.get_max_ressources(mp), Color(0.85, 0.52, 0.28))
-					_icone_barre(composer.get_resource_icon(mp), Vector2(float(h.x) - 4.5, float(h.y) + 1.0))
+		var pp: Vector2 = position_affichee(p)
+		_draw_hp_bar(pp.x, pp.y - 6.0, float(p.width), 5.0, p.get_ressource(r), p.get_max_ressources(r), or_barre)
+		_icone_barre(composer.get_resource_icon(r), Vector2(pp.x - 8.0, pp.y - 3.5))
+		return
+	# In the house: the side bars first (raw material left, stock right), then
+	# the production bar over them, across both, with its icon
+	var haut_cur: float = -1.0
+	var haut_max: float = 1.0
+	var icone: Texture2D = null
+	if p.current_resource >= 0 and p.action == 102:
+		var r: int = p.current_resource
+		var mp: int = int(VB.res(r).get("raw_material", -1))
+		if mp >= 0:
+			_draw_vertical_bar(float(h.x) - 7.0, float(h.y), 5.0, float(h.height), p.get_ressource(mp), p.get_max_ressources(mp), Color(0.85, 0.52, 0.28))
+		haut_cur = p.get_ressource(r)
+		haut_max = p.get_max_ressources(r)
+		icone = composer.get_resource_icon(r)
 	elif p.action == 500:
 		var co: Array = VB.bat(h.building_type).get("crafted_objects", [])
 		var oi: int = int(co[p.craft_idx]) if p.craft_idx >= 0 and p.craft_idx < co.size() else -1
-		_draw_hp_bar(float(h.x), float(h.y) - 6.0, float(h.width), 5.0, p.craft_progress, float(VB.of(oi, "craft_duration", 1)), Color(0.95, 0.78, 0.32))
-		_icone_barre(composer.get_item_icon(oi), Vector2(float(h.x) - 8.0, float(h.y) - 3.5))
+		haut_cur = p.craft_progress
+		haut_max = float(VB.of(oi, "craft_duration", 1))
+		icone = composer.get_item_icon(oi)
 	if p.in_own_house and h.max_stock > 0.0:
-		_draw_vertical_bar(float(h.x + h.width) + 2.0, float(h.y) + 11.0, 5.0, float(h.height) - 11.0, h.get_stock(), h.max_stock, Color(0.93, 0.89, 0.78))
-		var r_stock: int = int(VB.bat(h.building_type).get("crafted_resource", -1))
-		_icone_barre(composer.get_resource_icon(r_stock) if r_stock >= 0 else composer.get_building_icon(h.building_type),
-			Vector2(float(h.x + h.width) + 4.5, float(h.y) + 1.0))
+		_draw_vertical_bar(float(h.x + h.width) + 2.0, float(h.y), 5.0, float(h.height), h.get_stock(), h.max_stock, Color(0.93, 0.89, 0.78))
+	if haut_cur >= 0.0:
+		_draw_hp_bar(float(h.x) - 7.0, float(h.y) - 8.0, float(h.width) + 16.0, 5.0, haut_cur, haut_max, or_barre)
+		_icone_barre(icone, Vector2(float(h.x) - 9.0, float(h.y) - 5.5))
 
 
 ## AffTemps.Afficher. The Temps images are a screen door (12.5 to 50 % of
