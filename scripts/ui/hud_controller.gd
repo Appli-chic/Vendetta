@@ -292,7 +292,7 @@ func _unhandled_input(event: InputEvent) -> void:
 		"menu_pause":
 			ouvrir_menu_pause()
 		"zoom":
-			renderer.definir_zoom_utilisateur(ij.zoom)
+			renderer.definir_zoom_utilisateur(ij.zoom, true, true)
 		"conseil":
 			vendetta_hud.messages.show_tip()
 		"plein_ecran":

@@ -1217,6 +1217,11 @@ func _test_menu_principal() -> void:
 		if (b as Button).text == GameDB.tr_ui("BoutonRetour", "Retour").replace("&", ""):
 			retour_vu = true
 	_assert(not retour_vu, "FrmParam has no Retour button")
+	# INI: the first of two equal keys wins (GetPrivateProfileString)
+	var ini_test := VendettaIni.new()
+	ini_test.parse_text("[A]\nCle = 1\n;[B]\nCle = 2\nT(3) = x\nT(3) = y\n")
+	_assert(ini_test.get_str("A", "Cle") == "1" and str(ini_test.get_indexed_map("A", "T").get(3, "")) == "x", "INI: a repeated key keeps its first value")
+	_assert(is_equal_approx(float(VB.srv(2).get("coefficient", 0.0)), 0.3), "Mercenary bounty coefficient is 0.3, not the commented room service's 120 (got %s)" % str(VB.srv(2).get("coefficient", 0.0)))
 	var quitter_vu: Button = null
 	var options_vu: Button = null
 	for b in m._setup_panel.find_children("*", "Button", true, false):
@@ -1531,6 +1536,20 @@ func _test_scenes_instantiation() -> void:
 			pv.in_own_castle = sauve_lieu[0]
 			pv.in_other_castle = sauve_lieu[1]
 			pv.in_other_house = sauve_lieu[2]
+		# Bottom right: one line per nation still in the game
+		var nations: Array[Fief] = vhud.nations_en_jeu()
+		_assert(nations.size() >= 1 and nations.size() <= gw_inst.sim.fiefs.size(), "The bottom right lists the nations in the game (%d)" % nations.size())
+		var fn: Fief = nations[0]
+		var sauve_morts: int = fn.dead_count
+		var cn: VendettaBuilding = gw_inst.sim.get_castle(fn.id)
+		var sauve_pv: float = cn.hp if cn != null else 0.0
+		fn.dead_count = fn.citizen_count
+		if cn != null:
+			cn.hp = 0.0
+		_assert(not vhud.nations_en_jeu().has(fn), "A nation with no castle and nobody alive leaves the list")
+		fn.dead_count = sauve_morts
+		if cn != null:
+			cn.hp = sauve_pv
 		# Saving again writes over the save this game was loaded from or saved to
 		var sauve_nom: String = gw_inst.nom_sauvegarde
 		var sauve_campagne: bool = gw_inst.sim.campagne
@@ -1692,16 +1711,24 @@ func _test_scenes_instantiation() -> void:
 		wr.definir_zoom_utilisateur(1.0, false)
 		_assert(is_equal_approx(wr.get_view_world_rect().size.y, WorldRenderer.HAUTEUR_VUE) or vue_h < WorldRenderer.HAUTEUR_VUE, "The default view is %d world pixels high (got %.1f)" % [WorldRenderer.HAUTEUR_VUE, wr.get_view_world_rect().size.y])
 		var z0: float = wr.zoom_level
-		wr.zoomer(4, Vector2(vue_h * 0.5, vue_h * 0.5), false)
-		_assert(is_equal_approx(wr.zoom_level, z0 * 2.0), "Four wheel notches double the zoom (%.3f -> %.3f)" % [z0, wr.zoom_level])
+		wr.zoomer(2, Vector2(vue_h * 0.5, vue_h * 0.5), false)
+		_assert(is_equal_approx(wr.zoom_level, z0), "The wheel glides: the zoom has not jumped yet")
+		wr._avancer_zoom(0.15)
+		_assert(absf(wr.zoom_level / (z0 * 2.0) - 1.0) < 0.02, "The glide is all but done in 0.15 s (%.3f of %.3f)" % [wr.zoom_level, z0 * 2.0])
+		wr.finir_glissement_zoom()
+		_assert(is_equal_approx(wr.zoom_level, z0 * 2.0), "Two wheel notches double the zoom (%.3f -> %.3f)" % [z0, wr.zoom_level])
 		_assert(is_equal_approx(vhud.ij.zoom, wr.zoom_utilisateur), "The keyboard zoom continues from the wheel's")
 		wr.definir_zoom_utilisateur(1.0, false)
 		wr.pan_camera_to(Vector2(gw_inst.sim.world.pixel_w * 0.5, gw_inst.sim.world.pixel_h * 0.5))
 		var ancre := Vector2(300.0, 200.0)
 		var sous_curseur: Vector2 = wr.screen_to_world(ancre)
-		wr.zoomer(2, ancre, false)
+		wr.zoomer(1, ancre, false)
+		wr._avancer_zoom(0.03)
+		_assert(wr.screen_to_world(ancre).distance_to(sous_curseur) < 0.5, "Mid-glide the point under the cursor stays put")
+		wr.finir_glissement_zoom()
 		_assert(wr.screen_to_world(ancre).distance_to(sous_curseur) < 0.5, "Zooming keeps the point under the cursor (%s -> %s)" % [str(sous_curseur), str(wr.screen_to_world(ancre))])
 		wr.zoomer(-40, ancre, false)
+		wr.finir_glissement_zoom()
 		_assert(is_equal_approx(wr.zoom_utilisateur, WorldRenderer.ZOOM_MIN), "The wheel stops at ZOOM_MIN")
 		wr.definir_zoom_utilisateur(1.0, false)
 		var bouton_molette := InputEventMouseButton.new()
@@ -1715,6 +1742,8 @@ func _test_scenes_instantiation() -> void:
 		wr.zoom_utilisateur = 1.0
 		vhud._gui_input(bouton_molette)
 		_assert(wr.zoom_utilisateur > 1.0, "The wheel over the map zooms in (got %.3f)" % wr.zoom_utilisateur)
+		_assert(wr._sauver_zoom_dans > 0.0, "The zoom is written to the settings later, not on each notch")
+		wr._sauver_zoom_dans = -1.0
 		SaveManager.settings = sauve_reglages
 		SaveManager.save_settings()
 		wr.definir_zoom_utilisateur(float(sauve_reglages.get("zoom_camera", 1.0)), false)

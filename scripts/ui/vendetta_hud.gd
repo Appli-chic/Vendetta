@@ -919,12 +919,35 @@ func _draw_status_bars_and_action(font: Font, p: VendettaCharacter) -> void:
 
 
 func _draw_stats_bottom_right(font: Font, p: VendettaCharacter) -> void:
-	var f: Fief = sim.fiefs[p.fief_id] if p.fief_id >= 0 and p.fief_id < sim.fiefs.size() else null
-	var cit_str: String = ("%d/%d" % [maxi(0, f.citizen_count - f.dead_count), f.citizen_count]) if f != null else ""
-	var lives_str: String = "∞" if p.resurrection_lives < 0 else str(p.resurrection_lives)
-	var mins: int = int(sim.elapsed_seconds) / 60
-	var secs: int = int(sim.elapsed_seconds) % 60
-	draw_string(font, Vector2(_vp_w() - 208.0, _vp_h() - 11.0), "Frags:%d Vies:%s Pop:%s %02d:%02d" % [p.kills_chars, lives_str, cit_str, mins, secs], HORIZONTAL_ALIGNMENT_LEFT, 204, 11, Color.WHITE)
+	# The frags, then each nation still in the game with its living / total
+	# population, the player's own in gold (no clock, no lives)
+	var lignes: Array = [["Frags : %d" % p.kills_chars, Color.WHITE]]
+	var noms: Dictionary = {}
+	for f in sim.fiefs:
+		noms[f.name] = int(noms.get(f.name, 0)) + 1
+	for f in nations_en_jeu():
+		# two fiefs of one people share its name: their number tells them apart
+		var nom: String = f.name if int(noms[f.name]) == 1 else "%s %d" % [f.name, f.id + 1]
+		lignes.append(["%s : %d/%d" % [nom, maxi(0, f.citizen_count - f.dead_count), f.citizen_count],
+			Color(1.0, 0.85, 0.35) if f.id == p.fief_id else Color.WHITE])
+	var largeur: float = 204.0
+	var x: float = _vp_w() - largeur - 4.0
+	var y: float = _vp_h() - 11.0
+	for k in range(lignes.size() - 1, -1, -1):
+		draw_string_outline(font, Vector2(x, y), lignes[k][0], HORIZONTAL_ALIGNMENT_RIGHT, largeur, 11, 3, Color(0.0, 0.0, 0.0, 0.8))
+		draw_string(font, Vector2(x, y), lignes[k][0], HORIZONTAL_ALIGNMENT_RIGHT, largeur, 11, lignes[k][1])
+		y -= 14.0
+
+
+## The fiefs still in the game, as the victory check counts them: the castle
+## stands or some of the people live
+func nations_en_jeu() -> Array[Fief]:
+	var l: Array[Fief] = []
+	for f in sim.fiefs:
+		var c: VendettaBuilding = sim.get_castle(f.id)
+		if (c != null and c.is_visible()) or f.dead_count < f.citizen_count:
+			l.append(f)
+	return l
 
 
 func _draw_age_and_fps(font: Font, p: VendettaCharacter) -> void:

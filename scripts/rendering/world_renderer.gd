@@ -30,8 +30,17 @@ var ij: InterfaceJoueur:
 const HAUTEUR_VUE: float = 720.0
 const ZOOM_MIN: float = 0.5    # zoom_utilisateur range
 const ZOOM_MAX: float = 4.0
-const PAS_MOLETTE: float = 1.189207115   # 2^(1/4): four notches double the zoom
-var zoom_utilisateur: float = 1.0
+const PAS_MOLETTE: float = 1.414213562   # 2^(1/2): two notches double the zoom
+## How fast the shown zoom glides to zoom_utilisateur (1/s: ~0.1 s to settle)
+const VITESSE_ZOOM: float = 30.0
+## The settings file is written this long after the last notch
+const DELAI_SAUVER_ZOOM: float = 0.6
+var zoom_utilisateur: float = 1.0   # where the zoom is going
+var _zoom_affiche: float = 1.0      # where it is (glides to zoom_utilisateur)
+var _ancre_zoom_active: bool = false
+var _ancre_zoom_ecran: Vector2 = Vector2.ZERO
+var _ancre_zoom_monde: Vector2 = Vector2.ZERO
+var _sauver_zoom_dans: float = -1.0
 const DEMI_CURSEUR: float = 12.0  # AffSouris.Largeur / 2 (24 px cursor)
 const RECT_SELECTION_MIN: float = 16.0  # RectangleSelectionMinX / Y
 
@@ -222,27 +231,65 @@ func zoom_defaut() -> float:
 func appliquer_zoom() -> void:
 	if sim == null:
 		return
-	set_zoom_level(zoom_defaut() * zoom_utilisateur)
+	_zoom_affiche = zoom_utilisateur
+	_ancre_zoom_active = false
+	set_zoom_level(zoom_defaut() * _zoom_affiche)
 
 
-## The wheel / keyboard zoom (1 = the screen's default), kept in the settings
-func definir_zoom_utilisateur(z: float, enregistrer: bool = true) -> void:
+## The wheel / keyboard zoom (1 = the screen's default), kept in the settings.
+## glisser: the camera glides there in ~0.1 s instead of jumping
+func definir_zoom_utilisateur(z: float, enregistrer: bool = true, glisser: bool = false) -> void:
 	zoom_utilisateur = clampf(z, ZOOM_MIN, ZOOM_MAX)
 	if ij != null:
 		ij.zoom = zoom_utilisateur
-	appliquer_zoom()
+	if not glisser:
+		appliquer_zoom()
 	if enregistrer and not is_equal_approx(float(SaveManager.settings.get("zoom_camera", 1.0)), zoom_utilisateur):
+		# written once the wheel stops: a file write per notch made it stutter
+		_sauver_zoom_dans = DELAI_SAUVER_ZOOM
+
+
+## The glide ends at once (tests, or before reading zoom_level)
+func finir_glissement_zoom() -> void:
+	_avancer_zoom(INF)
+
+
+## One step of the glide; keeps the anchored world point under the cursor
+func _avancer_zoom(delta: float) -> void:
+	if is_equal_approx(_zoom_affiche, zoom_utilisateur) and not _ancre_zoom_active:
+		return
+	var k: float = 1.0 if is_inf(delta) else 1.0 - exp(-delta * VITESSE_ZOOM)
+	# in log space: zooming in and out feel the same
+	_zoom_affiche = exp(lerpf(log(_zoom_affiche), log(zoom_utilisateur), k))
+	var fini: bool = absf(log(_zoom_affiche / zoom_utilisateur)) < 0.002
+	if fini:
+		_zoom_affiche = zoom_utilisateur
+	set_zoom_level(zoom_defaut() * _zoom_affiche)
+	if _ancre_zoom_active and not follow_player and camera != null:
+		camera.position = _clamp_cam_pos(camera.position + _ancre_zoom_monde - screen_to_world(_ancre_zoom_ecran))
+	if fini:
+		_ancre_zoom_active = false
+
+
+func _sauver_zoom() -> void:
+	_sauver_zoom_dans = -1.0
+	if not is_equal_approx(float(SaveManager.settings.get("zoom_camera", 1.0)), zoom_utilisateur):
 		SaveManager.settings["zoom_camera"] = zoom_utilisateur
 		SaveManager.save_settings()
+
+
+func _exit_tree() -> void:
+	if _sauver_zoom_dans >= 0.0:
+		_sauver_zoom()
 
 
 ## Mouse wheel over the map: crans > 0 zooms in. When the camera does not
 ## follow the hero, the world point under the cursor stays under it.
 func zoomer(crans: int, ancre_ecran: Vector2, enregistrer: bool = true) -> void:
-	var avant: Vector2 = screen_to_world(ancre_ecran)
-	definir_zoom_utilisateur(zoom_utilisateur * pow(PAS_MOLETTE, float(crans)), enregistrer)
-	if not follow_player and camera != null:
-		camera.position = _clamp_cam_pos(camera.position + avant - screen_to_world(ancre_ecran))
+	_ancre_zoom_ecran = ancre_ecran
+	_ancre_zoom_monde = screen_to_world(ancre_ecran)
+	_ancre_zoom_active = not follow_player
+	definir_zoom_utilisateur(zoom_utilisateur * pow(PAS_MOLETTE, float(crans)), enregistrer, true)
 
 
 func set_zoom_level(new_zoom: float) -> void:
@@ -384,6 +431,11 @@ func _process(delta: float) -> void:
 		elif _water_anim_frame <= 0:
 			_water_anim_dir = 1
 
+	_avancer_zoom(delta)
+	if _sauver_zoom_dans >= 0.0:
+		_sauver_zoom_dans -= delta
+		if _sauver_zoom_dans < 0.0:
+			_sauver_zoom()
 	var min_z: float = get_min_zoom()
 	if zoom_level < min_z:
 		set_zoom_level(min_z)

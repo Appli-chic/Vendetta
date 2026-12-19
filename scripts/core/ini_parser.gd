@@ -102,12 +102,20 @@ func parse_text(text: String) -> void:
 			if not indexed.has(base_k):
 				indexed[base_k] = {}
 			var map: Dictionary = indexed[base_k]
-			map[idx_val] = v_raw
-			entries.append({"key": base_k, "idx": idx_val, "raw_key": k_raw, "val": v_raw})
+			# GetPrivateProfileString: the first of two equal keys wins
+			if not map.has(idx_val):
+				map[idx_val] = v_raw
+				entries.append({"key": base_k, "idx": idx_val, "raw_key": k_raw, "val": v_raw})
 		else:
 			var k_low: String = k_raw.to_lower()
-			keys[k_low] = v_raw
-			entries.append({"key": k_low, "idx": -1, "raw_key": k_raw, "val": v_raw})
+			# GetPrivateProfileString: the first of two equal keys wins. A section
+			# commented out by its header alone (";[Service_4]" in Services.ini)
+			# leaves its keys under the section above: VB never saw them, the
+			# last-wins reading made the mercenary bounty x400 (Coefficient 120
+			# for 0.3)
+			if not keys.has(k_low):
+				keys[k_low] = v_raw
+				entries.append({"key": k_low, "idx": -1, "raw_key": k_raw, "val": v_raw})
 
 
 func has_section(section: String) -> bool:
