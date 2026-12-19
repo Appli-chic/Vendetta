@@ -287,6 +287,8 @@ const C_CRANE := ["Outside_C", Rect2i(48, 144, 48, 48)]
 const C_ROCHERS := ["Outside_C", Rect2i(96, 144, 48, 48)]
 const C_COLONNE_BRISEE := ["Outside_C", Rect2i(48, 96, 48, 48)]
 const CROIX := Rect2i(672, 48, 48, 48)
+const LAMPADAIRE := Rect2i(0, 48, 48, 144)
+const BUISSON := Rect2i(672, 192, 48, 48)
 const C_FLECHE := ["Outside_C", Rect2i(576, 384, 96, 144)]   # a turret's pointed spire
 const BOULET := Rect2i(432, 0, 48, 48)
 const BOMBE := Rect2i(480, 0, 48, 48)
@@ -424,9 +426,8 @@ const DESSINS: Dictionary = {
 			[IB_TABOURET, Vector2i(48, 108)], [IC_PAPIERS, Vector2i(2, 112)], [IC_ROULEAUX, Vector2i(96, 112)]],
 		"chantier": [IC_TISSU], "stock": [IC_CAISSE_ROULEAUX, IC_ROULEAUX], "decor": [IB_TONNEAU]},
 	"Eglise": {"taille": Vector2i(240, 288), "mur": MUR_PIERRE_BLANCHE, "toit": TOIT_ARDOISE, "sol": SOL_DALLES,
-		"sans_cour": true, "sans_stock": true, "murs": 5, "ciel": 2, "porte": PORTE_ARC,
+		"sans_cour": true, "murs": 5, "ciel": 3, "porte": PORTE_ARC, "clocher": true,
 		"fenetre_g": B_VITRAIL, "fenetre_d": B_VITRAIL, "tapis": Rect2i(2, 2, 1, 4),
-		"exterieur": [[C_FLECHE, Vector2i(72, 0)]],
 		"meubles": [[IC_AUTEL, Vector2i(48, 2)], [IB_BANC, Vector2i(34, 104)], [IB_BANC, Vector2i(158, 104)],
 			[IC_STATUE_ANGE_OR, Vector2i(2, -18)], [IC_STATUE_ANGE_OR, Vector2i(190, -18)], [IB_BANC, Vector2i(34, 144)],
 			[IB_BANC, Vector2i(158, 144)], [IB_BANC, Vector2i(34, 184)], [IB_BANC, Vector2i(158, 184)]]},
@@ -862,7 +863,12 @@ static func _boutique(e: int, n: int, d: Dictionary) -> Image:
 	var x0: int = 0 if sans_cour or not gauche else T
 	var largeur: int = taille.x if sans_cour else taille.x - T
 	var bas: int = taille.y - int(d.get("devant", 0))
-	var murs: int = int(d.get("murs", 4))
+	var porte: Variant = d.get("porte", PORTE_BOIS)
+	var fg: Variant = d.get("fenetre_g", FENETRE_PETITE)
+	var fd: Variant = d.get("fenetre_d", FENETRE_PETITE)
+	# walls high enough for the door and its sign, and a window with a margin
+	# above and below it
+	var murs: int = maxi(int(d.get("murs", 4)), _murs_pour(d, porte, fg, fd))
 	var toit: int = (bas - murs * Q - int(d.get("ciel", 1)) * Q) / Q   # some sky above
 	var haut: int = bas - (toit + murs) * Q
 	var cour_x: int = 0 if gauche else taille.x - T
@@ -882,23 +888,45 @@ static func _boutique(e: int, n: int, d: Dictionary) -> Image:
 	var cour := func(item: Variant) -> Vector2i:   # an item standing in the yard
 		return Vector2i(cour_x, bas - _hauteur(item) - 2)
 	if e >= fini:
-		var porte: Variant = d.get("porte", PORTE_BOIS)
-		var porte_x: int = x0 + largeur / 2 - _largeur(porte) / 2
+		# the front, by the painted part of each piece (MZ's windows and
+		# doors have transparent margins): the door in the middle and a
+		# window centred each side of it, between the corner post and the
+		# door; where the wall is too narrow for two, the door and one
+		# window side by side, centred together; else the door alone
+		var pv: Rect2i = _visible(porte)
+		var vg: Rect2i = _visible(fg)
+		var vd: Rect2i = _visible(fd)
+		var g0: int = x0 + Q
+		var d1: int = x0 + largeur - Q
+		var porte_x: int = x0 + largeur / 2 - pv.size.x / 2 - pv.position.x
+		var fenetres: Array = []   # [object, x of its painted part]
+		if not d.get("sans_fenetres", false):
+			var pg: int = porte_x + pv.position.x - g0
+			var pd: int = d1 - (porte_x + pv.end.x)
+			if pg >= vg.size.x + 8 and pd >= vd.size.x + 8:
+				fenetres = [[fg, g0 + (pg - vg.size.x) / 2], [fd, porte_x + pv.end.x + (pd - vd.size.x) / 2]]
+			elif pv.size.x + 6 + vd.size.x <= d1 - g0 - 2:
+				var debut: int = g0 + (d1 - g0 - (pv.size.x + 6 + vd.size.x)) / 2
+				porte_x = debut - pv.position.x
+				fenetres = [[fd, debut + pv.size.x + 6]]
 		var porte_haut: int = bas - _hauteur(porte) - 2
 		_objet(c, porte, Vector2i(porte_x, porte_haut))
-		if not d.get("sans_fenetres", false):
-			var fg: Variant = d.get("fenetre_g", FENETRE_PETITE)
-			var fd: Variant = d.get("fenetre_d", FENETRE_PETITE)
-			if largeur >= 4 * T - Q:   # room for a window each side of the door
-				_objet(c, fg, Vector2i(x0 + 6, bas - 42 - _hauteur(fg)))
-				_objet(c, fd, Vector2i(x0 + largeur - _largeur(fd) - 6, bas - 42 - _hauteur(fd)))
-			elif largeur >= 3 * T:
-				_objet(c, fd, Vector2i(x0 + largeur - _largeur(fd) - 2, bas - 42 - _hauteur(fd)))
-		var enseigne := Vector2i(x0 + largeur / 2 - Q, porte_haut - 42)
+		var mur_haut: int = bas - murs * Q
+		for f in fenetres:
+			var v: Rect2i = _visible(f[0])
+			_objet(c, f[0], Vector2i(int(f[1]) - v.position.x, mur_haut + (murs * Q - v.size.y) / 2 - v.position.y - 2))
+		var enseigne := Vector2i(porte_x + _largeur(porte) / 2 - Q, porte_haut - 42)
 		if d.has("enseigne"):
 			_tuile(c, d.enseigne, enseigne)
 		elif d.has("icone"):
 			_enseigne_icone(c, d.icone, enseigne)
+		if d.get("clocher", false):
+			# a belfry on the ridge, of the same stone and slate, its
+			# gilt cross on the front
+			var bx: int = x0 + largeur / 2 - Q
+			_bloc_a3_px(c, d.mur, Vector2i(bx, haut - Q), Vector2i(2, 4))
+			_bloc_a3_px(c, d.toit, Vector2i(bx, haut - 3 * Q), Vector2i(2, 2))
+			_glyphe(c, ICONE_CROIX, Vector2i(bx + 8, haut + 6), OR, 32)
 		if d.has("symbole"):   # gilt on the roof's ridge
 			_glyphe(c, d.symbole, Vector2i(x0 + largeur / 2 - 18, haut - 30), OR, 36)
 		for item in d.get("exterieur", []):
@@ -918,6 +946,29 @@ static func _boutique(e: int, n: int, d: Dictionary) -> Image:
 			var coin_x: int = x0 + largeur - T - 2 if gauche else x0 + 2
 			_poser(c, stock[1], func(item: Variant) -> Vector2i: return Vector2i(coin_x, bas - _hauteur(item) + 4))
 	return c
+
+
+## Wall quarters a shop's front needs: its door (and the sign above it),
+## its tallest window with 12 px above and below
+static func _murs_pour(d: Dictionary, porte: Variant, fg: Variant, fd: Variant) -> int:
+	var px: int = _hauteur(porte) + 6
+	if d.has("enseigne") or d.has("icone"):
+		px += 42
+	if not d.get("sans_fenetres", false):
+		px = maxi(px, maxi(_visible(fg).size.y, _visible(fd).size.y) + 24)
+	return ceili(float(px) / float(Q))
+
+
+## The painted part of an object's frame (its transparent margins left out)
+static var _visibles: Dictionary = {}
+static func _visible(obj: Variant) -> Rect2i:
+	var cle: String = str(obj)
+	if not _visibles.has(cle):
+		var feuille: String = "Outside_B" if obj is Rect2i else str(obj[0])
+		var src: Rect2i = obj if obj is Rect2i else obj[1]
+		var u: Rect2i = (_feuilles[feuille] as Image).get_region(src).get_used_rect()
+		_visibles[cle] = u if u.has_area() else Rect2i(Vector2i.ZERO, src.size)
+	return _visibles[cle]
 
 
 ## An item where it says ([object, position]), or where `defaut` puts it
@@ -979,55 +1030,72 @@ static func _bergerie(e: int, n: int) -> Image:
 	return c
 
 
-## Palace, 8x10 tiles (128x160): a white hall under a slate roof, its
-## octagonal keep rising behind, two great round towers before its wings, a
-## paved court with a red carpet to the gate between gold statues, columns
-## and banners. Its single construction row: the court laid, the hall's
-## floor and walls half up, the towers' lower half.
+## Palace, 10x10 tiles (160x160), all white stone under blue slate, gold
+## only in its touches: a tall central keep (stained glass over the great
+## gate, banners, arched windows), a wing each side with its arched window,
+## a slender tower at each corner; before it a paved court, the red carpet
+## between gold statues and lamp posts, trees and hedges at its corners.
 static func _palais(e: int, n: int) -> Image:
-	var W: int = 8 * T
+	var W: int = 10 * T
 	var H: int = 10 * T
 	var c := Image.create(W, H, false, Image.FORMAT_RGBA8)
-	var fini: int = n - 1   # nothing in stock: the last row is the finished palace
-	var hall := Rect2i(T, 2 * T, 6 * T, 6 * T)   # roof 7 quarters, walls 5
-	var facade: int = hall.end.y                 # the hall's front, at the court
-	_plancher(c, PAVES, Rect2i(2 * T, facade, 4 * T, H - facade), "Outside_A2")
-	if e >= fini:
-		_objet(c, C_TOUR_OCTO, Vector2i(3 * T, 0))
-		var tapis: Dictionary = {}
-		for y in range(facade / T, H / T):
-			tapis[Vector2i(3, y)] = true
-			tapis[Vector2i(4, y)] = true
-		_autotuile(c, TAPIS_ROUGE, tapis, false, Vector2i.ZERO, "Inside_A2", false)
-		_bloc_a3_px(c, MUR_BLOCS, hall.position + Vector2i(0, 7 * Q), Vector2i(12, 5))
-		_bloc_a3_px(c, TOIT_ARDOISE, hall.position, Vector2i(12, 7))
-		# the front: stained glass, banners round the gate, columns
-		_objet(c, B_VITRAIL, Vector2i(2 * T + 2, facade - 92))
-		_objet(c, B_VITRAIL, Vector2i(5 * T - 2, facade - 92))
-		_objet(c, C_BANNIERE, Vector2i(3 * T - 4, facade - 112))
-		_objet(c, C_BANNIERE, Vector2i(4 * T + 4, facade - 112))
-		_tuile(c, PORTE_ARC, Vector2i(4 * T - Q, facade - 62))
-		_objet(c, C_COLONNE, Vector2i(3 * T - 26, facade - 98))
-		_objet(c, C_COLONNE, Vector2i(4 * T + 26, facade - 98))
-		_objet(c, C_TOUR_RONDE, Vector2i(0, H - 240))
-		_objet(c, C_TOUR_RONDE, Vector2i(W - 96, H - 240))
-		_objet(c, C_STATUE_OR, Vector2i(2 * T + 4, H - 98))
-		_objet(c, C_STATUE_OR, Vector2i(5 * T - 4, H - 98))
-	else:
-		_plancher(c, SOL_DALLES, Rect2i(hall.position + Vector2i(0, 2 * T), Vector2i(hall.size.x, 4 * T)))
-		_bloc_a3_px(c, MUR_BLOCS, hall.position + Vector2i(0, 9 * Q), Vector2i(12, 3))
-		_bloc_a3_px(c, MUR_BLOCS, hall.position + Vector2i(0, 4 * Q), Vector2i(1, 8))
-		_bloc_a3_px(c, MUR_BLOCS, hall.position + Vector2i(11 * Q, 4 * Q), Vector2i(1, 8))
-		_bloc_a3_px(c, MUR_BLOCS, hall.position + Vector2i(0, 4 * Q), Vector2i(12, 1))
-		# the towers' lower half, stone and timber waiting
-		var tour: Rect2i = C_TOUR_RONDE[1]
-		var bas_tour := Rect2i(tour.position + Vector2i(0, 120), Vector2i(96, 120))
-		_tuile(c, bas_tour, Vector2i(0, H - 120), Color.WHITE, "Outside_C")
-		_tuile(c, bas_tour, Vector2i(W - 96, H - 120), Color.WHITE, "Outside_C")
-		_objet(c, IB_ROCHERS, Vector2i(2 * T + 8, H - T - 4))
-		_objet(c, IB_CAISSES, Vector2i(5 * T - 8, H - T - 2))
-		_objet(c, IB_PLANCHES, Vector2i(3 * T + 24, 5 * T))
-		_objet(c, IB_ROCHERS, Vector2i(4 * T + 8, 6 * T))
+	# A factory with one stage: row 0 is drawn both while it is built and
+	# once built with nothing in stock, so it is the finished palace; the
+	# other row adds its treasure to the court.
+	var tresor: bool = e >= 1
+	var front: int = 13 * Q   # the facade's foot (312)
+	var mur := MUR_PIERRE_BLANCHE
+	var toit := TOIT_ARDOISE
+	# [x, width, roof top, roof quarters] in quarters/pixels; walls down to the front
+	var tours: Array = [[0, 2, Q, 3], [W - 2 * Q, 2, Q, 3]]
+	var ailes: Array = [[2 * Q, 4, 4 * Q, 4], [W - 6 * Q, 4, 4 * Q, 4]]
+	var donjon: Array = [6 * Q, 8, 0, 5]
+	# the court: paving, the carpet up to the gate
+	var paves: Dictionary = {}
+	var tapis: Dictionary = {}
+	for y in range(6, 10):
+		for x in range(10):
+			paves[Vector2i(x, y)] = true
+		tapis[Vector2i(4, y)] = true
+		tapis[Vector2i(5, y)] = true
+	_autotuile(c, PAVES, paves, false, Vector2i(0, Q), "Outside_A2", false)
+	_autotuile(c, TAPIS_ROUGE, tapis, false, Vector2i(0, Q), "Inside_A2", false)
+	# back to front: keep, wings, towers (each roof over its walls)
+	for p in [donjon] + ailes + tours:
+		var x: int = int(p[0])
+		var l: int = int(p[1])
+		var haut: int = int(p[2])
+		var tq: int = int(p[3])
+		var mq: int = (front - haut) / Q - tq
+		_bloc_a3_px(c, mur, Vector2i(x, haut + tq * Q), Vector2i(l, mq))
+		_bloc_a3_px(c, toit, Vector2i(x, haut), Vector2i(l, tq))
+		if p == donjon:
+			# the gate under its stained glass, banners and arched windows
+			var cx: int = x + l * Q / 2
+			_tuile(c, PORTE_ARC, Vector2i(cx - Q, front - 62))
+			_objet(c, B_VITRAIL, Vector2i(cx - Q, haut + tq * Q + 12))
+			_objet(c, C_BANNIERE, Vector2i(x + Q, haut + tq * Q + 6))
+			_objet(c, C_BANNIERE, Vector2i(x + l * Q - Q - T, haut + tq * Q + 6))
+			_tuile(c, FENETRE_ARC, Vector2i(x + Q, front - 66))
+			_tuile(c, FENETRE_ARC, Vector2i(x + l * Q - Q - T, front - 66))
+		elif l >= 4:
+			_tuile(c, FENETRE_ARC, Vector2i(x + l * Q / 2 - Q, haut + tq * Q + (mq * Q - 60) / 2))
+		else:
+			# a tower: its banner, a window under it
+			_objet(c, C_BANNIERE, Vector2i(x, haut + tq * Q + 8))
+			_tuile(c, FENETRE_PETITE, Vector2i(x, front - 70))
+	# the court's finery
+	_objet(c, C_STATUE_OR, Vector2i(3 * T, front + 12))
+	_objet(c, C_STATUE_OR, Vector2i(6 * T, front + 12))
+	_tuile(c, LAMPADAIRE, Vector2i(2 * T - 6, H - 150))
+	_tuile(c, LAMPADAIRE, Vector2i(7 * T + 6, H - 150))
+	_tuile(c, ARBRE, Vector2i(2, H - 100))
+	_tuile(c, ARBRE, Vector2i(W - T - 2, H - 100))
+	_tuile(c, BUISSON, Vector2i(T + 4, H - T - 4))
+	_tuile(c, BUISSON, Vector2i(W - 2 * T - 4, H - T - 4))
+	if tresor:
+		_objet(c, IC_COFFRE_OR, Vector2i(3 * T - 6, H - T - 6))
+		_objet(c, IC_LINGOTS_OR, Vector2i(6 * T + 6, H - T - 6))
 	return c
 
 
