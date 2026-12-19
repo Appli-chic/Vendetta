@@ -279,9 +279,13 @@ func finir_glissement_zoom() -> void:
 
 
 ## One step of the glide; keeps the anchored world point under the cursor
+var _zoom_glisse: bool = false  # a zoom glide is under way
+
 func _avancer_zoom(delta: float) -> void:
 	if is_equal_approx(_zoom_affiche, zoom_utilisateur) and not _ancre_zoom_active:
+		_zoom_glisse = false
 		return
+	_zoom_glisse = true
 	var k: float = 1.0 if is_inf(delta) else 1.0 - exp(-delta * VITESSE_ZOOM)
 	# in log space: zooming in and out feel the same
 	_zoom_affiche = exp(lerpf(log(_zoom_affiche), log(zoom_utilisateur), k))
@@ -514,8 +518,15 @@ func _process(delta: float) -> void:
 		if p != null:
 			var pp: Vector2 = position_affichee(p)
 			var target: Vector2 = _clamp_cam_pos(pp + Vector2(float(p.width), float(p.height)) * 0.5)
-			# Exponential follow, the same at 30 or 1000 FPS
-			camera.position = _clamp_cam_pos(camera.position.lerp(target, 1.0 - exp(-10.0 * delta)))
+			if _zoom_glisse:
+				# While a zoom glides, exactly on the target: near a map corner
+				# the limit moves with the zoom, and the follow used to finish
+				# after it (a zoom, then a second slide back to the hero).
+				# The limited target changes smoothly with the zoom.
+				camera.position = target
+			else:
+				# Exponential follow, the same at 30 or 1000 FPS
+				camera.position = _clamp_cam_pos(camera.position.lerp(target, 1.0 - exp(-10.0 * delta)))
 	else:
 		camera.position = _clamp_cam_pos(camera.position)
 

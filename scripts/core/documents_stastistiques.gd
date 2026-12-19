@@ -23,8 +23,10 @@ static func enregistrer_stastistiques() -> bool:
 	return _ini().get_int("Documents", "EnregistrerStastistiques", 0) != 0
 
 
+## Only when the statistics are recorded too: the Options window greys the
+## box out otherwise, and the page would be an old game's
 static func afficher_stastistiques_en_quittant() -> bool:
-	return _ini().get_int("Documents", "AfficherStastistiquesEnQuittant", 0) != 0
+	return enregistrer_stastistiques() and _ini().get_int("Documents", "AfficherStastistiquesEnQuittant", 0) != 0
 
 
 static func fichier() -> String:
