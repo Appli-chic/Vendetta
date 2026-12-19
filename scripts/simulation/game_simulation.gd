@@ -19,6 +19,16 @@ signal game_ended(is_victory: bool)
 signal objectives_updated(objectives: Array[String])
 ## Interface(i).ActualiserLent fired (once per game second, per player)
 signal interface_actualiser_lent(i: int)
+## Client of a network game: an order for the host instead of the local queue
+signal commande_reseau(cmd: Dictionary)
+
+# ---- Network play (scripts/net): the host simulates, clients mirror it
+const RESEAU_LOCAL: int = 0
+const RESEAU_HOTE: int = 1
+const RESEAU_CLIENT: int = 2
+var mode_reseau: int = RESEAU_LOCAL
+## Host: what the clients replay this tick (effects, floating texts, signals)
+var evenements_reseau: Array = []
 
 const RANGEES: int = 20
 const NIVEAU_IA: float = 1.0        # ModIA.NiveauIA
@@ -371,6 +381,8 @@ func activer_effet(type_effet: int, x: float, y: float, largeur_cible: int, haut
 		var e := VisualEffect.new()
 		e.activer_effet(type_effet, VB.clng(x), VB.clng(y), largeur_cible, hauteur_cible, forcer_effet)
 		effects.append(e)
+		if mode_reseau == RESEAU_HOTE:
+			evenements_reseau.append(["fx", type_effet, x, y, largeur_cible, hauteur_cible, forcer_effet])
 
 
 func spawn_effect(effect_idx: int, px: float, py: float, tw: int = 0, th: int = 0) -> void:
@@ -383,7 +395,7 @@ func ajouter_degat(x: float, y: float, score, type_degat: int = 0, critique: boo
 	if s != 0:
 		var txt: String = str(s)
 		var taille: int = int(cfg_degats.get("taille_critique" if critique else "taille_normale", 8))
-		floating_texts.append({
+		_ajouter_texte_flottant({
 			"x": float(VB.clng(x) + int(cfg_degats.get("decalage_x", 0))) - txt.length() * taille / 2.0,
 			"y": float(VB.clng(y) + int(cfg_degats.get("decalage_y", -6))),
 			"text": txt, "color_type": type_degat, "critical": critique, "life": 0,
@@ -393,11 +405,17 @@ func ajouter_degat(x: float, y: float, score, type_degat: int = 0, critique: boo
 ## AffDegat.Ajouter_Texte
 func ajouter_texte(x: float, y: float, texte: String) -> void:
 	var taille: int = int(cfg_degats.get("taille_normale", 8))
-	floating_texts.append({
+	_ajouter_texte_flottant({
 		"x": float(VB.clng(x) + int(cfg_degats.get("decalage_x", 0)) + 4) - texte.length() * taille / 2.0,
 		"y": float(VB.clng(y) + int(cfg_degats.get("decalage_y", -6)) - 10),
 		"text": texte, "color_type": 0, "critical": false, "life": 0,
 	})
+
+
+func _ajouter_texte_flottant(d: Dictionary) -> void:
+	floating_texts.append(d)
+	if mode_reseau == RESEAU_HOTE:
+		evenements_reseau.append(["txt", d.duplicate()])
 
 
 func spawn_floating_text(px: float, py: float, txt: String, critical: bool = false, color_type: int = 0) -> void:
@@ -549,7 +567,18 @@ func actualiser_affichage_decors() -> void:
 # ================================================================ ModCommandes
 ## Ajouter_Commande
 func ajouter_commande(categorie: int, indice: int, var1 = "", var2 = "") -> void:
-	_commandes.append({"c": categorie, "i": indice, "v1": var1, "v2": var2})
+	var cmd: Dictionary = {"c": categorie, "i": indice, "v1": var1, "v2": var2}
+	if mode_reseau == RESEAU_CLIENT:
+		commande_reseau.emit(cmd)   # the host runs it, the snapshots show it
+		return
+	_commandes.append(cmd)
+
+
+## Host: a client's orders, run at the next tick like the host's own
+func ajouter_commandes_reseau(cmds: Array) -> void:
+	for cmd in cmds:
+		if cmd is Dictionary and cmd.has("c") and cmd.has("i"):
+			_commandes.append({"c": int(cmd["c"]), "i": int(cmd["i"]), "v1": cmd.get("v1", ""), "v2": cmd.get("v2", "")})
 
 
 func _n(v) -> int:
@@ -835,7 +864,7 @@ func cmd_perso_attaquer_terrain(i: int, x: int, y: int, type_cible: int) -> void
 
 func cmd_perso_ordonner_chargez(i: int, type_cible: int = -1, indice_cible: int = -1, ctrl: bool = false, shift: bool = false, alt: bool = false) -> void:
 	ajouter_commande(C_ORDONNER_CHARGEZ, i, type_cible, indice_cible)
-	_commandes.append({"c": C_ORDONNER_CHARGEZ2, "i": -1 if ctrl else 0, "v1": shift, "v2": alt})
+	ajouter_commande(C_ORDONNER_CHARGEZ2, -1 if ctrl else 0, shift, alt)
 
 
 func cmd_perso_objet_maison_acheter(i: int, magasin: int, objet: int, quantite: int) -> void:
@@ -863,6 +892,20 @@ func cmd_perso_prendre_ressource(i: int, t: int, q: float, negatif: bool = false
 
 
 # ================================================================ game tick (MoteurJeu loop body)
+## A network client's tick: the host simulates; the client only animates what
+## it shows (effects, floating texts, comments, its interface). Buildings and
+## decors are not animated here: they come in the snapshots (a temporary decor
+## removing itself would shift the list)
+func step_visuel() -> void:
+	_choisir_musique()
+	actualiser_commentaires()
+	actualiser_effets_visuel()
+	actualiser_effets_interfaces()
+	actualiser_degats()
+	if interface_joueur(0).actualiser_lent():
+		interface_actualiser_lent.emit(0)
+
+
 func step_tick() -> void:
 	_choisir_musique()
 	actualiser_commentaires()
@@ -2144,7 +2187,9 @@ func to_save_dict() -> Dictionary:
 	}
 
 
-func from_save_dict(d: Dictionary) -> bool:
+## heros_local: the player hero takes the look from its own file (a network
+## client mirroring the host's world must not)
+func from_save_dict(d: Dictionary, heros_local: bool = true) -> bool:
 	if d.is_empty() or not d.has("world"):
 		return false
 	reset_empty()
@@ -2182,7 +2227,7 @@ func from_save_dict(d: Dictionary) -> bool:
 		c.is_player = c.id == no_perso
 	# The look changed in the menu since the save
 	var pj: VendettaCharacter = _at(characters, no_perso)
-	if pj != null and pj.name != "":
+	if heros_local and pj != null and pj.name != "":
 		pj.appliquer_apparence_sauvegarde(SaveManager.load_character(pj.name))
 	for i in range(characters.size()):
 		var p: VendettaCharacter = characters[i]

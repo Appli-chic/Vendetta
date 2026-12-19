@@ -22,6 +22,7 @@ func _run_all() -> void:
 	_test_scenarios_and_campaigns()
 	_test_live_simulation_and_combat()
 	_test_save_roundtrip()
+	_test_reseau()
 	_test_interface_joueur()
 	_test_messages_et_scripts()
 	_test_options_et_stastistiques()
@@ -510,6 +511,64 @@ func _cmds(sim: GameSimulation, c: int) -> int:
 		if int(e["c"]) == c:
 			n += 1
 	return n
+
+
+## Network play (scripts/net/replication.gd): a host simulation and a client
+## replica in one process (VB.sim is set for each side, as each computer has
+## only one simulation)
+func _test_reseau() -> void:
+	print("[5a] Network replication: host deltas, client replica, orders, events...")
+	var vb_avant = VB.sim
+	var hs := GameSimulation.new()
+	hs.setup_custom_world(GameConfig)
+	var hote := Replication.Hote.new(hs)
+	var complet: Dictionary = bytes_to_var(var_to_bytes(hote.complet()))
+	var cs := GameSimulation.new()
+	var cl := Replication.Client.new(cs)
+	var heros_client: int = 1 if hs.characters.size() > 1 else 0
+	_assert(cl.initialiser(complet, heros_client), "A client builds its replica from the host's world")
+	_assert(cs.mode_reseau == GameSimulation.RESEAU_CLIENT and cs.get_player().id == heros_client and cs.get_player().is_player, "The client plays its own hero in the host's world")
+	# the client's orders go to the host
+	var envoyes: Array = []
+	cs.commande_reseau.connect(func(cmd: Dictionary) -> void: envoyes.append(cmd))
+	var hc: VendettaCharacter = cs.get_player()
+	cs.cmd_perso_deplacer(heros_client, hc.x + 120, hc.y)
+	_assert(envoyes.size() == 1 and cs._commandes.is_empty(), "A client's order is sent, not queued locally")
+	VB.sim = hs
+	hs.ajouter_commandes_reseau(bytes_to_var(var_to_bytes(envoyes)))
+	var depart_x: float = hs.characters[heros_client].x
+	var ecarts: Array[String] = []
+	for t in range(80):
+		VB.sim = hs
+		if t == 5:
+			# events the client replays (effect, floating text)
+			hs.ajouter_degat(100.0, 100.0, 42)
+			hs.activer_effet(int(GameDB.global_effects.get("click", 0)), 50.0, 50.0, 24, 32)
+		hs.step_tick()
+		var d: Dictionary = bytes_to_var(var_to_bytes(hote.delta()))
+		var effets_avant: int = cs.effects.size()
+		cl.appliquer(d)
+		if t == 5:
+			# checked before the client's own step: a short effect can end in it
+			_assert(cs.floating_texts.any(func(x: Dictionary) -> bool: return str(x["text"]) == "42"), "A floating damage number reaches the client")
+			_assert(cs.effects.size() > effets_avant, "An effect started on the host plays on the client")
+		cs.step_visuel()
+	_assert(absf(hs.characters[heros_client].x - depart_x) > 1.0, "The host runs the client's order (the hero moved)")
+	for nom in Replication.LISTES:
+		var a: Array = hs.get(nom)
+		var b: Array = cs.get(nom)
+		if a.size() != b.size():
+			ecarts.append("%s: %d / %d" % [nom, a.size(), b.size()])
+			continue
+		for i in range(a.size()):
+			var da: Dictionary = a[i].to_dict()
+			var db: Dictionary = b[i].to_dict()
+			for k in da:
+				if k != "is_player" and str(da[k]) != str(db.get(k)):
+					ecarts.append("%s[%d].%s" % [nom, i, k])
+	_assert(ecarts.is_empty(), "After 80 ticks the replica matches the host (%s)" % ", ".join(ecarts.slice(0, 8)))
+	_assert(cs.characters[heros_client].x == hs.characters[heros_client].x, "The client sees its hero where the host has it")
+	VB.sim = vb_avant
 
 
 func _test_interface_joueur() -> void:
