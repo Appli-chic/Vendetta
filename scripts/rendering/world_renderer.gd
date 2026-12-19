@@ -779,7 +779,7 @@ func _draw() -> void:
 		draw_rect(Rect2(float(bpos.x), float(bpos.y), float(bw), float(bh)), tint, false, 2.0)
 
 	# 13. Selection box (Afficher_CadreSelection_Soldats: white = left, red = right)
-	if _bouton_terrain >= 0 and p != null and p.alive and p.soldiers_count > 0:
+	if _selection_armee and _bouton_terrain >= 0 and p != null and p.alive and p.soldiers_count > 0:   # a real drag only (RectangleSelectionMin)
 		var box := Rect2(_box_start_world, _box_cur_world - _box_start_world).abs()
 		draw_rect(box, Color.WHITE if _bouton_terrain == MOUSE_BUTTON_LEFT else Color.RED, false, 1.0)
 

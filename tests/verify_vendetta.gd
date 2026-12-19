@@ -1440,6 +1440,9 @@ func _test_menu_principal() -> void:
 			options_vu = b
 	_assert(quitter_vu != null and options_vu != null and quitter_vu.get_parent() == options_vu.get_parent() and quitter_vu.get_index() == options_vu.get_index() + 1, "A Quitter button sits right after Options")
 	_assert(m._setup_panel.quit_requested.is_connected(m._quitter), "Quitter quits the game (saving FrmParam first)")
+	# Nouveau personnage: the chosen race's portrait beside its description
+	m._setup_panel._rafraichir_nouveau()
+	_assert(m._setup_panel._portrait_race.texture != null, "The new hero tab shows the race's portrait")
 	var multi_vu: bool = false
 	for b in m._setup_panel.find_children("*", "Button", true, false):
 		if (b as Button).text == "Multijoueur":
@@ -1776,6 +1779,29 @@ func _test_scenes_instantiation() -> void:
 			pv.in_own_castle = sauve_lieu[0]
 			pv.in_other_castle = sauve_lieu[1]
 			pv.in_other_house = sauve_lieu[2]
+		# Mousquet: the sulfur each shot uses, red when the hero has less
+		var mousquet: int = -1
+		for k in GameDB.objects.size():
+			if str(GameDB.objects[k].get("name", "")) == "Mousquet":
+				mousquet = k
+				break
+		if mousquet >= 0:
+			var pm: VendettaCharacter = gw_inst.sim.get_player()
+			var ri_m: int = int(GameDB.objects[mousquet]["cost_res_idx"])
+			var sauve_m: float = pm.get_ressource(ri_m)
+			pm.resources[ri_m] = 1.0
+			var tt_m: String = vhud.windows.format_object_tooltip(mousquet, pm)
+			_assert(tt_m.contains("&Par attaque : 1.8 soufre (1)"), "A mousquet's tooltip shows 1.8 sulfur a shot, red with 1 (%s)" % tt_m.replace("\n", " | "))
+			pm.resources[ri_m] = 5.0
+			_assert(vhud.windows.format_object_tooltip(mousquet, pm).contains("\nPar attaque : 1.8 soufre"), "With enough sulfur the shot cost is not red")
+			pm.resources[ri_m] = sauve_m
+			# the craft button of an object from a later age: red, with the age
+			var fief_m = gw_inst.sim.fiefs[pm.fief_id]
+			var age_m: int = fief_m.age
+			fief_m.age = 0
+			var tt_fab: String = vhud.windows.info_bulle_fabriquer(mousquet, pm)
+			_assert(tt_fab.begins_with("&") and tt_fab.contains("&(Epoque : "), "A craft button of a later age is red and names the age (%s)" % tt_fab.replace("\n", " | "))
+			fief_m.age = age_m
 		# Bottom right: one line per nation still in the game
 		var nations: Array[Fief] = vhud.nations_en_jeu()
 		_assert(nations.size() >= 1 and nations.size() <= gw_inst.sim.fiefs.size(), "The bottom right lists the nations in the game (%d)" % nations.size())

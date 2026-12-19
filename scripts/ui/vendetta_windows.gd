@@ -77,6 +77,7 @@ var win_pos: Array[Vector2] = []
 var scroll_res: int = 0
 var scroll_castle_res: int = 0
 var scroll_craft: int = 0
+var _craft_batiment: int = 0   # the building scroll_craft belongs to (instance id)
 var scroll_skills: int = 0
 var scroll_bestiary: int = 0
 
@@ -875,19 +876,31 @@ func _hover_win_building(lp: Vector2, p: VendettaCharacter) -> String:
 				if Rect2(32.0 + 136.0, ry - 6.0, 24.0, 24.0).has_point(lp):
 					return format_object_tooltip(oi, p)
 				if p.in_own_house and Rect2(32.0 + 200.0, ry - 4.0, 24.0, 24.0).has_point(lp):
-					var o: Dictionary = GameDB.objects[oi]
-					var tt: String = GameDB.tr_fen("BoutonFabriquerEtiquette", "Fabriquer : ") + str(o.get("name", ""))
-					var pr: Dictionary = o.get("price_resources", {})
-					for rk in pr.keys():
-						var ri: int = int(rk)
-						var req: float = float(pr[rk])
-						if req <= 0.0:
-							continue   # PrixRessources(i) = 0: nothing asked
-						var have: float = p.get_resource(ri)
-						var pref: String = "&(" if req > have else "("
-						tt += "\n%s%s%d %s)" % [pref, ("%d / " % int(have)) if req > have else "", int(req), str(GameDB.resources[ri].get("name", "")).to_lower()]
-					return tt
+					return info_bulle_fabriquer(oi, p)
 	return ""
+
+
+## BoutonsFabriquer(i) tooltip: the object, the age the fief must reach, the
+## resources (red when missing)
+func info_bulle_fabriquer(oi: int, p: VendettaCharacter) -> String:
+	var o: Dictionary = GameDB.objects[oi]
+	var tt: String = GameDB.tr_fen("BoutonFabriquerEtiquette", "Fabriquer : ") + str(o.get("name", ""))
+	# the age the fief must reach first (BoutonsFabriquer disabled)
+	var age_obj: int = int(o.get("age", 1)) - 1
+	if age_obj > sim.fiefs[p.fief_id].age:
+		tt = "&" + tt
+		if age_obj < GameDB.fief_ages.size():
+			tt += "\n&(%s : %s)" % [GameDB.tr_ui("EtiquetteEpoque", "Epoque"), str(GameDB.fief_ages[age_obj].get("name", ""))]
+	var pr: Dictionary = o.get("price_resources", {})
+	for rk in pr.keys():
+		var ri: int = int(rk)
+		var req: float = float(pr[rk])
+		if req <= 0.0:
+			continue   # PrixRessources(i) = 0: nothing asked
+		var have: float = p.get_resource(ri)
+		var pref: String = "&(" if req > have else "("
+		tt += "\n%s%s%d %s)" % [pref, ("%d / " % int(have)) if req > have else "", int(req), str(GameDB.resources[ri].get("name", "")).to_lower()]
+	return tt
 
 
 ## BoutonCommerce_Afficher_InfoBulle for resource r, column j (1, 5, all).
@@ -1018,6 +1031,14 @@ func format_object_tooltip(obj_idx: int, p: VendettaCharacter, en_sac: bool = fa
 	if int(o.get("bonus_magic", 0)) != 0: lines.append("%s : %+d" % [GameDB.tr_ui("EtiquetteMagie", "Magie"), int(o["bonus_magic"])])
 	if int(o.get("bonus_morale", 0)) != 0: lines.append("%s : %+d" % [GameDB.tr_ui("EtiquetteMoral", "Moral"), int(o["bonus_morale"])])
 	if int(o.get("bonus_range", 0)) > 0: lines.append("Portée : +%d" % int(o["bonus_range"]))
+	# PerteRessource: the ammunition each attack uses (below it the weapon is put away)
+	var c_ri: int = int(o.get("cost_res_idx", 0))
+	if float(o.get("cost_res_qty", 0.0)) > 0.0 and c_ri >= 0 and c_ri < GameDB.resources.size():
+		var munition: String = "Par attaque : %s %s" % [nombre(float(o["cost_res_qty"])), str(GameDB.resources[c_ri].get("name", "")).to_lower()]
+		var stock_m: float = p.get_resource(c_ri) if p != null else INF
+		if stock_m < float(o["cost_res_qty"]):
+			munition = "&" + munition + " (%s)" % nombre(stock_m)
+		lines.append(munition)
 	if float(o.get("gain_hp", 0.0)) > 0.0: lines.append("Gain Vie : +%s" % nombre(float(o["gain_hp"])))
 	if float(o.get("gain_energy", 0.0)) > 0.0: lines.append("Gain Énergie : +%s" % nombre(float(o["gain_energy"])))
 	if float(o.get("gain_magic", 0.0)) > 0.0: lines.append("Gain Magie : +%s" % nombre(float(o["gain_magic"])))
@@ -1145,6 +1166,12 @@ func _draw_win_building(canvas: CanvasItem, font: Font, wp: Vector2, p: Vendetta
 	if _tex_defaut != null: canvas.draw_texture(_tex_defaut, wp)
 	var in_castle: bool = p.in_own_castle or p.in_other_castle
 	var h: VendettaBuilding = sim.get_house(p.id if p.in_own_house else p.target_house_id) if (p.in_own_house or p.in_other_house) else null
+	# another building: its list starts at the top (and never past its end)
+	var id_h: int = h.get_instance_id() if h != null else 0
+	if id_h != _craft_batiment:
+		_craft_batiment = id_h
+		scroll_craft = 0
+	scroll_craft = clampi(scroll_craft, 0, _max_scroll_craft(p))
 	var is_trade: bool = in_castle or (h != null and h.is_market)
 	var title: String = GameDB.tr_iface("TitreFenetreAchat", "Acheter") if is_trade else (str(GameDB.buildings[h.building_type].get("name", "")) if h != null else "")
 	_draw_chrome(canvas, font, wp, title)

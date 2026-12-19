@@ -20,6 +20,7 @@ const LIGNES_FICHIERS: int = 5   # appearance / AI files visible without scrolli
 
 var param: ParamPartie = ParamPartie.new()
 var _composer: AppearanceComposer = AppearanceComposer.new()
+var _portrait_race: TextureRect
 var _maj: bool = false   # refreshing the controls (VB: EnregistrerPerso = False)
 
 # --- personnage
@@ -267,6 +268,13 @@ func _construire_personnage(parent: Control) -> void:
 		param.choisir_race(i)
 		_rafraichir_nouveau())
 	_lst_races.item_activated.connect(func(_i: int) -> void: open_races_requested.emit())   # LstRaces_DblClick
+	# the race's portrait (FrmInfoRaces' Charger_Apercu), beside its description
+	_portrait_race = TextureRect.new()
+	_portrait_race.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	_portrait_race.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	_portrait_race.custom_minimum_size = Vector2(96, 96)
+	_portrait_race.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	hr.add_child(_portrait_race)
 	_lbl_race_description = Label.new()
 	_lbl_race_description.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_lbl_race_description.custom_minimum_size = Vector2(200, 0)
@@ -1174,6 +1182,7 @@ func _rafraichir_nouveau() -> void:
 	_remplir_liste(_lst_races, noms, param.race)
 	if not param.races_jouables.is_empty():
 		_lbl_race_description.text = str(GameDB.races[param.races_jouables[param.race]].get("description", ""))
+		_portrait_race.texture = _composer.get_portrait(param.races_jouables[param.race])
 	_opt_sexe[0].button_pressed = not param.feminin
 	_opt_sexe[1].button_pressed = param.feminin
 	_opt_sexe[0].disabled = param.sexe_impose
