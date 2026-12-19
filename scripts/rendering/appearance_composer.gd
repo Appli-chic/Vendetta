@@ -92,7 +92,12 @@ func get_building_tex(b_type: int) -> Texture2D:
 func get_castle_tex(people_idx: int) -> Texture2D:
 	if people_idx < 0 or people_idx >= GameDB.peoples.size():
 		return null
-	return get_tex("Batiments/Chateaux/" + str(GameDB.peoples[people_idx].get("image", "")))
+	var pd: Dictionary = GameDB.peoples[people_idx]
+	# the RPG Maker MZ castle when its sheet is on this computer
+	var mz: Texture2D = ChateauxMZ.texture(str(pd.get("image", "")), int(pd.get("castle_w", 128)), int(pd.get("castle_h", 128)))
+	if mz != null:
+		return mz
+	return get_tex("Batiments/Chateaux/" + str(pd.get("image", "")))
 
 
 func get_effect_tex(eff_idx: int) -> Texture2D:

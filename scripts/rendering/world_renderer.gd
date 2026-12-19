@@ -940,9 +940,11 @@ func _draw() -> void:
 
 
 func _draw_castle(cs: VendettaBuilding, font: Font) -> void:
-	var ctex: Texture2D = composer.get_castle_tex(cs.building_type)
 	var fief: Fief = sim.fiefs[cs.fief_id]
-	var state: int = fief.age if cs.building_type == 0 else 0
+	# the image of the fief's people (building_type is always 0 on a castle:
+	# every castle was drawn as the Humans' one), its row the fief's age
+	var ctex: Texture2D = composer.get_castle_tex(fief.people_idx)
+	var state: int = fief.age
 	if ctex != null:
 		var max_rows: int = maxi(1, int(ctex.get_height()) / maxi(1, cs.height))
 		state = clampi(state, 0, max_rows - 1)

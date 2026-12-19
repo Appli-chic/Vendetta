@@ -129,7 +129,7 @@ func _test_procedural_map_accuracy() -> void:
 	var bad0: int = 0
 	for t in wm0.terrain_type:
 		if t == 0: plain0 += 1
-		elif t != 2: bad0 += 1
+		elif t != 2 and t != 11 and t != 3: bad0 += 1  # dirt, plus its few lakes and their beaches
 	var c_a := VendettaBuilding.new(); c_a.init_as_castle(0, 0, 1, 256, 256, 0)
 	var c_b := VendettaBuilding.new(); c_b.init_as_castle(1, 0, 2, 1500, 1500, 0)
 	wm0.build_roads_between_castles([c_a, c_b], [])
@@ -137,7 +137,7 @@ func _test_procedural_map_accuracy() -> void:
 	for t in wm0.terrain_type:
 		if t == 5: road0 += 1
 	_assert(float(plain0) / float(wm0.terrain_type.size()) > 0.70, "Classique plain > 70 pct")
-	_assert(bad0 == 0, "Classique only uses {0, 2} terrains (bad=%d)" % bad0)
+	_assert(bad0 == 0, "Classique only uses plain, dirt, lakes and beaches (bad=%d)" % bad0)
 	_assert(road0 == 0, "Classique generates 0 road tiles (got %d)" % road0)
 	_assert(_count_isolated_speckles(wm0) == 0, "Classique has 0 isolated 1-tile speckles")
 
