@@ -17,7 +17,7 @@ func get_tex(rel_path: String) -> Texture2D:
 		_tex_cache[k] = null
 		return null
 	var tex: Texture2D = load(res_p) as Texture2D
-	if tex != null and k.begins_with("ressources/"):
+	if tex != null and (k.begins_with("ressources/") or k.begins_with("boutons/ui/")):
 		var ct := CanvasTexture.new()
 		ct.diffuse_texture = tex
 		ct.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS

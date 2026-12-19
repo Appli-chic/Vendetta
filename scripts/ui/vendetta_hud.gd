@@ -25,6 +25,31 @@ const DEPL_CELL: float = 23.0
 const DEPL_STRIDE: float = 25.0
 const DEPL_DOCK_W: float = 53.0
 const DEPL_DOCK_H: float = 243.0
+const INFO_ICON_NAMES: Dictionary = {
+	0: "info_building",
+	1: "info_resources",
+	2: "info_character",
+	3: "info_skills",
+	4: "info_inventory",
+	6: "info_map",
+	8: "info_objectives",
+	9: "info_constructions",
+}
+const DEPL_ICON_NAMES: Dictionary = {
+	0: "act_castle",
+	1: "act_house",
+	10: "act_atk_enemy",
+	11: "act_atk_house",
+	12: "act_atk_castle",
+	13: "act_treasure",
+	15: "act_atk_allies",
+	16: "act_stop",
+	18: "act_army_cover",
+	19: "act_army_wait",
+	20: "act_army_defend",
+	21: "act_army_attack",
+	22: "act_army_berserk",
+}
 
 var sim: GameSimulation
 var renderer: WorldRenderer
@@ -1782,192 +1807,86 @@ func _draw_depl_btn_cell(di: int, r: Rect2, hovered: bool, active: bool, danger:
 		bd = Color(0.24, 0.27, 0.36, 0.85)
 	_boite(r, bg, bd, 4, bw)
 
+	var ic_box: Rect2 = r.grow(-2.0)
 	if di >= 2 and di <= 9:
 		var tr_idx: int = di - 2
 		var r_type: int = int(GameDB.terrain_resources[tr_idx].get("resource_type", tr_idx)) if tr_idx < GameDB.terrain_resources.size() else tr_idx
 		var rtex: Texture2D = composer.get_resource_icon(r_type)
-		if rtex != null:
-			var ic_box := Rect2(r.position + Vector2(2.5, 2.5), Vector2(18.0, 18.0))
-			var ts: Vector2 = rtex.get_size()
-			var k: float = minf(ic_box.size.x / maxf(1.0, ts.x), ic_box.size.y / maxf(1.0, ts.y))
-			var sz: Vector2 = ts * k
-			draw_texture_rect(rtex, Rect2(ic_box.position + (ic_box.size - sz) * 0.5, sz), false, Color(1.0, 1.0, 1.0, 0.42) if disabled else Color.WHITE)
+		_draw_fitted_icon(rtex, ic_box, Color(1.0, 1.0, 1.0, 0.42) if disabled else Color.WHITE)
 		if p != null and r_type >= 0 and r_type < GameDB.resources.size() and p.get_resource(r_type) >= p.max_resources(r_type):
 			draw_circle(Vector2(r.end.x - 3.8, r.position.y + 3.8), 2.1, Color(0.04, 0.05, 0.08, 0.90))
 			draw_circle(Vector2(r.end.x - 3.8, r.position.y + 3.8), 1.4, Color(0.55, 0.88, 0.44))
+	elif di == 17:
+		_draw_formation_icon(self, r, hovered, disabled, p)
 	else:
-		_draw_depl_icon(self, di, r, hovered, active, disabled, p)
+		var dtex: Texture2D = _get_depl_icon_tex(di, active)
+		var dmod: Color = Color(1.0, 1.0, 1.0, 0.42) if disabled else (Color(1.08, 1.04, 0.96) if (hovered or active) else Color(0.94, 0.92, 0.90))
+		_draw_fitted_icon(dtex, ic_box, dmod)
 
 	if active:
 		draw_rect(Rect2(r.position.x + 5.0, r.end.y - 3.0, r.size.x - 10.0, 1.5), Color(1.0, 0.88, 0.42, 0.95), true)
 
 
-static func _draw_depl_icon(canvas: CanvasItem, di: int, r: Rect2, hovered: bool, active: bool, disabled: bool, p: VendettaCharacter) -> void:
+func _get_info_icon_tex(ii: int) -> Texture2D:
+	var nm: String = str(INFO_ICON_NAMES.get(ii, ""))
+	if nm.is_empty():
+		return null
+	return composer.get_tex("Boutons/UI/" + nm)
+
+
+func _get_depl_icon_tex(di: int, ai_on: bool) -> Texture2D:
+	if di == 14:
+		return composer.get_tex("Boutons/UI/act_ai_on" if ai_on else "Boutons/UI/act_ai_off")
+	var nm: String = str(DEPL_ICON_NAMES.get(di, ""))
+	if nm.is_empty():
+		return null
+	return composer.get_tex("Boutons/UI/" + nm)
+
+
+func _draw_fitted_icon(tex: Texture2D, box: Rect2, mod: Color = Color.WHITE) -> void:
+	if tex == null:
+		return
+	var ts: Vector2 = tex.get_size()
+	var k: float = minf(box.size.x / maxf(1.0, ts.x), box.size.y / maxf(1.0, ts.y))
+	var sz: Vector2 = ts * k
+	draw_texture_rect(tex, Rect2(box.position + (box.size - sz) * 0.5, sz), false, mod)
+
+
+static func _draw_formation_icon(canvas: CanvasItem, r: Rect2, hovered: bool, disabled: bool, p: VendettaCharacter) -> void:
 	var c: Vector2 = r.get_center()
 	var s: float = minf(r.size.x, r.size.y) / 23.0
 	var a: float = 0.45 if disabled else 1.0
-	var hi: bool = (hovered or active) and not disabled
-	var fg := Color(1.0, 0.96, 0.84, a) if hi else Color(0.86, 0.84, 0.78, a)
-	var gold := Color(0.98, 0.82, 0.34, a) if hi else Color(0.86, 0.69, 0.30, a)
-	var gold_dk := Color(0.58, 0.42, 0.14, a)
-	var steel := Color(0.86, 0.90, 0.96, a) if hi else Color(0.72, 0.76, 0.84, a)
-	var red := Color(0.98, 0.38, 0.34, a) if hi else Color(0.88, 0.28, 0.26, a)
-	var lw: float = maxf(0.9, 1.1 * s)
-	match di:
-		0:  # Return to castle: regal gold crown + red enter arrow
-			var crown := PackedVector2Array([
-				c + Vector2(-6.2 * s, 3.8 * s),
-				c + Vector2(-7.0 * s, -2.5 * s),
-				c + Vector2(-3.0 * s, 0.6 * s),
-				c + Vector2(0.0, -5.2 * s),
-				c + Vector2(3.0 * s, 0.6 * s),
-				c + Vector2(7.0 * s, -2.5 * s),
-				c + Vector2(6.2 * s, 3.8 * s),
-			])
-			canvas.draw_colored_polygon(crown, gold)
-			canvas.draw_polyline(crown + PackedVector2Array([crown[0]]), Color(0.28, 0.19, 0.06, a), lw, true)
-			canvas.draw_rect(Rect2(c + Vector2(-6.2 * s, 3.6 * s), Vector2(12.4 * s, 2.2 * s)), gold_dk, true)
-			canvas.draw_circle(c + Vector2(0.0, 1.2 * s), 1.3 * s, red)
-			canvas.draw_line(c + Vector2(-6.8 * s, 7.0 * s), c + Vector2(-2.2 * s, 2.6 * s), red, maxf(1.2, 1.4 * s), true)
-			canvas.draw_line(c + Vector2(-2.2 * s, 2.6 * s), c + Vector2(-5.2 * s, 2.8 * s), red, lw, true)
-			canvas.draw_line(c + Vector2(-2.2 * s, 2.6 * s), c + Vector2(-2.4 * s, 5.6 * s), red, lw, true)
-		1:  # Return to house: pitched-roof cottage + amber window + enter arrow
-			var roof := PackedVector2Array([
-				c + Vector2(-7.0 * s, -0.5 * s),
-				c + Vector2(0.0, -6.5 * s),
-				c + Vector2(7.0 * s, -0.5 * s),
-			])
-			canvas.draw_rect(Rect2(c + Vector2(-5.2 * s, -0.6 * s), Vector2(10.4 * s, 6.8 * s)), Color(0.68, 0.62, 0.52, a), true)
-			canvas.draw_rect(Rect2(c + Vector2(-5.2 * s, -0.6 * s), Vector2(10.4 * s, 6.8 * s)), fg, false, lw)
-			canvas.draw_colored_polygon(roof, Color(0.76, 0.30, 0.22, a))
-			canvas.draw_polyline(roof + PackedVector2Array([roof[0]]), fg, lw, true)
-			canvas.draw_rect(Rect2(c + Vector2(1.4 * s, 0.8 * s), Vector2(2.4 * s, 2.4 * s)), Color(1.0, 0.82, 0.30, a), true)
-			canvas.draw_line(c + Vector2(-7.0 * s, 6.8 * s), c + Vector2(-2.0 * s, 2.0 * s), red, maxf(1.2, 1.4 * s), true)
-			canvas.draw_line(c + Vector2(-2.0 * s, 2.0 * s), c + Vector2(-5.0 * s, 2.2 * s), red, lw, true)
-			canvas.draw_line(c + Vector2(-2.0 * s, 2.0 * s), c + Vector2(-2.2 * s, 5.0 * s), red, lw, true)
-		10:  # Attack enemy: diagonal silver longsword
-			canvas.draw_line(c + Vector2(-6.2 * s, -6.2 * s), c + Vector2(3.2 * s, 3.2 * s), steel, maxf(1.8, 2.2 * s), true)
-			canvas.draw_line(c + Vector2(-6.2 * s, -6.2 * s), c + Vector2(2.5 * s, 2.5 * s), Color(1.0, 1.0, 1.0, 0.55 * a), maxf(0.8, 0.9 * s), true)
-			canvas.draw_line(c + Vector2(0.2 * s, 5.4 * s), c + Vector2(5.4 * s, 0.2 * s), gold, maxf(1.4, 1.7 * s), true)
-			canvas.draw_line(c + Vector2(3.0 * s, 3.0 * s), c + Vector2(6.0 * s, 6.0 * s), Color(0.50, 0.32, 0.16, a), maxf(1.4, 1.6 * s), true)
-			canvas.draw_circle(c + Vector2(6.4 * s, 6.4 * s), 1.3 * s, gold)
-		11:  # Attack enemy house: compact house + crossing sword
-			var rf := PackedVector2Array([c + Vector2(-5.8 * s, 0.2 * s), c + Vector2(0.0, -5.0 * s), c + Vector2(5.8 * s, 0.2 * s)])
-			canvas.draw_rect(Rect2(c + Vector2(-4.4 * s, 0.0), Vector2(8.8 * s, 5.8 * s)), Color(0.56, 0.52, 0.46, a), true)
-			canvas.draw_colored_polygon(rf, Color(0.76, 0.28, 0.22, a))
-			canvas.draw_line(c + Vector2(-6.6 * s, -6.6 * s), c + Vector2(4.0 * s, 4.0 * s), steel, maxf(1.5, 1.8 * s), true)
-			canvas.draw_line(c + Vector2(1.4 * s, 5.8 * s), c + Vector2(5.8 * s, 1.4 * s), gold, maxf(1.2, 1.4 * s), true)
-			canvas.draw_line(c + Vector2(3.8 * s, 3.8 * s), c + Vector2(6.4 * s, 6.4 * s), Color(0.50, 0.32, 0.16, a), maxf(1.2, 1.4 * s), true)
-		12:  # Attack enemy castle: crenellated tower + crossing sword
-			canvas.draw_rect(Rect2(c + Vector2(-4.8 * s, -2.0 * s), Vector2(9.6 * s, 7.8 * s)), Color(0.36, 0.40, 0.50, a), true)
-			for mx in [-5.0, -1.2, 2.6]:
-				canvas.draw_rect(Rect2(c + Vector2(mx * s, -4.8 * s), Vector2(2.4 * s, 3.0 * s)), Color(0.46, 0.50, 0.60, a), true)
-			canvas.draw_rect(Rect2(c + Vector2(-1.4 * s, 2.2 * s), Vector2(2.8 * s, 3.6 * s)), Color(0.14, 0.16, 0.22, a), true)
-			canvas.draw_line(c + Vector2(-6.6 * s, -6.6 * s), c + Vector2(4.0 * s, 4.0 * s), steel, maxf(1.5, 1.8 * s), true)
-			canvas.draw_line(c + Vector2(1.4 * s, 5.8 * s), c + Vector2(5.8 * s, 1.4 * s), gold, maxf(1.2, 1.4 * s), true)
-			canvas.draw_line(c + Vector2(3.8 * s, 3.8 * s), c + Vector2(6.4 * s, 6.4 * s), Color(0.50, 0.32, 0.16, a), maxf(1.2, 1.4 * s), true)
-		13:  # Loot treasure: banded oak & gold chest
-			canvas.draw_rect(Rect2(c + Vector2(-6.2 * s, -1.0 * s), Vector2(12.4 * s, 6.8 * s)), Color(0.48, 0.30, 0.14, a), true)
-			canvas.draw_rect(Rect2(c + Vector2(-6.2 * s, -4.6 * s), Vector2(12.4 * s, 3.8 * s)), Color(0.58, 0.38, 0.18, a), true)
-			canvas.draw_rect(Rect2(c + Vector2(-6.2 * s, -4.6 * s), Vector2(12.4 * s, 10.4 * s)), gold, false, lw)
-			canvas.draw_line(c + Vector2(-6.2 * s, -0.8 * s), c + Vector2(6.2 * s, -0.8 * s), gold, lw, true)
-			canvas.draw_rect(Rect2(c + Vector2(-1.6 * s, -2.2 * s), Vector2(3.2 * s, 3.2 * s)), gold, true)
-			canvas.draw_rect(Rect2(c + Vector2(-0.6 * s, -1.2 * s), Vector2(1.2 * s, 1.4 * s)), Color(0.18, 0.12, 0.04, a), true)
-		14:  # Auto AI toggle: cogwheel when ON, knight helm when OFF
-			if active:
-				for ti in range(8):
-					var ang: float = float(ti) * (TAU / 8.0)
-					var p0: Vector2 = c + Vector2(cos(ang), sin(ang)) * 4.4 * s
-					var p1: Vector2 = c + Vector2(cos(ang), sin(ang)) * 7.0 * s
-					canvas.draw_line(p0, p1, gold, maxf(1.6, 2.0 * s), true)
-				canvas.draw_circle(c, 5.0 * s, gold)
-				canvas.draw_circle(c, 2.3 * s, Color(0.14, 0.11, 0.06, 0.96))
+	var step: float = 5.4 * s
+	# Subtle medieval war-table connecting lines
+	var grid_col := Color(0.55, 0.43, 0.20, 0.42 * a)
+	for gi in [-1.0, 0.0, 1.0]:
+		canvas.draw_line(c + Vector2(gi * step, -step), c + Vector2(gi * step, step), grid_col, maxf(0.8, 0.9 * s), true)
+		canvas.draw_line(c + Vector2(-step, gi * step), c + Vector2(step, gi * step), grid_col, maxf(0.8, 0.9 * s), true)
+	var fm: int = p.formation if p != null else 0
+	var hero_cell := Vector2i(1, 1)
+	match fm:
+		1: hero_cell = Vector2i(1, 2)
+		2: hero_cell = Vector2i(1, 0)
+		3: hero_cell = Vector2i(2, 1)
+		4: hero_cell = Vector2i(0, 1)
+	var rim := Color(0.16, 0.12, 0.05, 0.92 * a)
+	var gold := Color(0.98, 0.80, 0.30, a) if hovered else Color(0.88, 0.68, 0.26, a)
+	var gold_hi := Color(1.0, 0.95, 0.68, 0.9 * a)
+	var ruby := Color(0.96, 0.28, 0.24, a) if hovered else Color(0.84, 0.20, 0.18, a)
+	var ruby_hi := Color(1.0, 0.68, 0.62, 0.9 * a)
+	for gy in range(3):
+		for gx in range(3):
+			var pt := c + Vector2((float(gx) - 1.0) * step, (float(gy) - 1.0) * step)
+			if gx == hero_cell.x and gy == hero_cell.y:
+				var d_out := PackedVector2Array([pt + Vector2(0.0, -3.2 * s), pt + Vector2(3.2 * s, 0.0), pt + Vector2(0.0, 3.2 * s), pt + Vector2(-3.2 * s, 0.0)])
+				var d_in := PackedVector2Array([pt + Vector2(0.0, -2.4 * s), pt + Vector2(2.4 * s, 0.0), pt + Vector2(0.0, 2.4 * s), pt + Vector2(-2.4 * s, 0.0)])
+				canvas.draw_colored_polygon(d_out, rim)
+				canvas.draw_colored_polygon(d_in, ruby)
+				canvas.draw_circle(pt + Vector2(-0.6 * s, -0.6 * s), 0.7 * s, ruby_hi)
 			else:
-				var helm := PackedVector2Array([
-					c + Vector2(-5.2 * s, -2.2 * s),
-					c + Vector2(0.0, -6.4 * s),
-					c + Vector2(5.2 * s, -2.2 * s),
-					c + Vector2(4.4 * s, 5.2 * s),
-					c + Vector2(0.0, 6.8 * s),
-					c + Vector2(-4.4 * s, 5.2 * s),
-				])
-				canvas.draw_colored_polygon(helm, Color(0.56, 0.60, 0.68, a))
-				canvas.draw_polyline(helm + PackedVector2Array([helm[0]]), fg, lw, true)
-				canvas.draw_line(c + Vector2(-3.4 * s, -0.4 * s), c + Vector2(3.4 * s, -0.4 * s), Color(0.08, 0.09, 0.13, a), maxf(1.3, 1.6 * s), true)
-				canvas.draw_line(c + Vector2(0.0, -0.4 * s), c + Vector2(0.0, 4.6 * s), Color(0.08, 0.09, 0.13, a), maxf(1.2, 1.4 * s), true)
-		15:  # Attack allies: crimson crossed daggers
-			canvas.draw_line(c + Vector2(-5.8 * s, -5.8 * s), c + Vector2(4.4 * s, 4.4 * s), red, maxf(1.5, 1.8 * s), true)
-			canvas.draw_line(c + Vector2(5.8 * s, -5.8 * s), c + Vector2(-4.4 * s, 4.4 * s), red, maxf(1.5, 1.8 * s), true)
-			canvas.draw_line(c + Vector2(2.0 * s, 5.6 * s), c + Vector2(5.6 * s, 2.0 * s), gold, maxf(1.1, 1.3 * s), true)
-			canvas.draw_line(c + Vector2(-5.6 * s, 2.0 * s), c + Vector2(-2.0 * s, 5.6 * s), gold, maxf(1.1, 1.3 * s), true)
-			canvas.draw_circle(c, 1.8 * s, Color(1.0, 0.84, 0.42, a))
-		16:  # Stop: crisp prohibition circle + slash
-			canvas.draw_arc(c, 6.2 * s, 0.0, TAU, 24, red, maxf(1.6, 1.9 * s), true)
-			canvas.draw_line(c + Vector2(-4.4 * s, 4.4 * s), c + Vector2(4.4 * s, -4.4 * s), red, maxf(1.6, 1.9 * s), true)
-		17:  # Formation 3x3 grid (hero diamond + soldier gold pips)
-			var fm: int = p.formation if p != null else 0
-			var hero_cell := Vector2i(1, 1)
-			match fm:
-				1: hero_cell = Vector2i(1, 2)
-				2: hero_cell = Vector2i(1, 0)
-				3: hero_cell = Vector2i(2, 1)
-				4: hero_cell = Vector2i(0, 1)
-			for gy in range(3):
-				for gx in range(3):
-					var pt := c + Vector2((float(gx) - 1.0) * 5.0 * s, (float(gy) - 1.0) * 5.0 * s)
-					if gx == hero_cell.x and gy == hero_cell.y:
-						var diam := PackedVector2Array([
-							pt + Vector2(0.0, -2.5 * s),
-							pt + Vector2(2.5 * s, 0.0),
-							pt + Vector2(0.0, 2.5 * s),
-							pt + Vector2(-2.5 * s, 0.0),
-						])
-						canvas.draw_colored_polygon(diam, red)
-					else:
-						canvas.draw_circle(pt, 1.7 * s, gold)
-		18:  # Cover / Retreat: crimson cloak + gold clasp
-			var cloak := PackedVector2Array([
-				c + Vector2(-3.2 * s, -5.8 * s),
-				c + Vector2(3.2 * s, -5.8 * s),
-				c + Vector2(6.6 * s, 5.8 * s),
-				c + Vector2(0.0, 4.2 * s),
-				c + Vector2(-6.6 * s, 5.8 * s),
-			])
-			canvas.draw_colored_polygon(cloak, Color(0.76, 0.18, 0.18, a))
-			canvas.draw_polyline(cloak + PackedVector2Array([cloak[0]]), gold, lw, true)
-			canvas.draw_circle(c + Vector2(0.0, -4.4 * s), 1.8 * s, gold)
-		19:  # Hold / Wait: paired armored boots
-			for ox in [-3.4, 2.4]:
-				var bx: float = c.x + ox * s
-				canvas.draw_rect(Rect2(Vector2(bx - 1.8 * s, c.y - 5.2 * s), Vector2(3.6 * s, 8.8 * s)), Color(0.54, 0.36, 0.18, a), true)
-				canvas.draw_rect(Rect2(Vector2(bx - 1.8 * s, c.y + 1.8 * s), Vector2(5.2 * s, 3.0 * s)), Color(0.42, 0.27, 0.13, a), true)
-				canvas.draw_line(Vector2(bx - 1.8 * s, c.y - 4.4 * s), Vector2(bx + 1.8 * s, c.y - 4.4 * s), gold, lw, true)
-		20:  # Defend: heraldic steel & gold heater shield
-			var sh := PackedVector2Array([
-				c + Vector2(0.0, -6.6 * s),
-				c + Vector2(5.8 * s, -4.6 * s),
-				c + Vector2(5.0 * s, 1.4 * s),
-				c + Vector2(0.0, 6.8 * s),
-				c + Vector2(-5.0 * s, 1.4 * s),
-				c + Vector2(-5.8 * s, -4.6 * s),
-			])
-			canvas.draw_colored_polygon(sh, Color(0.24, 0.29, 0.39, a))
-			canvas.draw_line(c + Vector2(0.0, -5.8 * s), c + Vector2(0.0, 5.8 * s), steel, maxf(1.2, 1.4 * s), true)
-			canvas.draw_line(c + Vector2(-4.8 * s, -1.0 * s), c + Vector2(4.8 * s, -1.0 * s), steel, maxf(1.2, 1.4 * s), true)
-			canvas.draw_polyline(sh + PackedVector2Array([sh[0]]), gold, maxf(1.2, 1.4 * s), true)
-		21:  # Attack: crossed silver longswords
-			canvas.draw_line(c + Vector2(-5.8 * s, -5.8 * s), c + Vector2(4.4 * s, 4.4 * s), steel, maxf(1.5, 1.8 * s), true)
-			canvas.draw_line(c + Vector2(5.8 * s, -5.8 * s), c + Vector2(-4.4 * s, 4.4 * s), steel, maxf(1.5, 1.8 * s), true)
-			canvas.draw_line(c + Vector2(2.0 * s, 5.6 * s), c + Vector2(5.6 * s, 2.0 * s), gold, maxf(1.2, 1.4 * s), true)
-			canvas.draw_line(c + Vector2(-5.6 * s, 2.0 * s), c + Vector2(-2.0 * s, 5.6 * s), gold, maxf(1.2, 1.4 * s), true)
-		22:  # Berserk: ivory skull + crimson eyes
-			canvas.draw_circle(c + Vector2(0.0, -1.2 * s), 5.2 * s, Color(0.92, 0.89, 0.82, a))
-			canvas.draw_rect(Rect2(c + Vector2(-3.0 * s, 2.0 * s), Vector2(6.0 * s, 3.8 * s)), Color(0.86, 0.83, 0.75, a), true)
-			canvas.draw_circle(c + Vector2(-2.0 * s, -1.0 * s), 1.4 * s, red)
-			canvas.draw_circle(c + Vector2(2.0 * s, -1.0 * s), 1.4 * s, red)
-			canvas.draw_line(c + Vector2(-1.2 * s, 4.0 * s), c + Vector2(-1.2 * s, 5.6 * s), Color(0.22, 0.20, 0.22, a), lw, true)
-			canvas.draw_line(c + Vector2(1.2 * s, 4.0 * s), c + Vector2(1.2 * s, 5.6 * s), Color(0.22, 0.20, 0.22, a), lw, true)
-
+				canvas.draw_circle(pt, 2.3 * s, rim)
+				canvas.draw_circle(pt, 1.7 * s, gold)
+				canvas.draw_circle(pt + Vector2(-0.5 * s, -0.5 * s), 0.6 * s, gold_hi)
 
 func _draw_info_buttons() -> void:
 	if not ij.affiche("BoutonsInfos"):
@@ -2002,7 +1921,9 @@ func _draw_info_btn_cell(ii: int, r: Rect2, hovered: bool, active: bool, notify:
 		bg = Color(0.07, 0.08, 0.12, 0.90)
 		bd = Color(0.24, 0.27, 0.36, 0.85)
 	_boite(r, bg, bd, 4, bw)
-	_draw_info_icon(self, ii, r, hovered, active, notify)
+	var itex: Texture2D = _get_info_icon_tex(ii)
+	var imod: Color = Color(1.08, 1.04, 0.96) if (active or hovered or notify) else Color(0.92, 0.90, 0.88)
+	_draw_fitted_icon(itex, r.grow(-3.0), imod)
 	if active:
 		draw_rect(Rect2(r.position.x + 7.0, r.end.y - 3.5, r.size.x - 14.0, 1.5), Color(1.0, 0.88, 0.42, 0.95), true)
 	if notify:
@@ -2010,273 +1931,6 @@ func _draw_info_btn_cell(ii: int, r: Rect2, hovered: bool, active: bool, notify:
 		var pip := Vector2(r.end.x - 5.0, r.position.y + 5.0)
 		draw_circle(pip, 3.6, Color(0.04, 0.04, 0.06, 0.90))
 		draw_circle(pip, 2.5, Color(1.0, 0.86, 0.30, pulse))
-
-
-static func _draw_info_icon(canvas: CanvasItem, ii: int, r: Rect2, hovered: bool, active: bool, notify: bool = false) -> void:
-	var c: Vector2 = r.get_center()
-	var s: float = minf(r.size.x, r.size.y) / 32.0
-	var hi: bool = active or hovered or notify
-	var fg: Color = Color(1.0, 0.96, 0.82) if hi else Color(0.86, 0.84, 0.78)
-	var lw: float = maxf(1.0, 1.25 * s)
-	match ii:
-		0:  # Building / Castle keep tower
-			var stone := Color(0.32, 0.35, 0.45) if hi else Color(0.24, 0.28, 0.38)
-			var stone_dk := Color(0.20, 0.23, 0.30)
-			# Base plinth
-			canvas.draw_rect(Rect2(c + Vector2(-8.2 * s, 6.2 * s), Vector2(16.4 * s, 2.4 * s)), stone_dk, true)
-			canvas.draw_rect(Rect2(c + Vector2(-8.2 * s, 6.2 * s), Vector2(16.4 * s, 2.4 * s)), fg, false, lw)
-			# Main tower body
-			var body := Rect2(c + Vector2(-6.4 * s, -3.5 * s), Vector2(12.8 * s, 9.7 * s))
-			canvas.draw_rect(body, stone, true)
-			canvas.draw_rect(body, fg, false, lw)
-			# 3 crenellations (merlons)
-			for mx in [-7.0, -1.6, 3.8]:
-				var mr := Rect2(c + Vector2(mx * s, -7.8 * s), Vector2(3.2 * s, 4.3 * s))
-				canvas.draw_rect(mr, stone, true)
-				canvas.draw_rect(mr, fg, false, lw)
-			# Battlement ledge highlight
-			canvas.draw_line(c + Vector2(-6.4 * s, -3.5 * s), c + Vector2(6.4 * s, -3.5 * s), fg, lw, true)
-			# Warm amber-gold arched gatehouse door
-			var door_c := c + Vector2(0.0, 2.8 * s)
-			var door_col := Color(0.96, 0.72, 0.24) if hi else Color(0.86, 0.62, 0.20)
-			canvas.draw_rect(Rect2(door_c + Vector2(-2.2 * s, 0.0), Vector2(4.4 * s, 3.4 * s)), door_col, true)
-			canvas.draw_circle(door_c, 2.2 * s, door_col)
-			canvas.draw_arc(door_c, 2.2 * s, PI, TAU, 12, fg, maxf(0.9, 1.0 * s), true)
-			canvas.draw_line(door_c + Vector2(-2.2 * s, 0.0), door_c + Vector2(-2.2 * s, 3.4 * s), fg, maxf(0.9, 1.0 * s), true)
-			canvas.draw_line(door_c + Vector2(2.2 * s, 0.0), door_c + Vector2(2.2 * s, 3.4 * s), fg, maxf(0.9, 1.0 * s), true)
-			# Twin gold embrasure slits
-			canvas.draw_rect(Rect2(c + Vector2(-3.8 * s, -1.4 * s), Vector2(1.4 * s, 2.8 * s)), door_col, true)
-			canvas.draw_rect(Rect2(c + Vector2(2.4 * s, -1.4 * s), Vector2(1.4 * s, 2.8 * s)), door_col, true)
-		1:  # Resources: gold ingot + faceted cyan crystal + emerald leaf
-			# Bottom-left beveled gold ingot
-			var ing_base := PackedVector2Array([
-				c + Vector2(-8.4 * s, 7.6 * s), c + Vector2(-0.8 * s, 7.6 * s),
-				c + Vector2(-1.8 * s, 3.2 * s), c + Vector2(-7.0 * s, 3.2 * s),
-			])
-			var ing_top := PackedVector2Array([
-				c + Vector2(-7.0 * s, 3.2 * s), c + Vector2(-1.8 * s, 3.2 * s),
-				c + Vector2(-0.4 * s, 0.8 * s), c + Vector2(-5.6 * s, 0.8 * s),
-			])
-			var ing_side := PackedVector2Array([
-				c + Vector2(-1.8 * s, 3.2 * s), c + Vector2(-0.8 * s, 7.6 * s),
-				c + Vector2(0.4 * s, 5.0 * s), c + Vector2(-0.4 * s, 0.8 * s),
-			])
-			canvas.draw_colored_polygon(ing_base, Color(0.76, 0.56, 0.16))
-			canvas.draw_colored_polygon(ing_top, Color(0.98, 0.82, 0.34))
-			canvas.draw_colored_polygon(ing_side, Color(0.58, 0.42, 0.12))
-			canvas.draw_polyline(PackedVector2Array([ing_base[0], ing_base[1], ing_side[2], ing_top[2], ing_top[3], ing_base[3], ing_base[0]]), fg, maxf(0.9, 1.0 * s), true)
-			canvas.draw_line(ing_base[3], ing_base[2], fg, maxf(0.8, 0.85 * s), true)
-			canvas.draw_line(ing_base[2], ing_base[1], fg, maxf(0.8, 0.85 * s), true)
-			# Bottom-right faceted steel-cyan ore/crystal
-			var cry_l := PackedVector2Array([
-				c + Vector2(4.2 * s, -0.4 * s), c + Vector2(1.0 * s, 3.4 * s),
-				c + Vector2(2.6 * s, 7.6 * s), c + Vector2(4.8 * s, 7.6 * s),
-			])
-			var cry_r := PackedVector2Array([
-				c + Vector2(4.2 * s, -0.4 * s), c + Vector2(4.8 * s, 7.6 * s),
-				c + Vector2(7.0 * s, 7.2 * s), c + Vector2(8.0 * s, 2.8 * s),
-			])
-			canvas.draw_colored_polygon(cry_l, Color(0.48, 0.82, 0.96))
-			canvas.draw_colored_polygon(cry_r, Color(0.24, 0.52, 0.72))
-			var cry_out := PackedVector2Array([
-				c + Vector2(4.2 * s, -0.4 * s), c + Vector2(8.0 * s, 2.8 * s),
-				c + Vector2(7.0 * s, 7.2 * s), c + Vector2(2.6 * s, 7.6 * s),
-				c + Vector2(1.0 * s, 3.4 * s), c + Vector2(4.2 * s, -0.4 * s),
-			])
-			canvas.draw_polyline(cry_out, fg, maxf(0.9, 1.0 * s), true)
-			canvas.draw_line(c + Vector2(4.2 * s, -0.4 * s), c + Vector2(4.8 * s, 7.6 * s), fg, maxf(0.8, 0.85 * s), true)
-			# Top sweeping emerald leaf (split along vein into 2 convex halves)
-			var leaf_top := PackedVector2Array([
-				c + Vector2(-5.4 * s, -2.0 * s), c + Vector2(-2.2 * s, -6.8 * s),
-				c + Vector2(3.6 * s, -8.2 * s), c + Vector2(4.6 * s, -6.8 * s),
-			])
-			var leaf_bot := PackedVector2Array([
-				c + Vector2(-5.4 * s, -2.0 * s), c + Vector2(4.6 * s, -6.8 * s),
-				c + Vector2(2.4 * s, -1.8 * s), c + Vector2(-1.6 * s, -0.8 * s),
-			])
-			canvas.draw_colored_polygon(leaf_top, Color(0.36, 0.86, 0.46))
-			canvas.draw_colored_polygon(leaf_bot, Color(0.20, 0.62, 0.30))
-			canvas.draw_polyline(PackedVector2Array([
-				c + Vector2(-5.4 * s, -2.0 * s), c + Vector2(-2.2 * s, -6.8 * s),
-				c + Vector2(3.6 * s, -8.2 * s), c + Vector2(4.6 * s, -6.8 * s),
-				c + Vector2(2.4 * s, -1.8 * s), c + Vector2(-1.6 * s, -0.8 * s),
-				c + Vector2(-5.4 * s, -2.0 * s),
-			]), fg, maxf(0.9, 1.0 * s), true)
-			canvas.draw_line(c + Vector2(-5.8 * s, -1.4 * s), c + Vector2(3.0 * s, -6.2 * s), Color(0.88, 0.98, 0.86, 0.9), maxf(0.85, 0.95 * s), true)
-		2:  # Character: armored hero bust inside muted-gold medallion arc
-			canvas.draw_arc(c + Vector2(0.0, 0.4 * s), 9.0 * s, PI * 0.72, PI * 2.28, 24, Color(ThemeFactory.COL_GOLD_DIM, 0.68), maxf(1.0, 1.1 * s), true)
-			var armor_col := Color(0.34, 0.40, 0.54) if hi else Color(0.26, 0.32, 0.44)
-			# Rounded pauldrons & chestplate
-			var chest := PackedVector2Array([
-				c + Vector2(-7.2 * s, 7.6 * s), c + Vector2(-6.4 * s, 2.8 * s),
-				c + Vector2(-3.2 * s, 0.6 * s), c + Vector2(3.2 * s, 0.6 * s),
-				c + Vector2(6.4 * s, 2.8 * s), c + Vector2(7.2 * s, 7.6 * s),
-			])
-			canvas.draw_colored_polygon(chest, armor_col)
-			# Crimson tunic V-crest
-			var crest := PackedVector2Array([
-				c + Vector2(-2.6 * s, 0.8 * s), c + Vector2(2.6 * s, 0.8 * s), c + Vector2(0.0, 6.2 * s),
-			])
-			canvas.draw_colored_polygon(crest, Color(0.84, 0.28, 0.24))
-			# Outline chestplate + crest
-			var chest_out := chest.duplicate()
-			chest_out.append(chest[0])
-			canvas.draw_polyline(chest_out, fg, lw, true)
-			canvas.draw_line(c + Vector2(-2.6 * s, 0.8 * s), c + Vector2(0.0, 6.2 * s), Color(0.96, 0.82, 0.36, 0.9), maxf(0.9, 1.0 * s), true)
-			canvas.draw_line(c + Vector2(2.6 * s, 0.8 * s), c + Vector2(0.0, 6.2 * s), Color(0.96, 0.82, 0.36, 0.9), maxf(0.9, 1.0 * s), true)
-			# Helm / head circle with gold brow trim
-			var head_c := c + Vector2(0.0, -3.6 * s)
-			canvas.draw_circle(head_c, 3.6 * s, Color(0.88, 0.82, 0.70))
-			canvas.draw_arc(head_c, 3.6 * s, 0.0, TAU, 18, fg, lw, true)
-			canvas.draw_arc(head_c, 3.2 * s, PI * 1.12, PI * 1.88, 12, Color(0.96, 0.78, 0.30), maxf(1.0, 1.15 * s), true)
-			canvas.draw_line(head_c + Vector2(0.0, -3.6 * s), head_c + Vector2(0.0, -1.6 * s), Color(0.96, 0.78, 0.30), maxf(1.0, 1.1 * s), true)
-		3:  # Skills: open spellbook/tome with rising 4-point gold mastery star
-			# Deep burgundy leather cover base
-			canvas.draw_rect(Rect2(c + Vector2(-8.4 * s, 0.2 * s), Vector2(16.8 * s, 7.2 * s)), Color(0.46, 0.16, 0.18), true)
-			canvas.draw_rect(Rect2(c + Vector2(-8.4 * s, 0.2 * s), Vector2(16.8 * s, 7.2 * s)), fg, false, maxf(0.9, 1.0 * s))
-			# Left warm-parchment page & right shaded-parchment page
-			var pg_l := PackedVector2Array([
-				c + Vector2(-7.2 * s, -1.0 * s), c + Vector2(-0.6 * s, -0.2 * s),
-				c + Vector2(-0.6 * s, 6.0 * s), c + Vector2(-7.2 * s, 5.2 * s),
-			])
-			var pg_r := PackedVector2Array([
-				c + Vector2(0.6 * s, -0.2 * s), c + Vector2(7.2 * s, -1.0 * s),
-				c + Vector2(7.2 * s, 5.2 * s), c + Vector2(0.6 * s, 6.0 * s),
-			])
-			canvas.draw_colored_polygon(pg_l, Color(0.90, 0.84, 0.70))
-			canvas.draw_colored_polygon(pg_r, Color(0.76, 0.70, 0.56))
-			# Subtle ink lines
-			var ink := Color(0.42, 0.34, 0.24, 0.85)
-			for ly in [1.4, 3.0, 4.4]:
-				canvas.draw_line(c + Vector2(-6.0 * s, (ly - 0.3) * s), c + Vector2(-1.8 * s, ly * s), ink, maxf(0.8, 0.85 * s), true)
-				canvas.draw_line(c + Vector2(1.8 * s, ly * s), c + Vector2(6.0 * s, (ly - 0.3) * s), ink, maxf(0.8, 0.85 * s), true)
-			# Spine & page outlines
-			var pg_l_out := pg_l.duplicate()
-			pg_l_out.append(pg_l[0])
-			var pg_r_out := pg_r.duplicate()
-			pg_r_out.append(pg_r[0])
-			canvas.draw_polyline(pg_l_out, fg, maxf(0.9, 1.0 * s), true)
-			canvas.draw_polyline(pg_r_out, fg, maxf(0.9, 1.0 * s), true)
-			canvas.draw_line(c + Vector2(0.0, -0.2 * s), c + Vector2(0.0, 7.2 * s), fg, lw, true)
-			# Rising 4-point gold mastery star (4 convex triangles)
-			var st := c + Vector2(0.0, -5.2 * s)
-			var star_col := Color(1.0, 0.88, 0.36)
-			for dir in [Vector2(0.0, -4.0), Vector2(4.0, 0.0), Vector2(0.0, 3.6), Vector2(-4.0, 0.0)]:
-				var perp := Vector2(-dir.y, dir.x).normalized() * 1.15 * s
-				var tri := PackedVector2Array([st + dir * s, st + perp, st - perp])
-				canvas.draw_colored_polygon(tri, star_col)
-			canvas.draw_circle(st, 1.3 * s, Color(1.0, 0.97, 0.80))
-		4:  # Inventory: structured adventurer's backpack with gold clasp
-			# Top carry loop
-			canvas.draw_arc(c + Vector2(0.0, -6.2 * s), 2.5 * s, PI, TAU, 12, fg, lw, true)
-			# Small side pockets
-			canvas.draw_rect(Rect2(c + Vector2(-8.2 * s, 1.6 * s), Vector2(2.6 * s, 5.2 * s)), Color(0.36, 0.22, 0.12), true)
-			canvas.draw_rect(Rect2(c + Vector2(-8.2 * s, 1.6 * s), Vector2(2.6 * s, 5.2 * s)), fg, false, maxf(0.9, 0.95 * s))
-			canvas.draw_rect(Rect2(c + Vector2(5.6 * s, 1.6 * s), Vector2(2.6 * s, 5.2 * s)), Color(0.36, 0.22, 0.12), true)
-			canvas.draw_rect(Rect2(c + Vector2(5.6 * s, 1.6 * s), Vector2(2.6 * s, 5.2 * s)), fg, false, maxf(0.9, 0.95 * s))
-			# Main body
-			var pack := Rect2(c + Vector2(-6.2 * s, -4.6 * s), Vector2(12.4 * s, 12.6 * s))
-			canvas.draw_rect(pack, Color(0.46, 0.30, 0.16), true)
-			canvas.draw_rect(pack, fg, false, lw)
-			# Vertical dark leather straps
-			canvas.draw_rect(Rect2(c + Vector2(-4.2 * s, -0.4 * s), Vector2(1.8 * s, 8.2 * s)), Color(0.28, 0.17, 0.08), true)
-			canvas.draw_rect(Rect2(c + Vector2(2.4 * s, -0.4 * s), Vector2(1.8 * s, 8.2 * s)), Color(0.28, 0.17, 0.08), true)
-			# Lighter tan angled top flap
-			var flap := PackedVector2Array([
-				c + Vector2(-6.8 * s, -5.2 * s), c + Vector2(6.8 * s, -5.2 * s),
-				c + Vector2(5.8 * s, 0.6 * s), c + Vector2(-5.8 * s, 0.6 * s),
-			])
-			canvas.draw_colored_polygon(flap, Color(0.64, 0.44, 0.22))
-			var flap_out := flap.duplicate()
-			flap_out.append(flap[0])
-			canvas.draw_polyline(flap_out, fg, lw, true)
-			# Central bright-gold clasp buckle
-			var clasp := Rect2(c + Vector2(-1.8 * s, -1.0 * s), Vector2(3.6 * s, 3.8 * s))
-			canvas.draw_rect(clasp, Color(0.96, 0.78, 0.30), true)
-			canvas.draw_rect(clasp, fg, false, maxf(0.85, 0.9 * s))
-			canvas.draw_rect(Rect2(c + Vector2(-0.7 * s, 0.1 * s), Vector2(1.4 * s, 1.6 * s)), Color(0.28, 0.18, 0.08), true)
-		6:  # Map: accordion tri-fold parchment map with crimson-gold waypoint pin
-			var p1 := PackedVector2Array([
-				c + Vector2(-8.2 * s, -5.0 * s), c + Vector2(-2.8 * s, -6.8 * s),
-				c + Vector2(-2.8 * s, 5.2 * s), c + Vector2(-8.2 * s, 7.0 * s),
-			])
-			var p2 := PackedVector2Array([
-				c + Vector2(-2.8 * s, -6.8 * s), c + Vector2(2.8 * s, -4.8 * s),
-				c + Vector2(2.8 * s, 7.2 * s), c + Vector2(-2.8 * s, 5.2 * s),
-			])
-			var p3 := PackedVector2Array([
-				c + Vector2(2.8 * s, -4.8 * s), c + Vector2(8.2 * s, -6.6 * s),
-				c + Vector2(8.2 * s, 5.4 * s), c + Vector2(2.8 * s, 7.2 * s),
-			])
-			canvas.draw_colored_polygon(p1, Color(0.84, 0.76, 0.56))
-			canvas.draw_colored_polygon(p2, Color(0.70, 0.62, 0.44))
-			canvas.draw_colored_polygon(p3, Color(0.84, 0.76, 0.56))
-			# Azure river/trail line
-			var trail := PackedVector2Array([
-				c + Vector2(-6.8 * s, 3.0 * s), c + Vector2(-3.2 * s, 0.8 * s),
-				c + Vector2(0.4 * s, 2.8 * s), c + Vector2(3.6 * s, 0.4 * s),
-				c + Vector2(6.6 * s, 1.4 * s),
-			])
-			canvas.draw_polyline(trail, Color(0.28, 0.58, 0.84), maxf(1.2, 1.4 * s), true)
-			# Outer map outline & fold creases
-			canvas.draw_polyline(PackedVector2Array([p1[0], p1[1], p2[1], p3[1], p3[2], p3[3], p2[3], p1[3], p1[0]]), fg, lw, true)
-			canvas.draw_line(p1[1], p1[2], fg, maxf(0.8, 0.9 * s), true)
-			canvas.draw_line(p2[1], p2[2], fg, maxf(0.8, 0.9 * s), true)
-			# Crimson & gold teardrop waypoint pin on right-center panel
-			var pin_tip := c + Vector2(2.2 * s, 1.4 * s)
-			var pin_c := c + Vector2(2.2 * s, -3.6 * s)
-			canvas.draw_colored_polygon(PackedVector2Array([pin_tip, pin_c + Vector2(-2.6 * s, 1.0 * s), pin_c + Vector2(2.6 * s, 1.0 * s)]), Color(0.90, 0.24, 0.22))
-			canvas.draw_circle(pin_c, 3.0 * s, Color(0.90, 0.24, 0.22))
-			canvas.draw_arc(pin_c, 3.0 * s, 0.0, TAU, 16, Color(0.98, 0.84, 0.36), maxf(0.9, 1.05 * s), true)
-			canvas.draw_circle(pin_c, 1.15 * s, Color(1.0, 0.96, 0.86))
-		8:  # Objectives: rolled quest scroll with checkmark & text lines
-			var sheet := Rect2(c + Vector2(-6.0 * s, -6.2 * s), Vector2(12.0 * s, 12.4 * s))
-			canvas.draw_rect(sheet, Color(0.86, 0.80, 0.64), true)
-			canvas.draw_rect(sheet, fg, false, maxf(0.9, 1.0 * s))
-			# Top & bottom bronze-gold rollers
-			var roll_col := Color(0.76, 0.58, 0.24)
-			for ry in [-8.0, 5.4]:
-				var rr := Rect2(c + Vector2(-7.6 * s, ry * s), Vector2(15.2 * s, 2.6 * s))
-				canvas.draw_rect(rr, roll_col, true)
-				canvas.draw_rect(rr, fg, false, maxf(0.9, 1.0 * s))
-			# Emerald checkmark + horizontal quest lines
-			var chk_col := Color(0.18, 0.64, 0.30) if not notify else Color(0.92, 0.62, 0.10)
-			canvas.draw_polyline(PackedVector2Array([
-				c + Vector2(-4.2 * s, -2.0 * s), c + Vector2(-2.8 * s, -0.4 * s), c + Vector2(-0.4 * s, -3.4 * s),
-			]), chk_col, maxf(1.2, 1.45 * s), true)
-			var ink_q := Color(0.42, 0.34, 0.24, 0.9)
-			canvas.draw_line(c + Vector2(0.8 * s, -1.8 * s), c + Vector2(4.2 * s, -1.8 * s), ink_q, maxf(1.0, 1.1 * s), true)
-			canvas.draw_line(c + Vector2(-4.0 * s, 1.4 * s), c + Vector2(4.2 * s, 1.4 * s), ink_q, maxf(1.0, 1.1 * s), true)
-			canvas.draw_line(c + Vector2(-4.0 * s, 3.6 * s), c + Vector2(2.6 * s, 3.6 * s), ink_q, maxf(1.0, 1.1 * s), true)
-		9:  # Constructions: crossed mason's trowel & carpenter's hammer
-			# Trowel handle (bottom-left) + silver-cyan blade (top-right)
-			canvas.draw_line(c + Vector2(-7.2 * s, 7.2 * s), c + Vector2(-3.0 * s, 3.0 * s), Color(0.56, 0.28, 0.16), maxf(2.4, 2.8 * s), true)
-			canvas.draw_line(c + Vector2(-3.0 * s, 3.0 * s), c + Vector2(-1.2 * s, 1.2 * s), Color(0.96, 0.78, 0.30), maxf(1.3, 1.6 * s), true)
-			var trowel := PackedVector2Array([
-				c + Vector2(-2.2 * s, -0.4 * s), c + Vector2(0.4 * s, 2.2 * s),
-				c + Vector2(7.8 * s, -7.8 * s),
-			])
-			canvas.draw_colored_polygon(trowel, Color(0.62, 0.76, 0.86) if hi else Color(0.48, 0.62, 0.74))
-			canvas.draw_polyline(PackedVector2Array([trowel[0], trowel[1], trowel[2], trowel[0]]), fg, maxf(0.9, 1.05 * s), true)
-			canvas.draw_line(c + Vector2(-0.8 * s, 0.8 * s), c + Vector2(5.2 * s, -5.2 * s), Color(0.88, 0.96, 1.0, 0.7), maxf(0.8, 0.9 * s), true)
-			# Hammer handle (bottom-right to top-left)
-			var h_bot := c + Vector2(7.0 * s, 7.0 * s)
-			var h_top := c + Vector2(-3.2 * s, -3.2 * s)
-			canvas.draw_line(h_bot, h_top, Color(0.74, 0.50, 0.24), maxf(2.6, 3.0 * s), true)
-			canvas.draw_line(h_bot + Vector2(-0.6 * s, 0.4 * s), h_top + Vector2(-0.6 * s, 0.4 * s), Color(0.96, 0.78, 0.36, 0.7), maxf(0.8, 0.9 * s), true)
-			# Gold collar + beveled steel hammer head
-			var head := PackedVector2Array([
-				c + Vector2(-8.2 * s, -1.6 * s), c + Vector2(-1.6 * s, -8.2 * s),
-				c + Vector2(1.4 * s, -5.2 * s), c + Vector2(-5.2 * s, 1.4 * s),
-			])
-			var head_hi := PackedVector2Array([
-				c + Vector2(-8.2 * s, -1.6 * s), c + Vector2(-1.6 * s, -8.2 * s),
-				c + Vector2(-0.2 * s, -6.8 * s), c + Vector2(-6.8 * s, -0.2 * s),
-			])
-			canvas.draw_colored_polygon(head, Color(0.32, 0.37, 0.48) if hi else Color(0.24, 0.29, 0.40))
-			canvas.draw_colored_polygon(head_hi, Color(0.56, 0.62, 0.74))
-			canvas.draw_polyline(PackedVector2Array([head[0], head[1], head[2], head[3], head[0]]), fg, lw, true)
-			canvas.draw_line(c + Vector2(-3.8 * s, -1.2 * s), c + Vector2(-1.2 * s, -3.8 * s), Color(0.96, 0.78, 0.30), maxf(1.3, 1.6 * s), true)
 
 
 func _draw_radial_menu(p: VendettaCharacter) -> void:

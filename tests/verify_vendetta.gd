@@ -1521,6 +1521,19 @@ func _test_gameplay_fixes() -> void:
 	var map_rtex: Texture2D = comp.get_tex("Decors/Ressources")
 	_assert(map_rtex != null and map_rtex.get_width() == 256 and map_rtex.get_height() == 32, "Map resources spritesheet resolved as 256x32")
 	_assert(not (map_rtex is CanvasTexture), "Map resources spritesheet keeps pixel-art nearest filtering")
+	# All 23 redesigned medieval-fantasy HUD icons resolve as 64x64 linear-mipmap CanvasTextures
+	var hud_ui_icons: Array[String] = []
+	for k in VendettaHUD.INFO_ICON_NAMES.values():
+		hud_ui_icons.append(str(k))
+	for k in VendettaHUD.DEPL_ICON_NAMES.values():
+		hud_ui_icons.append(str(k))
+	hud_ui_icons.append("act_ai_off")
+	hud_ui_icons.append("act_ai_on")
+	_assert(hud_ui_icons.size() == 23, "23 HUD UI icon names registered (got %d)" % hud_ui_icons.size())
+	for inm in hud_ui_icons:
+		var htex: Texture2D = comp.get_tex("Boutons/UI/" + inm)
+		_assert(htex != null and htex.get_width() == 64 and htex.get_height() == 64, "HUD icon %s resolved as 64x64" % inm)
+		_assert(htex is CanvasTexture and (htex as CanvasTexture).texture_filter == CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS, "HUD icon %s uses linear-mipmap filtering" % inm)
 
 
 func _test_param_partie() -> void:
