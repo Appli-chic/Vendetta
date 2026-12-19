@@ -109,6 +109,7 @@ const LV_SPECIALE: int = 9
 
 # ---------------------------------------------------------------- Identity
 var id: int = 0                      # Numero
+var spawn_gen: int = 0               # incremented on each init() so pooled slot reuse is not lerped
 var name: String = ""                # Nom
 var race_idx: int = 0                # Race
 var female: bool = false             # Feminin
@@ -543,6 +544,7 @@ func _slot_decharger_inv(i: int) -> void:
 ## ClsJeuPerso.Init
 func init(p_id: int) -> void:
 	id = p_id
+	spawn_gen += 1
 	walk_step = VB.vint(VB.rnd() * 3.0)
 	choose_appearance = false
 	gold = 0.0
@@ -4179,7 +4181,7 @@ func _appliquer_etat_dict(d: Dictionary) -> void:
 
 
 const _SAVE_FIELDS: Array[String] = [
-	"id", "fief_id", "team_id", "joueur", "is_player", "control_player", "is_ai", "choose_ai", "ai_file",
+	"id", "spawn_gen", "fief_id", "team_id", "joueur", "is_player", "control_player", "is_ai", "choose_ai", "ai_file",
 	"master_id", "incommandable", "master_offset_x", "master_offset_y", "emperor", "soldiers_count",
 	"x", "y", "dir_x", "dir_y", "facing", "moving", "walk_step", "step_len_tmp",
 	"in_own_house", "in_other_house", "in_own_castle", "in_other_castle",

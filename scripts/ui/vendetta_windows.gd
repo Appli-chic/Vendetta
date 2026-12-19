@@ -1545,6 +1545,10 @@ func _hover_win_inventory(lp: Vector2, p: VendettaCharacter, _alt: bool, _shift:
 	return ""
 
 
+static func _map_shows_char(c: VendettaCharacter) -> bool:
+	return c != null and c.alive and c.is_visible() and not c.is_projectile
+
+
 func _hover_win_map(lp: Vector2, p: VendettaCharacter) -> String:
 	var ws: Vector2 = win_size(6)
 	var en: bool = GameDB.lang_idx == 1
@@ -1633,7 +1637,7 @@ func _hover_win_map(lp: Vector2, p: VendettaCharacter) -> String:
 	# Nearest character within 5 px
 	best_d = 5.0 * 5.0
 	for c in sim.characters:
-		if not c.is_visible() or c.is_projectile: continue
+		if not _map_shows_char(c): continue
 		var cp2: Vector2 = _map_world_to_rect(c.x, c.y, mr)
 		var d2: float = cp2.distance_squared_to(lp)
 		if d2 <= best_d:
@@ -3054,10 +3058,10 @@ func _draw_win_map(canvas: CanvasItem, font: Font, wp: Vector2, p: VendettaChara
 	var ping_phase: float = fmod(t_s * 1.4, 1.0)
 	var army_sel: bool = ij != null and ij.armee_selectionnee
 	for c in sim.characters:
-		if c.id == p.id or not c.is_visible() or c.is_projectile: continue
+		if c.id == p.id or not _map_shows_char(c): continue
 		var ppos: Vector2 = _map_world_to_rect(c.x, c.y, abs_mr)
 		if not abs_mr.has_point(ppos): continue
-		if c.alive and c.is_in_combat():
+		if c.is_in_combat():
 			canvas.draw_arc(ppos, 3.0 + ping_phase * 5.0, 0.0, TAU, 14, Color(1.0, 0.22, 0.18, (1.0 - ping_phase) * 0.85), 1.3, true)
 		if army_sel and ij.soldats_selectionnes.has(c.id):
 			canvas.draw_rect(Rect2(ppos - Vector2(2.0, 2.0), Vector2(4.0, 4.0)), Color(0.20, 0.92, 1.0), true)

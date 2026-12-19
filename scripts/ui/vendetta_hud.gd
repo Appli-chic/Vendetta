@@ -11,6 +11,11 @@ signal save_world_requested()
 const SCREEN_W: float = 1024.0
 const SCREEN_H: float = 768.0
 const RADIAL_INFO_IDS: Array[int] = [0, 1, 2, 3, 4, 6]
+const HOTBAR_ORIGIN := Vector2(60.0, 4.0)
+const HOTBAR_CELL: float = 32.0
+const HOTBAR_GAP: float = 3.0
+const HOTBAR_STRIDE: float = HOTBAR_CELL + HOTBAR_GAP
+const HOTBAR_DOCK_RECT := Rect2(56.0, 1.0, 320.0, 38.0)
 
 var sim: GameSimulation
 var renderer: WorldRenderer
@@ -38,6 +43,8 @@ var _depl_hover_idx: int = -1
 var _build_hover_idx: int = -1
 var _info_hover_idx: int = -1
 var _bar_hover_idx: int = -1
+var _hotbar_hover_idx: int = -1
+var _temp_fx_hover_idx: int = -1
 var _sur_interface: bool = false  # CurseurSurInterface
 
 # Radial Right-Click Menu
@@ -59,7 +66,6 @@ var _end_banner_btns_box: HBoxContainer
 var _tex_cursor: Texture2D
 var _tex_infos: Texture2D
 var _tex_deplacement: Texture2D
-var _tex_objets_slot: Texture2D
 var _tex_demolir: Texture2D
 var _tex_vic_fr: Texture2D
 var _tex_vic_en: Texture2D
@@ -119,7 +125,6 @@ func _load_assets() -> void:
 	_tex_cursor = composer.get_tex("Curseurs/ArrowCursor")
 	_tex_infos = composer.get_tex("Boutons/Infos")
 	_tex_deplacement = composer.get_tex("Boutons/Deplacement")
-	_tex_objets_slot = composer.get_tex("Boutons/Objets")
 	_tex_demolir = composer.get_demolish_icon()
 	_tex_vic_fr = composer.get_tex("Fenetres/VictoireDefaiteFR")
 	_tex_vic_en = composer.get_tex("Fenetres/VictoireDefaiteEN")
@@ -198,6 +203,20 @@ func _info_btn_pos(ii: int) -> Vector2:
 	if ii > 7:
 		slot -= 1
 	return Vector2((_vp_w() - 136.0) - float(slot * 30), 0.0)
+
+
+static func _hotbar_slot_rect(hi: int) -> Rect2:
+	return Rect2(HOTBAR_ORIGIN.x + float(hi) * HOTBAR_STRIDE, HOTBAR_ORIGIN.y, HOTBAR_CELL, HOTBAR_CELL)
+
+
+static func _temp_effect_rect(ti: int) -> Rect2:
+	return Rect2(HOTBAR_DOCK_RECT.end.x + 6.0 + float(ti) * HOTBAR_STRIDE, HOTBAR_ORIGIN.y, HOTBAR_CELL, HOTBAR_CELL)
+
+
+func _messages_min_y() -> float:
+	if ij != null and ij.affiche("RaccourciObjets"):
+		return HOTBAR_DOCK_RECT.end.y + 6.0
+	return 0.0
 
 
 func position_element(nom: String, a: int, b: int) -> Vector2i:
@@ -326,6 +345,8 @@ func _effacer_survol() -> void:
 	_build_hover_idx = -1
 	_info_hover_idx = -1
 	_bar_hover_idx = -1
+	_hotbar_hover_idx = -1
+	_temp_fx_hover_idx = -1
 	radial_hover_idx = -1
 	_cur_cursor = 0
 	_apply_hw_cursor(0)
@@ -364,6 +385,8 @@ func _refresh_hover_state() -> void:
 	_build_hover_idx = -1
 	_info_hover_idx = -1
 	_bar_hover_idx = -1
+	_hotbar_hover_idx = -1
+	_temp_fx_hover_idx = -1
 	radial_hover_idx = -1
 	_sur_interface = true
 
@@ -454,24 +477,28 @@ func _refresh_hover_state() -> void:
 					return
 		# Hotbar 1-9
 		var page: int = 1 if alt else (2 if shift else 0)
-		for hi in range(9 if ij.affiche("RaccourciObjets") else 0):
-			var hp := Vector2(56.0 + float(hi * 32), 0.0)
-			if Rect2(hp, Vector2(32, 32)).has_point(_mouse_pos):
-				var slot_num: int = hi + 1 + page * 9
-				var pref: String = "Alt+" if alt else ("Maj+" if shift else "")
-				var tt: String = "%s(%s%d)" % [GameDB.tr_iface("BoutonRaccourciObjetEtiquette", "Equiper Objets "), pref, hi + 1]
-				for o_k in p.obj_hotkeys.keys():
-					if int(p.obj_hotkeys[o_k]) == slot_num:
-						var o_idx: int = int(o_k)
-						var mark: String = "" if p.count_item_owned(o_idx) > 0 else "&"
-						tt += "\n%s- %s" % [mark, str(GameDB.objects[o_idx].get("name", ""))]
-				_hud_tooltip = tt
+		if ij.affiche("RaccourciObjets"):
+			for hi in range(9):
+				if _hotbar_slot_rect(hi).has_point(_mouse_pos):
+					_hotbar_hover_idx = hi
+					var slot_num: int = hi + 1 + page * 9
+					var pref: String = "Alt+" if alt else ("Maj+" if shift else "")
+					var tt: String = "%s(%s%d)" % [GameDB.tr_iface("BoutonRaccourciObjetEtiquette", "Equiper Objets "), pref, hi + 1]
+					for o_k in p.obj_hotkeys.keys():
+						if int(p.obj_hotkeys[o_k]) == slot_num:
+							var o_idx: int = int(o_k)
+							var mark: String = "" if p.count_item_owned(o_idx) > 0 else "&"
+							tt += "\n%s- %s" % [mark, str(GameDB.objects[o_idx].get("name", ""))]
+					_hud_tooltip = tt
+					_cur_cursor = 0
+					return
+			if HOTBAR_DOCK_RECT.has_point(_mouse_pos):
 				_cur_cursor = 0
 				return
 		# Temp effects strip
 		for ti in range(p.temp_effects.size() if ij.affiche("EffetsTemporaires") else 0):
-			var tp := Vector2(56.0 + float((9 + ti) * 32), 0.0)
-			if Rect2(tp, Vector2(32, 32)).has_point(_mouse_pos):
+			if _temp_effect_rect(ti).has_point(_mouse_pos):
+				_temp_fx_hover_idx = ti
 				var te: Dictionary = p.temp_effects[ti]
 				var oi: int = int(te["obj_idx"])
 				var onm: String = str(GameDB.objects[oi].get("name", "")) if oi >= 0 and oi < GameDB.objects.size() else ""
@@ -676,16 +703,19 @@ func _handle_hud_button_input(mb: InputEventMouseButton, ctrl: bool, shift: bool
 
 	# Object hotkey bar (Alt / Shift pages)
 	ij.actualiser_decalage_raccourcis(shift, alt)
-	for hi in range(9 if ij.affiche("RaccourciObjets") else 0):
-		if Rect2(56.0 + float(hi * 32), 0.0, 32.0, 32.0).has_point(mb.position):
-			if clic:
-				_spawn_click_fx(mb.position)
-				ij.bouton_raccourci(hi, gauche, droit)
+	if ij.affiche("RaccourciObjets"):
+		for hi in range(9):
+			if _hotbar_slot_rect(hi).has_point(mb.position):
+				if clic:
+					_spawn_click_fx(mb.position)
+					ij.bouton_raccourci(hi, gauche, droit)
+				return true
+		if HOTBAR_DOCK_RECT.has_point(mb.position):
 			return true
 
 	# Temporary effects
 	for ti in range(p.temp_effects.size() if ij.affiche("EffetsTemporaires") else 0):
-		if Rect2(56.0 + float((9 + ti) * 32), 0.0, 32.0, 32.0).has_point(mb.position):
+		if _temp_effect_rect(ti).has_point(mb.position):
 			if clic:
 				_spawn_click_fx(mb.position)
 				ij.bouton_effet_temporaire(ti, gauche, droit)
@@ -818,7 +848,7 @@ func _draw() -> void:
 	_draw_work_card(font, p)
 
 	# 1. Floating messages (ClsJeuMessages)
-	messages.draw(self, font)
+	messages.draw(self, font, _messages_min_y())
 
 	# 2. ClsInterface.Afficher: each element behind its Afficher* flag
 	_draw_status_bars_and_action(font, p)
@@ -1416,8 +1446,8 @@ func _barre_degrade(r: Rect2, col: Color) -> void:
 var _boites: Dictionary = {}
 
 ## A rounded box (StyleBoxFlat), reused per colour set
-func _boite(r: Rect2, fond: Color, bord: Color, rayon: int) -> void:
-	var cle: String = "%s|%s|%d" % [fond.to_html(), bord.to_html(), rayon]
+func _boite(r: Rect2, fond: Color, bord: Color, rayon: int, bord_w: int = 1) -> void:
+	var cle: String = "%s|%s|%d|%d" % [fond.to_html(), bord.to_html(), rayon, bord_w]
 	var sb: StyleBoxFlat = _boites.get(cle)
 	if sb == null:
 		sb = StyleBoxFlat.new()
@@ -1426,7 +1456,7 @@ func _boite(r: Rect2, fond: Color, bord: Color, rayon: int) -> void:
 		sb.anti_aliasing = true
 		if bord.a > 0.0:
 			sb.border_color = bord
-			sb.set_border_width_all(1)
+			sb.set_border_width_all(bord_w)
 		if _boites.size() > 256:
 			_boites.clear()
 		_boites[cle] = sb
@@ -1494,51 +1524,102 @@ func _draw_age_and_fps(font: Font, p: VendettaCharacter) -> void:
 
 func _draw_hotbar_and_temp_effects(font: Font, p: VendettaCharacter) -> void:
 	var page: int = 1 if Input.is_key_pressed(KEY_ALT) else (2 if Input.is_key_pressed(KEY_SHIFT) else 0)
-	for hi in range(9 if ij.affiche("RaccourciObjets") else 0):
-		var pos := Vector2(56.0 + float(hi * 32), 0.0)
-		var slot_num: int = hi + 1 + page * 9
-		var has_equipped: bool = false
-		var disp_oi: int = -1
-		var msg: String = ""
-		for ok in p.obj_hotkeys.keys():
-			if int(p.obj_hotkeys[ok]) == slot_num:
-				var oi: int = int(ok)
-				if p.equipped.has(oi):
-					has_equipped = true
-					disp_oi = oi
-					break
-				elif disp_oi < 0 and p.find_inventory_slot(oi) >= 0:
-					disp_oi = oi
-		VendettaWindows._draw_sprite(self, _tex_objets_slot, pos, hi, page * 2 + (1 if has_equipped else 0), 32, 32, 0.85)
-		if disp_oi >= 0:
-			var itex: Texture2D = composer.get_item_icon(disp_oi)
-			if itex != null:
-				draw_texture_rect(itex, Rect2(pos, Vector2(32, 32)), false)
-			var cnt: int = p.count_item_owned(disp_oi)
-			if cnt > 1 and bool(GameDB.objects[disp_oi].get("usable", false)):
-				msg = "x%d" % cnt
-			if has_equipped:
-				var cat: int = int(GameDB.objects[disp_oi].get("category", 0))
-				if cat == 0 or cat == 1:
-					if p.attack < float(p.bonus_max_attack):
-						draw_rect(Rect2(pos.x, pos.y + 22.0, 32.0 * (p.attack / maxf(1.0, float(p.bonus_max_attack))), 4.0), Color.RED, true)
-					if p.defense < float(p.bonus_max_defense):
-						draw_rect(Rect2(pos.x, pos.y + 27.0, 32.0 * (p.defense / maxf(1.0, float(p.bonus_max_defense))), 4.0), Color(0.2, 0.5, 1.0), true)
-			if not msg.is_empty():
-				draw_string(font, pos + Vector2(3, 28), msg, HORIZONTAL_ALIGNMENT_LEFT, 28, 9, Color.WHITE)
+	var en: bool = GameDB.lang_idx == 1
+	if ij.affiche("RaccourciObjets"):
+		# Dark-slate & warm-gold dock frame with soft drop shadow
+		_boite(Rect2(HOTBAR_DOCK_RECT.position + Vector2(2.0, 2.0), HOTBAR_DOCK_RECT.size), Color(0.0, 0.0, 0.0, 0.32), Color.TRANSPARENT, 6)
+		_boite(HOTBAR_DOCK_RECT, Color(ThemeFactory.COL_PANEL, 0.90), ThemeFactory.COL_GOLD if page > 0 else Color(ThemeFactory.COL_GOLD_DIM, 0.85), 5)
+		for hi in range(9):
+			var sr: Rect2 = _hotbar_slot_rect(hi)
+			var slot_num: int = hi + 1 + page * 9
+			var has_equipped: bool = false
+			var disp_oi: int = -1
+			var ghost_oi: int = -1
+			for ok in p.obj_hotkeys.keys():
+				if int(p.obj_hotkeys[ok]) == slot_num:
+					var oi: int = int(ok)
+					if ghost_oi < 0:
+						ghost_oi = oi
+					if p.equipped.has(oi):
+						has_equipped = true
+						disp_oi = oi
+						break
+					elif disp_oi < 0 and p.find_inventory_slot(oi) >= 0:
+						disp_oi = oi
+			var is_hov: bool = _hotbar_hover_idx == hi
+			var cell_bg: Color
+			var cell_bd: Color
+			var bord_w: int = 1
+			if p.selected_obj_idx >= 0 and is_hov:
+				cell_bg = Color(0.22, 0.13, 0.06, 0.95)
+				cell_bd = VendettaWindows.COL_ORANGE
+				bord_w = 2
+			elif has_equipped:
+				cell_bg = Color(0.26, 0.19, 0.08, 0.96) if is_hov else Color(0.20, 0.15, 0.07, 0.94)
+				cell_bd = ThemeFactory.COL_GOLD
+				bord_w = 2
+			elif is_hov:
+				cell_bg = Color(0.14, 0.15, 0.22, 0.96)
+				cell_bd = ThemeFactory.COL_GOLD
+			elif disp_oi >= 0:
+				cell_bg = Color(0.04, 0.05, 0.08, 0.92)
+				cell_bd = Color(ThemeFactory.COL_GOLD_DIM, 0.80)
+			elif ghost_oi >= 0:
+				cell_bg = Color(0.06, 0.04, 0.05, 0.86)
+				cell_bd = Color(0.55, 0.26, 0.24, 0.65)
+			else:
+				cell_bg = Color(0.04, 0.05, 0.08, 0.84)
+				cell_bd = Color(0.24, 0.26, 0.34, 0.72)
+			_boite(sr, cell_bg, cell_bd, 4, bord_w)
+
+			var icon_rect := Rect2(sr.position + Vector2(2.0, 2.0), Vector2(28.0, 28.0))
+			if disp_oi >= 0:
+				var itex: Texture2D = composer.get_item_icon(disp_oi)
+				windows._draw_inv_item_icon(self, itex, icon_rect, Color.WHITE)
+				var cd: int = p.cooldown_remaining(disp_oi)
+				if cd > 0:
+					draw_rect(Rect2(sr.position + Vector2(1.0, 1.0), Vector2(30.0, 30.0)), Color(0.0, 0.0, 0.0, 0.58), true)
+					_texte_ombre(font, sr.position + Vector2(0.0, 20.0), "%ds" % cd, HORIZONTAL_ALIGNMENT_CENTER, HOTBAR_CELL, 10, Color(1.0, 0.92, 0.30))
+				if has_equipped:
+					var cat: int = int(GameDB.objects[disp_oi].get("category", 0))
+					if cat == 0 or cat == 1:
+						if p.attack < float(p.bonus_max_attack):
+							var ar := Rect2(sr.position.x + 2.0, sr.end.y - 6.5, 28.0, 2.5)
+							draw_rect(ar, Color(0.02, 0.02, 0.04, 0.85), true)
+							draw_rect(Rect2(ar.position, Vector2(ar.size.x * clampf(p.attack / maxf(1.0, float(p.bonus_max_attack)), 0.0, 1.0), ar.size.y)), Color(0.94, 0.32, 0.24), true)
+						if p.defense < float(p.bonus_max_defense):
+							var dr := Rect2(sr.position.x + 2.0, sr.end.y - 3.5, 28.0, 2.5)
+							draw_rect(dr, Color(0.02, 0.02, 0.04, 0.85), true)
+							draw_rect(Rect2(dr.position, Vector2(dr.size.x * clampf(p.defense / maxf(1.0, float(p.bonus_max_defense)), 0.0, 1.0), dr.size.y)), Color(0.28, 0.62, 0.98), true)
+				var cnt: int = p.count_item_owned(disp_oi)
+				if cnt > 1 and bool(GameDB.objects[disp_oi].get("usable", false)):
+					_texte_ombre(font, sr.position + Vector2(1.0, 29.0), "x%d" % cnt, HORIZONTAL_ALIGNMENT_RIGHT, 29.0, 9, Color.WHITE)
+			elif ghost_oi >= 0:
+				var gtex: Texture2D = composer.get_item_icon(ghost_oi)
+				windows._draw_inv_item_icon(self, gtex, icon_rect, Color(1.0, 1.0, 1.0, 0.32))
+
+			var key_lbl: String = ("%d" % (hi + 1)) if page == 0 else (("Alt%d" % (hi + 1)) if page == 1 else (("Shf%d" if en else "Maj%d") % (hi + 1)))
+			var key_sz: int = 9 if page == 0 else 8
+			var key_col: Color = Color(1.0, 0.94, 0.72) if (has_equipped or is_hov) else (Color(0.88, 0.86, 0.80) if disp_oi >= 0 else ThemeFactory.COL_TEXT_DIM)
+			_texte_ombre(font, sr.position + Vector2(3.0, 10.0), key_lbl, HORIZONTAL_ALIGNMENT_LEFT, 28.0, key_sz, key_col)
 
 	for ti in range(p.temp_effects.size() if ij.affiche("EffetsTemporaires") else 0):
 		var te: Dictionary = p.temp_effects[ti]
-		var pos := Vector2(56.0 + float((9 + ti) * 32), 0.0)
+		var tr: Rect2 = _temp_effect_rect(ti)
 		var oi: int = int(te["obj_idx"])
 		var dur: int = int(te["duration"])
 		var max_d: int = maxi(1, int(te["max_duration"]))
 		var a: float = (cos(float(Time.get_ticks_msec()) * 0.012) + 1.0) * 0.5 if (dur >= 0 and dur < 5 and p.alive) else 1.0
+		var t_hov: bool = _temp_fx_hover_idx == ti
+		_boite(Rect2(tr.position + Vector2(2.0, 2.0), tr.size), Color(0.0, 0.0, 0.0, 0.32), Color.TRANSPARENT, 5)
+		_boite(tr, Color(0.14, 0.15, 0.22, 0.95) if t_hov else Color(ThemeFactory.COL_PANEL, 0.90), ThemeFactory.COL_GOLD if t_hov else Color(ThemeFactory.COL_GOLD_DIM, 0.85), 4)
 		var itex: Texture2D = composer.get_item_icon(oi)
-		if itex != null:
-			draw_texture_rect(itex, Rect2(pos, Vector2(32, 32)), false, Color(1, 1, 1, a))
+		windows._draw_inv_item_icon(self, itex, Rect2(tr.position + Vector2(3.0, 2.0), Vector2(26.0, 26.0)), Color(1.0, 1.0, 1.0, a))
 		if dur > 0:
-			draw_rect(Rect2(pos.x + 2.0, pos.y + 25.0, 28.0 * clampf(float(dur) / float(max_d), 0.0, 1.0), 4.0), Color.WHITE, true)
+			var dbar := Rect2(tr.position.x + 2.0, tr.end.y - 4.5, 28.0, 3.0)
+			draw_rect(dbar, Color(0.02, 0.02, 0.04, 0.85), true)
+			var dcol: Color = Color(0.95, 0.80, 0.30) if dur >= 5 else Color(0.94, 0.36, 0.30)
+			draw_rect(Rect2(dbar.position, Vector2(dbar.size.x * clampf(float(dur) / float(max_d), 0.0, 1.0), dbar.size.y)), dcol, true)
 
 
 func _draw_deplacement_bar(font: Font, p: VendettaCharacter, army_sel: bool) -> void:

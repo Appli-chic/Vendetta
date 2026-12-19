@@ -1074,6 +1074,52 @@ func _test_affichage() -> void:
 	_assert(r.position_affichee(p).is_equal_approx(Vector2(p.x, p.y)), "Smooth motion off: raw positions")
 	r._lisser = true
 
+	# Pooled projectile slot reuse must not interpolate backwards from previous impact
+	var proj := VendettaCharacter.new()
+	proj.init(sim.characters.size())
+	proj.is_projectile = true
+	proj.master_id = p.id
+	proj.x = depart.x + 80.0
+	proj.y = depart.y
+	proj.hp = 0.0
+	sim.characters.append(proj)
+	# 1. Next-tick reused projectile slot
+	r.avant_tick()
+	proj.init(proj.id)
+	proj.is_projectile = true
+	proj.master_id = p.id
+	proj.x = depart.x
+	proj.y = depart.y
+	proj.hp = 10.0
+	r.interp_alpha = 0.5
+	_assert(r.position_affichee(proj).is_equal_approx(depart), "Next-tick reused projectile slot is not lerped backwards (%s)" % str(r.position_affichee(proj)))
+	# 2. Same-tick reused projectile slot (alive at enemy during avant_tick, dies and respawns before draw)
+	proj.x = depart.x + 80.0
+	proj.y = depart.y
+	proj.hp = 10.0
+	r.avant_tick()
+	proj.hp = 0.0
+	proj.init(proj.id)
+	proj.is_projectile = true
+	proj.master_id = p.id
+	proj.x = depart.x
+	proj.y = depart.y
+	proj.hp = 10.0
+	r.interp_alpha = 0.5
+	_assert(r.position_affichee(proj).is_equal_approx(depart), "Same-tick reused projectile slot is not lerped backwards (%s)" % str(r.position_affichee(proj)))
+	# 3. Normal in-flight projectile still interpolates smoothly
+	r.avant_tick()
+	proj.x = depart.x + 16.0
+	r.interp_alpha = 0.5
+	_assert(r.position_affichee(proj).is_equal_approx(depart + Vector2(8.0, 0.0)), "Normal in-flight projectile interpolates smoothly (%s)" % str(r.position_affichee(proj)))
+	# 4. Network client from_dict round-trip preserves spawn_gen and smooth motion
+	var gen_host: int = proj.spawn_gen
+	var snap: Dictionary = proj.to_dict()
+	proj.from_dict(snap)
+	_assert(proj.spawn_gen == gen_host and r.position_affichee(proj).is_equal_approx(depart + Vector2(8.0, 0.0)), "from_dict preserves spawn_gen and smooth motion (%d vs %d)" % [proj.spawn_gen, gen_host])
+	sim.characters.pop_back()
+	r.figer()
+
 	# FrmMoteur2D layers: every building is drawn before every character
 	# (Afficher_Batiments then Afficher_Persos), so a unit standing in front
 	# of, inside or above a house footprint is never hidden by it
@@ -2360,6 +2406,93 @@ func _test_scenes_instantiation() -> void:
 		vhud.windows.handle_mouse_wheel(z_cursor_abs, -1)
 		_assert(is_equal_approx(vhud.windows.map_zoom, 1.0), "Wheel down snaps map_zoom cleanly back to 1.0")
 
+		# Dead enemies/summons must not show on the map or trigger map tooltips
+		var en_map: VendettaCharacter = null
+		for c_m in gw_inst.sim.characters:
+			if c_m.id != pm_map.id and c_m.team_id != pm_map.team_id and not c_m.is_projectile:
+				en_map = c_m
+				break
+		_assert(en_map != null, "Map dead-enemy test found an enemy character")
+		if en_map != null:
+			var en_saved := {
+				"hp": en_map.hp, "x": en_map.x, "y": en_map.y, "name": en_map.name,
+				"master_id": en_map.master_id, "is_projectile": en_map.is_projectile,
+				"in_own_house": en_map.in_own_house, "in_other_house": en_map.in_other_house,
+				"in_own_castle": en_map.in_own_castle, "in_other_castle": en_map.in_other_castle,
+			}
+			en_map.in_own_house = false
+			en_map.in_other_house = false
+			en_map.in_own_castle = false
+			en_map.in_other_castle = false
+			en_map.is_projectile = false
+			en_map.master_id = -1
+			en_map.hp = 10.0
+			en_map.name = "__MapDeadEnemy__"
+			_assert(VendettaWindows._map_shows_char(en_map), "Living visible non-projectile enemy is shown on map")
+			vhud.windows.map_zoom = 1.0
+			vhud.windows.map_view_center = Vector2(0.5, 0.5)
+			vhud.windows.map_show_resources = false
+			var mr_check: Rect2 = vhud.windows._map_fit_rect()
+			var clear_found := false
+			var clear_wx: float = 0.0
+			var clear_wy: float = 0.0
+			for gy in range(15, 86, 7):
+				for gx in range(15, 86, 7):
+					var cx: float = float(gw_inst.sim.world.pixel_w) * (float(gx) / 100.0)
+					var cy: float = float(gw_inst.sim.world.pixel_h) * (float(gy) / 100.0)
+					var pt_c: Vector2 = vhud.windows._map_world_to_rect(cx, cy, mr_check)
+					var ok_c := true
+					for cs_m in gw_inst.sim.castles:
+						if not cs_m.is_visible(): continue
+						var csp: Vector2 = vhud.windows._map_world_to_rect(float(cs_m.x) + float(cs_m.width) * 0.5, float(cs_m.y) + float(cs_m.height) * 0.5, mr_check)
+						if csp.distance_to(pt_c) < 12.0:
+							ok_c = false
+							break
+					if ok_c:
+						for h_m in gw_inst.sim.houses:
+							if not h_m.is_visible(): continue
+							var hsp: Vector2 = vhud.windows._map_world_to_rect(float(h_m.x) + float(h_m.width) * 0.5, float(h_m.y) + float(h_m.height) * 0.5, mr_check)
+							if hsp.distance_to(pt_c) < 12.0:
+								ok_c = false
+								break
+					if ok_c:
+						clear_found = true
+						clear_wx = cx
+						clear_wy = cy
+						break
+				if clear_found:
+					break
+			_assert(clear_found, "Map dead-enemy test found a clear map spot")
+			if clear_found:
+				en_map.x = clear_wx
+				en_map.y = clear_wy
+				var ep_abs: Vector2 = wp6 + vhud.windows._map_world_to_rect(en_map.x, en_map.y, mr_check)
+				_assert(vhud.windows.update_hover(ep_abs, false, false).contains("__MapDeadEnemy__"), "Living enemy triggers map hover tooltip")
+				en_map.hp = 0.0
+				_assert(not VendettaWindows._map_shows_char(en_map), "Dead enemy outside buildings is hidden from map")
+				_assert(not vhud.windows.update_hover(ep_abs, false, false).contains("__MapDeadEnemy__"), "Dead enemy does not trigger map hover tooltip")
+			en_map.hp = 0.0
+			en_map.master_id = 0
+			en_map.is_projectile = false
+			_assert(not VendettaWindows._map_shows_char(en_map), "Dead summon is hidden from map")
+			en_map.hp = 10.0
+			en_map.master_id = -1
+			en_map.in_own_castle = true
+			_assert(not VendettaWindows._map_shows_char(en_map), "Living enemy inside castle is hidden from map")
+			en_map.in_own_castle = false
+			en_map.is_projectile = true
+			_assert(not VendettaWindows._map_shows_char(en_map), "Living projectile is hidden from map")
+			en_map.hp = float(en_saved["hp"])
+			en_map.x = float(en_saved["x"])
+			en_map.y = float(en_saved["y"])
+			en_map.name = str(en_saved["name"])
+			en_map.master_id = int(en_saved["master_id"])
+			en_map.is_projectile = bool(en_saved["is_projectile"])
+			en_map.in_own_house = bool(en_saved["in_own_house"])
+			en_map.in_other_house = bool(en_saved["in_other_house"])
+			en_map.in_own_castle = bool(en_saved["in_own_castle"])
+			en_map.in_other_castle = bool(en_saved["in_other_castle"])
+
 		# Restore map test state
 		pm_map.alive = bool(map_saved_move[5])
 		pm_map.moving = bool(map_saved_move[0])
@@ -2983,6 +3116,79 @@ func _test_scenes_instantiation() -> void:
 		gw_inst._unhandled_input(echap)
 		_assert(not mp.visible and not gw_inst.sim.paused, "Escape again closes the menu and resumes")
 		_assert(not vhud.entree_bloquee, "The game has the mouse back after the menu")
+		# Redesigned Hotbar 1-9 and Temp Effects strip: render, hover, dock gap, bind/clear, temp effect tooltip
+		var ph: VendettaCharacter = gw_inst.sim.get_player()
+		var hb_saved_infos: Array[bool] = vhud.ij.boutons_infos.duplicate()
+		var hb_saved_hk: Dictionary = ph.obj_hotkeys.duplicate()
+		var hb_saved_tfx: Array = ph.temp_effects.duplicate(true)
+		var hb_saved_eq: Array = ph.equipped.duplicate()
+		var hb_saved_inv0: Dictionary = ph.inventory[0].duplicate()
+		var hb_saved_cd: Array = ph.cooldowns.duplicate(true)
+		var hb_saved_atk: float = ph.attack
+		var hb_saved_def: float = ph.defense
+		var hb_saved_sel: int = ph.selected_obj_idx
+		for bi in range(vhud.ij.boutons_infos.size()):
+			vhud.ij.boutons_infos[bi] = false
+		ph.obj_hotkeys.clear()
+		ph.obj_hotkeys[0] = 1
+		ph.equipped[0] = 0
+		ph.attack = float(ph.bonus_max_attack) * 0.5
+		ph.defense = float(ph.bonus_max_defense) * 0.5
+		ph.inventory[0] = {"obj_idx": 1, "count": 3}
+		ph.obj_hotkeys[1] = 3
+		ph.add_cooldown(1, 30)
+		ph.obj_hotkeys[2] = 4  # out-of-stock ghost
+		ph.temp_effects = [{"obj_idx": 0, "duration": 12, "max_duration": 20}]
+		var hb_dessine := [0]
+		var dessiner_hb := func() -> void:
+			vhud._draw_hotbar_and_temp_effects(ThemeDB.fallback_font, ph)
+			hb_dessine[0] += 1
+		vhud.draw.connect(dessiner_hb)
+		vhud.queue_redraw()
+		await get_tree().process_frame
+		await get_tree().process_frame
+		vhud.draw.disconnect(dessiner_hb)
+		_assert(hb_dessine[0] > 0, "Redesigned hotbar and temp effects strip render cleanly")
+
+		# Slot 0 hover tooltip shows bound item name
+		vhud._mouse_pos = VendettaHUD._hotbar_slot_rect(0).get_center()
+		vhud._refresh_hover_state()
+		_assert(vhud._hotbar_hover_idx == 0 and vhud._hud_tooltip.contains(str(GameDB.objects[0].get("name", ""))), "Hovering hotbar slot 0 shows bound item tooltip (%s)" % vhud._hud_tooltip)
+		# Gap inside dock stays on interface (does not fall through to terrain)
+		vhud._mouse_pos = Vector2(VendettaHUD._hotbar_slot_rect(0).end.x + 1.5, VendettaHUD.HOTBAR_ORIGIN.y + 10.0)
+		vhud._refresh_hover_state()
+		_assert(vhud._sur_interface and vhud._hotbar_hover_idx == -1, "Hotbar dock gap stays on interface without hovering terrain")
+		# Bind carried item to slot 2 via LMB, clear via RMB
+		ph.selected_obj_idx = 1
+		var ev_hb := InputEventMouseButton.new()
+		ev_hb.button_index = MOUSE_BUTTON_LEFT
+		ev_hb.position = VendettaHUD._hotbar_slot_rect(1).get_center()
+		ev_hb.pressed = true
+		_assert(vhud._handle_hud_button_input(ev_hb, false, false, false), "Clicking hotbar slot 2 is handled by HUD")
+		_assert(int(ph.obj_hotkeys.get(1, 0)) == 2, "LMB on hotbar slot 2 while carrying item binds it to slot 2")
+		ph.selected_obj_idx = -1
+		ev_hb.button_index = MOUSE_BUTTON_RIGHT
+		_assert(vhud._handle_hud_button_input(ev_hb, false, false, false), "Right-clicking hotbar slot 2 is handled by HUD")
+		_assert(int(ph.obj_hotkeys.get(1, -1)) == 0, "RMB on hotbar slot 2 clears the binding")
+		# Temp effect hover tooltip
+		vhud._mouse_pos = VendettaHUD._temp_effect_rect(0).get_center()
+		vhud._refresh_hover_state()
+		_assert(vhud._temp_fx_hover_idx == 0 and vhud._hud_tooltip.contains("(12s)"), "Hovering temp effect slot 0 shows item name and duration (%s)" % vhud._hud_tooltip)
+		# Restore hotbar test state
+		vhud.ij.boutons_infos = hb_saved_infos
+		ph.obj_hotkeys = hb_saved_hk
+		ph.temp_effects = hb_saved_tfx
+		for eq_i in range(ph.equipped.size()):
+			ph.equipped[eq_i] = hb_saved_eq[eq_i]
+		ph.inventory[0] = hb_saved_inv0
+		ph.cooldowns = hb_saved_cd
+		ph.attack = hb_saved_atk
+		ph.defense = hb_saved_def
+		ph.selected_obj_idx = hb_saved_sel
+		var hb_msg_min_y: float = vhud._messages_min_y()
+		_assert(hb_msg_min_y >= VendettaHUD.HOTBAR_DOCK_RECT.end.y + 6.0, "Messages min_y clears hotbar dock and shadow (got %.1f)" % hb_msg_min_y)
+		_assert(vhud.messages.effective_y(hb_msg_min_y) >= VendettaHUD.HOTBAR_DOCK_RECT.end.y + 6.0, "Floating messages render strictly below the hotbar dock (got %.1f)" % vhud.messages.effective_y(hb_msg_min_y))
+		_assert(is_equal_approx(vhud.messages.effective_y(0.0), vhud.messages.position_y), "Messages effective_y preserves Messages.ini PositionY when no floor is set")
 		# a network game goes on under the menu (Escape pauses only in solo)
 		Reseau.actif = true
 		gw_inst.ouvrir_menu_pause()

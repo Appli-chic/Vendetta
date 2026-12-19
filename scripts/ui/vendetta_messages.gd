@@ -397,11 +397,16 @@ func preparer_affichage() -> void:
 		messages.insert(0, sim.chrono_label + sim.definir_chrono())
 
 
-func draw(canvas: CanvasItem, font: Font) -> void:
+func effective_y(min_y: float = 0.0) -> float:
+	return maxf(position_y, min_y)
+
+
+func draw(canvas: CanvasItem, font: Font, min_y: float = 0.0) -> void:
 	if not afficher:
 		return
+	var base_y: float = effective_y(min_y)
 	for i in range(messages.size()):
-		afficher_texte(canvas, font, Vector2(position_x + decalage_x * i, position_y + decalage_y * i), messages[i], couleur)
+		afficher_texte(canvas, font, Vector2(position_x + decalage_x * i, base_y + decalage_y * i), messages[i], couleur)
 
 
 ## ClsIntMessage.Afficher: (x, y) is the top-left of the first line

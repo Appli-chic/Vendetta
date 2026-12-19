@@ -57,6 +57,7 @@ var _water_anim_timer: float = 0.0
 # between two ticks they are drawn on the line from their previous position
 var interp_alpha: float = 1.0          # fraction of the current tick elapsed
 var _pos_precedentes: Dictionary = {}  # instance id -> Vector2 before the last tick
+var _gen_precedentes: Dictionary = {}  # instance id -> spawn_gen before the last tick
 const SAUT_MAX: float = 128.0          # farther in one tick = a teleport, not lerped
 var _lisser: bool = true               # SaveManager "smooth_motion"
 
@@ -161,21 +162,33 @@ func avant_tick() -> void:
 	if sim == null:
 		return
 	var pos: Dictionary = {}
+	var gen: Dictionary = {}
 	for c in sim.characters:
 		var id: int = c.get_instance_id()
+		if (c.is_projectile or c.is_summon) and not c.alive:
+			_pv_vus.erase(id)
+			_flashs.erase(id)
+			continue
+		var prev_gen: int = int(_gen_precedentes.get(id, -1))
 		pos[id] = Vector2(c.x, c.y)
+		gen[id] = c.spawn_gen
 		if _effets and not c.is_projectile:
-			var avant = _pv_vus.get(id)
-			if avant != null and c.hp < float(avant) - 0.5 and c.alive:
-				_flashs[id] = DUREE_FLASH
+			if prev_gen == c.spawn_gen:
+				var avant = _pv_vus.get(id)
+				if avant != null and c.hp < float(avant) - 0.5 and c.alive:
+					_flashs[id] = DUREE_FLASH
+			else:
+				_flashs.erase(id)
 			_pv_vus[id] = c.hp
 	_pos_precedentes = pos
+	_gen_precedentes = gen
 
 
 ## While paused, the previous positions become the current ones, so resuming
 ## does not draw everyone one tick back
 func figer() -> void:
 	_pos_precedentes.clear()
+	_gen_precedentes.clear()
 	interp_alpha = 1.0
 
 
@@ -184,7 +197,10 @@ func position_affichee(c: VendettaCharacter) -> Vector2:
 	var cur := Vector2(c.x, c.y)
 	if not _lisser or interp_alpha >= 1.0:
 		return cur
-	var prev = _pos_precedentes.get(c.get_instance_id())
+	var id: int = c.get_instance_id()
+	if int(_gen_precedentes.get(id, -1)) != c.spawn_gen:
+		return cur
+	var prev = _pos_precedentes.get(id)
 	if prev == null:
 		return cur
 	var p: Vector2 = prev
@@ -196,6 +212,11 @@ func position_affichee(c: VendettaCharacter) -> Vector2:
 func bind_simulation(p_sim: GameSimulation) -> void:
 	sim = p_sim
 	_bouton_terrain = -1
+	_pos_precedentes.clear()
+	_gen_precedentes.clear()
+	_pv_vus.clear()
+	_flashs.clear()
+	interp_alpha = 1.0
 	_bake_terrain_chunks()
 	if camera != null and sim != null and sim.world.pixel_w > 0 and sim.world.pixel_h > 0:
 		camera.limit_left = 0
