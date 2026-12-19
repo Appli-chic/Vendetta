@@ -915,7 +915,7 @@ func _draw() -> void:
 		var btex: Texture2D = composer.get_building_tex(bt)
 		var tint := Color(0.3, 1.0, 0.3, 0.65) if valid else Color(1.0, 0.25, 0.25, 0.65)
 		var stages: int = int(bd.get("build_stages", 5))
-		var mz: Texture2D = composer.get_building_stage_tex(bt, stages, get_screen_transform().get_scale().x)
+		var mz: Texture2D = composer.get_building_stage_tex(bt, stages, _densite_ecran())
 		if mz != null:
 			draw_texture_rect(mz, _au_pixel_ecran(Rect2(float(bpos.x), float(bpos.y), float(bw), float(bh))), false, tint)
 		elif btex != null:
@@ -964,16 +964,29 @@ func _draw_castle(cs: VendettaBuilding, font: Font) -> void:
 	draw_string(font, Vector2(float(cs.x), float(cs.y - 4)), fief.name, HORIZONTAL_ALIGNMENT_LEFT, -1, 11, Color(1.0, 0.92, 0.65))
 
 
+## World to the window's real pixels. get_screen_transform() leaves out the
+## window's content scale (the interface's x2 on a 1440-high screen): the
+## buildings were made at half their size on screen, then blown up and
+## blurred, the more so the further out the zoom.
+func _vers_ecran() -> Transform2D:
+	return get_viewport().get_final_transform() * get_global_transform_with_canvas()
+
+
+## Real screen pixels per world pixel
+func _densite_ecran() -> float:
+	return _vers_ecran().get_scale().x
+
+
 ## A rect whose top-left corner falls on a whole screen pixel: an image
 ## made at its on-screen size is then drawn 1:1 (half a pixel off, linear
 ## filtering spread every edge over two pixels)
 func _au_pixel_ecran(r: Rect2) -> Rect2:
-	var t: Transform2D = get_screen_transform()
+	var t: Transform2D = _vers_ecran()
 	return Rect2(t.affine_inverse() * (t * r.position).round(), r.size)
 
 
 func _draw_house(h: VendettaBuilding, _font: Font) -> void:
-	var mz: Texture2D = composer.get_building_stage_tex(h.building_type, h.get_visual_state(), get_screen_transform().get_scale().x)
+	var mz: Texture2D = composer.get_building_stage_tex(h.building_type, h.get_visual_state(), _densite_ecran())
 	var btex: Texture2D = null if mz != null else composer.get_building_tex(h.building_type)
 	if mz != null:
 		draw_texture_rect(mz, _au_pixel_ecran(Rect2(float(h.x), float(h.y), float(h.width), float(h.height))), false)
