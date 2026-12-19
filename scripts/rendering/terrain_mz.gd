@@ -284,11 +284,35 @@ func _creer_montagnes(world: WorldMap, vis: PackedInt32Array) -> Node2D:
 				continue
 			var de: int = hash(Vector2i(x, y))
 			var e: float = 0.85 + float(de % 31) / 100.0  # 0.85 .. 1.15
-			var sz: Vector2 = taille * e
 			var bas := Vector2((x + 0.5) * tw + float(de / 31 % 9 - 4), (y + 1) * th + float(de / 279 % 5 - 2))
-			m.pics.append(Rect2(bas - Vector2(sz.x * 0.5, sz.y), sz))
+			# Shrink the peak until it only covers mountain cells: a peak that
+			# spilled over the plain would hide buildable ground
+			var r := Rect2()
+			for f in [e, 0.66, 0.45, 0.33]:
+				var sz: Vector2 = taille * minf(e, f)
+				r = Rect2(bas - Vector2(sz.x * 0.5, sz.y), sz)
+				if _sur_montagne(vis, w, h, tw, th, r):
+					break
+			m.pics.append(r)
 			m.miroirs.append(de / 1395 % 2 == 1)
 	return m
+
+
+## Every cell under the peak's rect (less a small margin: the sprite's
+## corners are transparent) is a mountain; off the map counts as one
+static func _sur_montagne(vis: PackedInt32Array, w: int, h: int, tw: float, th: float, r: Rect2) -> bool:
+	var marge := Vector2(r.size.x * 0.2, r.size.y * 0.15)
+	var x0: int = int(floor((r.position.x + marge.x) / tw))
+	var x1: int = int(floor((r.end.x - marge.x) / tw))
+	var y0: int = int(floor((r.position.y + marge.y) / th))
+	var y1: int = int(floor((r.end.y - 1.0) / th))
+	for y in range(y0, y1 + 1):
+		for x in range(x0, x1 + 1):
+			if x < 0 or y < 0 or x >= w or y >= h:
+				continue
+			if vis[y * w + x] != MONTAGNE:
+				return false
+	return true
 
 
 class _Montagnes extends Node2D:

@@ -193,6 +193,7 @@ static func load_snr(res_path: String, sim, _hero_override: Dictionary = {}) -> 
 				"debut":
 					sim.world.generate_procedural(choix_terrain)
 					sim.placer_chateaux()
+					sim.world.degager_chateaux(sim.castles)
 					sim.placer_ressources()
 					sim.ai.ia_init()
 					var c0: VendettaBuilding = sim.castles[0]

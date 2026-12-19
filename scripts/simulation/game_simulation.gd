@@ -1634,6 +1634,7 @@ func setup_custom_world(cfg: Node) -> void:
 	else:
 		world.generate_procedural(int(_cfg(cfg, "world_preset_idx", 0)))
 		placer_chateaux()
+		world.degager_chateaux(castles)
 		world.build_roads_between_castles(castles, decors)
 		placer_ressources()
 	placer_joueurs()

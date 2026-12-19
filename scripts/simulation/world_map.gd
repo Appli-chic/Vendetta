@@ -335,6 +335,30 @@ func _set_cat(i: int, v: int) -> void:
 		terrain_type[i] = v
 
 
+## Not in VB: the coherent biomes make wide mountain ranges and lakes, so a
+## castle dropped at random could stand on them. Unbuildable ground under
+## each castle and MARGE_CHATEAU cells around it becomes plain.
+const MARGE_CHATEAU: int = 2
+
+func degager_chateaux(chateaux: Array) -> void:
+	if not BIOMES_COHERENTS:
+		return
+	var change: bool = false
+	for c in chateaux:
+		var x0: int = maxi(0, int(floor(float(c.x) / tile_w)) - MARGE_CHATEAU)
+		var y0: int = maxi(0, int(floor(float(c.y) / tile_h)) - MARGE_CHATEAU)
+		var x1: int = mini(width - 1, int(floor(float(c.x + c.width) / tile_w)) + MARGE_CHATEAU)
+		var y1: int = mini(height - 1, int(floor(float(c.y + c.height) / tile_h)) + MARGE_CHATEAU)
+		for y in range(y0, y1 + 1):
+			for x in range(x0, x1 + 1):
+				var i: int = y * width + x
+				if bool(_terr(i).get("unbuildable", false)):
+					terrain_type[i] = T_PLAINE
+					change = true
+	if change:
+		reformer_terrain()
+
+
 ## Reformer_Terrain
 func reformer_terrain() -> void:
 	var w: int = width
