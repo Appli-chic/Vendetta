@@ -12,10 +12,9 @@ extends RefCounted
 const DOSSIER: String = "res://assets/images/Terrains/RPGMakerMZ/"
 const T: int = 48          # MZ tile
 const Q: int = 24          # quarter
-const BORD: int = 8        # extruded border around each atlas cell: no bleeding,
-                           # even at the 1/8 mipmap seen when zoomed out
+const BORD: int = 2        # extruded border around each atlas cell (no bleeding)
 const PAS: int = T + 2 * BORD
-const DUREE_IMAGE: float = 0.5  # MZ: the water frame changes every 30 frames
+const DUREE_IMAGE: float = 0.35  # water frame, as the classic renderer
 
 # Quarter source (in quarters, inside a block) for each look, per corner
 # [outer corner, horizontal edge, vertical edge, inner corner, interior].
@@ -32,13 +31,13 @@ const BITS_COIN: Array = [[1, 4, 16], [1, 8, 32], [2, 4, 64], [2, 8, 128]]
 
 # Vendetta terrain type -> MZ autotile block.
 #   feuille: sheet, bloc: top-left of the 96x144 block,
-#   images: x offsets of the animation frames (MZ water: 0, 1, 2, 1),
+#   images: x offsets of the animation frames (MZ water ping-pongs 0,1,2,1),
 #   teinte: multiplies the non-grass pixels (a brown dirt from the sand one).
 # Every tile is laid over the meadow, so the transparent overlays (bush,
 # snow, wall tops) keep grass around them.
 const TERRAINS: Dictionary = {
 	0: {"feuille": "Outside_A2", "bloc": Vector2i(0, 0)},        # Plain: meadow
-	1: {"feuille": "Outside_A1", "bloc": Vector2i(288, 144)},    # Herbs: tall grass
+	1: {"feuille": "Outside_A2", "bloc": Vector2i(384, 0)},      # Herbs: bush
 	2: {"feuille": "Outside_A2", "bloc": Vector2i(96, 0), "teinte": Color(0.78, 0.6, 0.45)},  # Ground: dirt
 	3: {"feuille": "Outside_A2", "bloc": Vector2i(96, 0)},       # Desert: sand
 	4: {"feuille": "Outside_A2", "bloc": Vector2i(96, 0), "teinte": Color(0.6, 0.5, 0.5)},  # Mountain: rocky foot under the peaks
@@ -49,13 +48,16 @@ const TERRAINS: Dictionary = {
 	9: {"feuille": "Outside_A4", "bloc": Vector2i(0, 240)},      # Wall4: red brick
 	10: {"feuille": "Outside_A2", "bloc": Vector2i(384, 432)},   # Snow: snow mound
 	11: {"feuille": "Outside_A1", "bloc": Vector2i(0, 0), "images": [0, 96, 192, 96]},  # Water
+	# Not a Vendetta terrain: darker grass patches laid on the plain by noise
+	PRAIRIE_SOMBRE: {"feuille": "Outside_A2", "bloc": Vector2i(672, 288), "opacite": 0.45},  # Moss
 }
+const PRAIRIE_SOMBRE: int = 100
 const FEUILLES: Array[String] = ["Outside_A1", "Outside_A2", "Outside_A4", "World_A2", "World_B"]
 const MONTAGNE: int = 4
-const FINESSE: int = 2  # drawn cells per world cell side (1 or 2)
 const SPRITE_MONTAGNE := Rect2i(480, 432, 96, 96)  # World_B: one big peak
 const ECHELLE_MONTAGNE: float = 0.5                # 96 px -> 3 cells wide
 
+const SEUIL_PRAIRIE_SOMBRE: float = 0.22  # noise above it: darker grass
 
 static var _materiau: ShaderMaterial
 
@@ -136,6 +138,8 @@ func _construire() -> void:
 			for col in range(_nb_formes):
 				var tuile: Image = prairie.duplicate()
 				var dessus: Image = _composer(feuille, bloc, cles[col], def.get("teinte"))
+				if def.has("opacite"):
+					_attenuer(dessus, float(def["opacite"]))
 				tuile.blend_rect(dessus, Rect2i(0, 0, T, T), Vector2i.ZERO)
 				_poser(atlas, tuile, col, int(_lignes[t]) + i)
 	atlas.generate_mipmaps()
@@ -185,6 +189,14 @@ func _composer(feuille: Image, bloc: Vector2i, cle: int, teinte: Variant) -> Ima
 	return tuile
 
 
+static func _attenuer(img: Image, f: float) -> void:
+	for y in range(img.get_height()):
+		for x in range(img.get_width()):
+			var p: Color = img.get_pixel(x, y)
+			p.a *= f
+			img.set_pixel(x, y, p)
+
+
 ## Copies a cell into the atlas with its edge pixels extruded by BORD
 func _poser(atlas: Image, tuile: Image, col: int, ligne: int) -> void:
 	var o := Vector2i(col * PAS + BORD, ligne * PAS + BORD)
@@ -207,73 +219,49 @@ static func materiau() -> ShaderMaterial:
 func _nouvelle_couche(world: WorldMap, ts: TileSet) -> TileMapLayer:
 	var couche := TileMapLayer.new()
 	couche.tile_set = ts
-	couche.scale = Vector2(float(world.tile_w) / (T * FINESSE), float(world.tile_h) / (T * FINESSE))
+	couche.scale = Vector2(float(world.tile_w) / T, float(world.tile_h) / T)
 	couche.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
 	couche.material = materiau()
 	return couche
 
 
-## The terrain as tiles: the world's types, unknown ones shown as plain
+## The terrain as drawn: the world's types, with the darker grass patches
+## on the plain (purely visual, the simulation never sees them)
 func _types_visuels(world: WorldMap) -> PackedInt32Array:
 	var w: int = world.width
 	var h: int = world.height
 	var vis := PackedInt32Array()
 	vis.resize(w * h)
+	var bruit := FastNoiseLite.new()
+	bruit.seed = w * 7919 + h
+	bruit.frequency = 0.045
 	for y in range(h):
 		for x in range(w):
 			var t: int = world.terrain_type[y * w + x]
 			if not _lignes.has(t):
 				t = 0
+			if t == 0 and bruit.get_noise_2d(x, y) > SEUIL_PRAIRIE_SOMBRE:
+				t = PRAIRIE_SOMBRE
 			vis[y * w + x] = t
 	return vis
 
 
-## The terrain TileMapLayer on a grid FINESSE times finer than the world's
-## cells (staircases become diagonals), then the mountain peaks over it
+## The terrain TileMapLayer, scaled to the world's cell size, then the
+## mountain peaks drawn over it
 func creer_couches(world: WorldMap) -> Array[Node2D]:
 	var w: int = world.width
 	var h: int = world.height
 	var vis: PackedInt32Array = _types_visuels(world)
-	var fin: PackedInt32Array = vis
-	var fw: int = w
-	var fh: int = h
-	if FINESSE == 2:
-		fin = _scale2x(vis, w, h)
-		fw = w * 2
-		fh = h * 2
 	var couche: TileMapLayer = _nouvelle_couche(world, tileset)
-	for y in range(fh):
-		for x in range(fw):
-			var t: int = fin[y * fw + x]
+	for y in range(h):
+		for x in range(w):
+			var t: int = vis[y * w + x]
 			var col: int = 0  # plain is the same everywhere
 			if t != 0:
-				col = _formes[_masque(fin, fw, fh, x, y, t)]
+				col = _formes[_masque(vis, w, h, x, y, t)]
 			couche.set_cell(Vector2i(x, y), 0, Vector2i(col, int(_lignes[t])))
 
 	return [couche, _creer_montagnes(world, vis)]
-
-
-
-## Scale2x (EPX): each cell becomes 2x2; a quarter takes its neighbours'
-## type only where the two neighbours on that corner agree, so a staircase
-## becomes a 45 degree edge and straight edges stay straight
-static func _scale2x(src: PackedInt32Array, w: int, h: int) -> PackedInt32Array:
-	var fw: int = w * 2
-	var out := PackedInt32Array()
-	out.resize(fw * h * 2)
-	for y in range(h):
-		for x in range(w):
-			var p: int = src[y * w + x]
-			var a: int = src[(y - 1) * w + x] if y > 0 else p      # up
-			var b: int = src[y * w + x + 1] if x < w - 1 else p    # right
-			var c: int = src[y * w + x - 1] if x > 0 else p        # left
-			var d: int = src[(y + 1) * w + x] if y < h - 1 else p  # down
-			var o: int = (y * 2) * fw + x * 2
-			out[o] = a if (c == a and c != d and a != b) else p
-			out[o + 1] = b if (a == b and a != c and b != d) else p
-			out[o + fw] = c if (d == c and d != b and c != a) else p
-			out[o + fw + 1] = d if (b == d and b != a and d != c) else p
-	return out
 
 
 ## Big peaks packed over the mountains (every other cell, every row) and
