@@ -6,6 +6,7 @@ extends RefCounted
 
 const WIN_W: float = 320.0
 const WIN_H: float = 368.0
+const TOP_HUD_SAFE_Y: float = 44.0
 const BTN_MOVE_X: float = 256.0
 const BTN_MOVE_Y: float = 16.0
 const BTN_CLOSE_X: float = 280.0
@@ -16,14 +17,14 @@ const SCROLL_TRACK_Y: float = 110.0
 const SCROLL_DOWN_Y: float = 308.0
 
 const DEFAULT_POS: Array[Vector2] = [
-	Vector2(704, 0),    # 0: Building / Castle (B)
+	Vector2(704, 44),   # 0: Building / Castle (B)
 	Vector2(704, 368),  # 1: Resources (R)
-	Vector2(64, 0),     # 2: Character (P)
+	Vector2(64, 44),    # 2: Character (P)
 	Vector2(64, 368),   # 3: Skills (T)
-	Vector2(384, 0),    # 4: Inventory (I)
+	Vector2(384, 44),   # 4: Inventory (I)
 	Vector2(384, 368),  # 5: Bestiary (U)
-	Vector2(64, 0),     # 6: Map (Tab)
-	Vector2(64, 0),     # 7: Objectives (F11)
+	Vector2(64, 44),    # 6: Map (Tab)
+	Vector2(64, 44),    # 7: Objectives (F11)
 ]
 
 const EQUIP_SLOTS_POS: Array[Vector2] = [
@@ -173,7 +174,7 @@ static func _is_modern_window(wi: int) -> bool:
 func win_size(wi: int) -> Vector2:
 	if wi == 6 and map_expanded:
 		var vp: Vector2 = _vp_size()
-		return Vector2(minf(520.0, maxf(WIN_W, vp.x - 48.0)), minf(568.0, maxf(WIN_H, vp.y - 48.0)))
+		return Vector2(minf(520.0, maxf(WIN_W, vp.x - 48.0)), minf(568.0, maxf(WIN_H, vp.y - TOP_HUD_SAFE_Y - 8.0)))
 	return Vector2(WIN_W, WIN_H)
 
 
@@ -358,14 +359,19 @@ func _vp_size() -> Vector2:
 	return Vector2(1024.0, 768.0)
 
 
-func clamp_to_viewport() -> void:
+func _clamp_win_pos(wi: int, pos: Vector2) -> Vector2:
 	var vp: Vector2 = _vp_size()
+	var ws: Vector2 = win_size(wi)
+	var min_y: float = minf(TOP_HUD_SAFE_Y, maxf(0.0, vp.y - ws.y))
+	return Vector2(
+		clampf(pos.x, 0.0, maxf(0.0, vp.x - ws.x)),
+		clampf(pos.y, min_y, maxf(min_y, vp.y - ws.y))
+	)
+
+
+func clamp_to_viewport() -> void:
 	for i in range(win_pos.size()):
-		var ws: Vector2 = win_size(i)
-		win_pos[i] = Vector2(
-			clampf(win_pos[i].x, 0.0, maxf(0.0, vp.x - ws.x)),
-			clampf(win_pos[i].y, 0.0, maxf(0.0, vp.y - ws.y))
-		)
+		win_pos[i] = _clamp_win_pos(i, win_pos[i])
 
 
 func bind(p_sim: GameSimulation, p_renderer: WorldRenderer, p_msgs: VendettaMessages) -> void:
@@ -381,11 +387,11 @@ func bind(p_sim: GameSimulation, p_renderer: WorldRenderer, p_msgs: VendettaMess
 	_build_map_texture()
 	var vp: Vector2 = _vp_size()
 	if win_pos.size() >= 8:
-		win_pos[0] = Vector2(maxf(0.0, vp.x - WIN_W), 0.0)
-		win_pos[1] = Vector2(maxf(0.0, vp.x - WIN_W), minf(368.0, maxf(0.0, vp.y - WIN_H)))
-		win_pos[3] = Vector2(64.0, minf(368.0, maxf(0.0, vp.y - WIN_H)))
-		win_pos[4] = Vector2(maxf(0.0, (vp.x - WIN_W) * 0.5), 0.0)
-		win_pos[5] = Vector2(maxf(0.0, (vp.x - WIN_W) * 0.5), minf(368.0, maxf(0.0, vp.y - WIN_H)))
+		win_pos[0] = Vector2(maxf(0.0, vp.x - WIN_W), TOP_HUD_SAFE_Y)
+		win_pos[1] = Vector2(maxf(0.0, vp.x - WIN_W), minf(368.0, maxf(TOP_HUD_SAFE_Y, vp.y - WIN_H)))
+		win_pos[3] = Vector2(64.0, minf(368.0, maxf(TOP_HUD_SAFE_Y, vp.y - WIN_H)))
+		win_pos[4] = Vector2(maxf(0.0, (vp.x - WIN_W) * 0.5), TOP_HUD_SAFE_Y)
+		win_pos[5] = Vector2(maxf(0.0, (vp.x - WIN_W) * 0.5), minf(368.0, maxf(TOP_HUD_SAFE_Y, vp.y - WIN_H)))
 		clamp_to_viewport()
 
 
@@ -505,12 +511,7 @@ func handle_mouse_motion(mpos: Vector2) -> void:
 	dragging_mouse_pos = mpos
 	if _live_drag_win_idx >= 0:
 		if is_window_visible(_live_drag_win_idx):
-			var vp: Vector2 = _vp_size()
-			var ws: Vector2 = win_size(_live_drag_win_idx)
-			win_pos[_live_drag_win_idx] = Vector2(
-				clampf(mpos.x - _live_drag_offset.x, 0.0, maxf(0.0, vp.x - ws.x)),
-				clampf(mpos.y - _live_drag_offset.y, 0.0, maxf(0.0, vp.y - ws.y))
-			)
+			win_pos[_live_drag_win_idx] = _clamp_win_pos(_live_drag_win_idx, mpos - _live_drag_offset)
 		else:
 			_live_drag_win_idx = -1
 	if _dragging_scrollbar_win == 0:
@@ -668,11 +669,7 @@ func handle_mouse_button(mpos: Vector2, btn: int, pressed: bool, ctrl: bool, shi
 
 	if dragging_win_idx >= 0 and pressed:
 		if btn == MOUSE_BUTTON_LEFT:
-			var vp: Vector2 = _vp_size()
-			win_pos[dragging_win_idx] = Vector2(
-				clampf(mpos.x - BTN_MOVE_X - 12.0, 0.0, maxf(0.0, vp.x - WIN_W)),
-				clampf(mpos.y - BTN_MOVE_Y - 12.0, 0.0, maxf(0.0, vp.y - WIN_H))
-			)
+			win_pos[dragging_win_idx] = _clamp_win_pos(dragging_win_idx, Vector2(mpos.x - BTN_MOVE_X - 12.0, mpos.y - BTN_MOVE_Y - 12.0))
 		dragging_win_idx = -1
 		return {"consumed": true, "action": ""}
 
@@ -704,7 +701,7 @@ func handle_mouse_button(mpos: Vector2, btn: int, pressed: bool, ctrl: bool, shi
 			if btn == MOUSE_BUTTON_LEFT:
 				dragging_win_idx = wi
 			elif btn == MOUSE_BUTTON_RIGHT:
-				win_pos[wi] = DEFAULT_POS[wi]
+				win_pos[wi] = _clamp_win_pos(wi, DEFAULT_POS[wi])
 			return {"consumed": true, "action": ""}
 
 		match wi:
@@ -1731,9 +1728,9 @@ func draw_all(canvas: CanvasItem, font: Font) -> void:
 	var vp: Vector2 = _vp_size()
 	# Dragged window outline
 	if dragging_win_idx >= 0:
-		var ox: float = clampf(dragging_mouse_pos.x - BTN_MOVE_X - 12.0, 0.0, maxf(0.0, vp.x - WIN_W))
-		var oy: float = clampf(dragging_mouse_pos.y - BTN_MOVE_Y - 12.0, 0.0, maxf(0.0, vp.y - WIN_H))
-		canvas.draw_rect(Rect2(ox, oy, WIN_W, WIN_H), Color(1.0, 1.0, 1.0, 0.9), false, 2.0)
+		var op: Vector2 = _clamp_win_pos(dragging_win_idx, Vector2(dragging_mouse_pos.x - BTN_MOVE_X - 12.0, dragging_mouse_pos.y - BTN_MOVE_Y - 12.0))
+		var ows: Vector2 = win_size(dragging_win_idx)
+		canvas.draw_rect(Rect2(op, ows), Color(1.0, 1.0, 1.0, 0.9), false, 2.0)
 
 
 

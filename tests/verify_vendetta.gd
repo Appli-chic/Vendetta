@@ -2056,6 +2056,22 @@ func _test_scenes_instantiation() -> void:
 		var vp_inv: Vector2 = vhud.windows._vp_size()
 		var expected_reset := Vector2(clampf(VendettaWindows.DEFAULT_POS[4].x, 0.0, maxf(0.0, vp_inv.x - VendettaWindows.WIN_W)), clampf(VendettaWindows.DEFAULT_POS[4].y, 0.0, maxf(0.0, vp_inv.y - VendettaWindows.WIN_H)))
 		_assert(vhud.windows.win_pos[4].is_equal_approx(expected_reset), "RMB on inventory header resets position to DEFAULT_POS[4]")
+		# Top-HUD safe zone clamping (windows cannot open or be dragged over top docks)
+		_assert(VendettaWindows.TOP_HUD_SAFE_Y > VendettaHUD.HOTBAR_DOCK_RECT.end.y, "TOP_HUD_SAFE_Y clears the top HUD dock bar")
+		vhud.windows.clamp_to_viewport()
+		for wi_t in range(vhud.windows.win_pos.size()):
+			_assert(vhud.windows.win_pos[wi_t].y >= VendettaWindows.TOP_HUD_SAFE_Y, "Window %d stays below top HUD bar after clamp (y=%.1f)" % [wi_t, vhud.windows.win_pos[wi_t].y])
+		var up_drag_start: Vector2 = vhud.windows.win_pos[4] + Vector2(40.0, 18.0)
+		vhud.windows.handle_mouse_button(up_drag_start, MOUSE_BUTTON_LEFT, true, false, false)
+		vhud.windows.handle_mouse_motion(Vector2(up_drag_start.x, 0.0))
+		_assert(is_equal_approx(vhud.windows.win_pos[4].y, VendettaWindows.TOP_HUD_SAFE_Y), "Live-dragging window to top edge clamps at TOP_HUD_SAFE_Y (got %.1f)" % vhud.windows.win_pos[4].y)
+		vhud.windows.handle_mouse_button(Vector2(up_drag_start.x, 0.0), MOUSE_BUTTON_LEFT, false, false, false)
+		var saved_wp7: Vector2 = vhud.windows.win_pos[7]
+		vhud.windows.dragging_win_idx = 7
+		vhud.windows.handle_mouse_button(Vector2(200.0, 0.0), MOUSE_BUTTON_LEFT, true, false, false)
+		_assert(is_equal_approx(vhud.windows.win_pos[7].y, VendettaWindows.TOP_HUD_SAFE_Y), "Legacy drag placement to top edge clamps at TOP_HUD_SAFE_Y (got %.1f)" % vhud.windows.win_pos[7].y)
+		vhud.windows.win_pos[7] = saved_wp7
+		vhud.windows.win_pos[4] = expected_reset
 		vhud.windows.handle_mouse_button(vhud.windows.win_pos[4] + g0_pos + Vector2(16.0, 16.0), MOUSE_BUTTON_LEFT, true, false, false)
 		_assert(vhud.windows._live_drag_win_idx == -1, "LMB on bag slot does not start live drag")
 		vhud.windows._live_drag_win_idx = -1
@@ -3232,17 +3248,62 @@ func _test_scenes_instantiation() -> void:
 		ev_dd.pressed = true
 		_assert(not vhud._handle_hud_button_input(ev_dd, false, false, false), "Legacy menu dropdown does not intercept clicks while F10 pause is active")
 		# Objectives button (index 8) shifts directly beside Map (6), and Map (6) beside Inventory (4)
+		var hud_saved_fps: bool = InterfaceJoueur.afficher_fps
+		var hud_saved_new_obj: bool = vhud.ij.nouveaux_objectifs
+		var hud_saved_ropen: bool = vhud.radial_open
+		var saved_rcat: int = vhud.radial_cat
 		vhud.ij.boutons_infos[7] = false
+		vhud.ij.afficher_objectifs = false
+		var dock_no_obj: Rect2 = vhud._info_dock_rect()
 		vhud.ij.afficher_objectifs = true
+		var dock_with_obj: Rect2 = vhud._info_dock_rect()
+		_assert(is_equal_approx(dock_with_obj.position.y, 1.0) and is_equal_approx(dock_with_obj.size.y, 38.0), "Info dock matches hotbar dock height and Y (%s)" % str(dock_with_obj))
+		_assert(is_equal_approx(dock_with_obj.size.x, dock_no_obj.size.x + VendettaHUD.INFO_BTN_STRIDE), "Info dock widens by one slot when objectives are visible")
+		InterfaceJoueur.afficher_fps = true
+		_assert(vhud._info_dock_rect().end.x <= vhud._vp_w() - 88.0, "Info dock clears top-right FPS readout when afficher_fps is true")
+		InterfaceJoueur.afficher_fps = false
+		_assert(is_equal_approx(vhud._info_dock_rect().end.x, vhud._vp_w() - 10.0), "Info dock sits tucked near right edge when afficher_fps is false")
+		InterfaceJoueur.afficher_fps = hud_saved_fps
 		var pos4: Vector2 = vhud._info_btn_pos(4)
 		var pos6: Vector2 = vhud._info_btn_pos(6)
 		var pos8: Vector2 = vhud._info_btn_pos(8)
-		_assert(is_equal_approx(pos6.x, pos4.x - 30.0) and is_equal_approx(pos6.y, pos4.y), "Map button (6) shifts cleanly into slot 5 next to Inventory (4)")
-		_assert(is_equal_approx(pos8.x, pos6.x - 30.0) and is_equal_approx(pos8.y, pos6.y), "Objectives button (8) shifts cleanly into slot 6 next to Map (6)")
-		_assert(vhud.position_element("info_centre", 8, 0) == Vector2i(pos8 + Vector2(12.0, 12.0)), "position_element info_centre matches shifted objectives button")
-		vhud._mouse_pos = pos8 + Vector2(12.0, 12.0)
+		var half_info: float = VendettaHUD.INFO_BTN_CELL * 0.5
+		_assert(is_equal_approx(pos6.x, pos4.x - VendettaHUD.INFO_BTN_STRIDE) and is_equal_approx(pos6.y, pos4.y), "Map button (6) shifts cleanly into slot 5 next to Inventory (4)")
+		_assert(is_equal_approx(pos8.x, pos6.x - VendettaHUD.INFO_BTN_STRIDE) and is_equal_approx(pos8.y, pos6.y), "Objectives button (8) shifts cleanly into slot 6 next to Map (6)")
+		_assert(vhud.position_element("info_centre", 8, 0) == Vector2i(pos8 + Vector2(half_info, half_info)), "position_element info_centre matches shifted objectives button")
+		vhud._mouse_pos = pos8 + Vector2(half_info, half_info)
 		vhud._refresh_hover_state()
 		_assert(vhud._info_hover_idx == 8, "Hovering shifted objectives button selects index 8")
+		# Hovering & clicking the 3px gap inside the info dock is absorbed without selecting a button
+		var info_gap_pt := Vector2(pos6.x + VendettaHUD.INFO_BTN_CELL + 1.5, VendettaHUD.INFO_BTN_Y + half_info)
+		vhud._mouse_pos = info_gap_pt
+		vhud._refresh_hover_state()
+		var ev_igap := InputEventMouseButton.new()
+		ev_igap.button_index = MOUSE_BUTTON_LEFT
+		ev_igap.position = info_gap_pt
+		ev_igap.pressed = true
+		_assert(vhud._info_hover_idx == -1 and vhud._sur_interface and vhud._handle_hud_button_input(ev_igap, false, false, false), "Info dock gap absorbs hover and LMB click without picking a button")
+		# Render vector info dock (active, hovered, notify) and radial info menu cleanly
+		var info_saved_active: bool = vhud.windows.info_btn_on[0]
+		vhud.windows.info_btn_on[0] = true
+		vhud._info_hover_idx = 2
+		vhud.ij.nouveaux_objectifs = true
+		vhud.radial_cat = 0
+		vhud.radial_open = true
+		var info_dessine := [0]
+		var dessiner_info := func() -> void:
+			vhud._draw_info_buttons()
+			vhud._draw_radial_menu(gw_inst.sim.get_player())
+			info_dessine[0] += 1
+		vhud.draw.connect(dessiner_info)
+		vhud.queue_redraw()
+		await get_tree().process_frame
+		await get_tree().process_frame
+		vhud.draw.disconnect(dessiner_info)
+		_assert(info_dessine[0] > 0, "Redesigned vector info dock and radial info menu render cleanly")
+		vhud.windows.info_btn_on[0] = info_saved_active
+		vhud.ij.nouveaux_objectifs = hud_saved_new_obj
+		vhud.radial_open = hud_saved_ropen
 		# Bestiary (index 5) cannot be opened via toggle, forced flag, or hotkey, and is omitted from radial menu
 		vhud.windows.toggle_info_button(5)
 		_assert(not vhud.ij.boutons_infos[5] and not vhud.ij.fenetres_visibles[5] and not vhud.windows.is_window_visible(5), "Bestiary button 5 toggle is disabled")
@@ -3252,7 +3313,6 @@ func _test_scenes_instantiation() -> void:
 		if InterfaceJoueur.touches.has("ToucheFenetreBestiaire"):
 			vhud.ij.presser_touche(int(InterfaceJoueur.touches["ToucheFenetreBestiaire"]), false, false, false, false, Rect2())
 			_assert(not vhud.ij.boutons_infos[5] and not vhud.windows.is_window_visible(5), "Bestiary hotkey does not open window 5")
-		var saved_rcat: int = vhud.radial_cat
 		vhud.radial_cat = 0
 		_assert(VendettaHUD.RADIAL_INFO_IDS.size() == 6 and not VendettaHUD.RADIAL_INFO_IDS.has(5) and vhud._radial_positions().size() == 6, "Radial info menu has 6 buttons without bestiary (5)")
 		vhud.radial_cat = saved_rcat

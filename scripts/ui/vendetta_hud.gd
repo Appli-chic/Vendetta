@@ -16,6 +16,11 @@ const HOTBAR_CELL: float = 32.0
 const HOTBAR_GAP: float = 3.0
 const HOTBAR_STRIDE: float = HOTBAR_CELL + HOTBAR_GAP
 const HOTBAR_DOCK_RECT := Rect2(56.0, 1.0, 320.0, 38.0)
+const INFO_BTN_CELL: float = 32.0
+const INFO_BTN_GAP: float = 3.0
+const INFO_BTN_STRIDE: float = INFO_BTN_CELL + INFO_BTN_GAP
+const INFO_BTN_Y: float = 4.0
+const RADIAL_INFO_CELL: float = 28.0
 
 var sim: GameSimulation
 var renderer: WorldRenderer
@@ -64,7 +69,6 @@ var _end_banner_btns_box: HBoxContainer
 
 # Textures
 var _tex_cursor: Texture2D
-var _tex_infos: Texture2D
 var _tex_deplacement: Texture2D
 var _tex_demolir: Texture2D
 var _tex_vic_fr: Texture2D
@@ -123,7 +127,6 @@ func _exit_tree() -> void:
 func _load_assets() -> void:
 	windows.init_assets(composer)
 	_tex_cursor = composer.get_tex("Curseurs/ArrowCursor")
-	_tex_infos = composer.get_tex("Boutons/Infos")
 	_tex_deplacement = composer.get_tex("Boutons/Deplacement")
 	_tex_demolir = composer.get_demolish_icon()
 	_tex_vic_fr = composer.get_tex("Fenetres/VictoireDefaiteFR")
@@ -196,13 +199,35 @@ func _demander_sauvegarde_monde() -> void:
 # ---------------------------------------------------------------- positions for InterfaceJoueur
 ## Definir_Bouton*Position* of ClsInterface (screen coordinates of the
 ## element's top-left corner) and info_centre (centre of info button a).
+func _visible_info_ids() -> Array[int]:
+	var ids: Array[int] = [0, 1, 2, 3, 4, 6]
+	if ij != null and ij.afficher_objectifs:
+		ids.append(8)
+	return ids
+
+
 func _info_btn_pos(ii: int) -> Vector2:
 	var slot: int = ii
 	if ii > 5:
 		slot -= 1
 	if ii > 7:
 		slot -= 1
-	return Vector2((_vp_w() - 136.0) - float(slot * 30), 0.0)
+	var right_margin: float = 90.0 if InterfaceJoueur.afficher_fps else 10.0
+	var slot0_x: float = _vp_w() - right_margin - 4.0 - INFO_BTN_CELL
+	return Vector2(slot0_x - float(slot) * INFO_BTN_STRIDE, INFO_BTN_Y)
+
+
+func _info_btn_rect(ii: int) -> Rect2:
+	return Rect2(_info_btn_pos(ii), Vector2(INFO_BTN_CELL, INFO_BTN_CELL))
+
+
+func _info_dock_rect() -> Rect2:
+	var ids: Array[int] = _visible_info_ids()
+	if ids.is_empty():
+		return Rect2()
+	var leftmost: Vector2 = _info_btn_pos(ids[ids.size() - 1])
+	var rightmost: Vector2 = _info_btn_pos(ids[0])
+	return Rect2(leftmost.x - 4.0, 1.0, (rightmost.x + INFO_BTN_CELL + 4.0) - (leftmost.x - 4.0), 38.0)
 
 
 static func _hotbar_slot_rect(hi: int) -> Rect2:
@@ -224,7 +249,7 @@ func position_element(nom: String, a: int, b: int) -> Vector2i:
 		"info":
 			return Vector2i(_info_btn_pos(a))
 		"info_centre":
-			return Vector2i(_info_btn_pos(a) + Vector2(12.0, 12.0))
+			return Vector2i(_info_btn_pos(a) + Vector2(INFO_BTN_CELL * 0.5, INFO_BTN_CELL * 0.5))
 		"construire":
 			return Vector2i(int(_build_offset_x()) + (a % 3) * 28, 232 + (a / 3) * 28)
 	return windows.position_element(nom, a, b)
@@ -256,7 +281,7 @@ func open_radial_at(screen_pos: Vector2, no_bouton: int = 0, warp: bool = false)
 		var pts: Array[Vector2] = _radial_positions()
 		var ridx: int = RADIAL_INFO_IDS.find(no_bouton)
 		if ridx >= 0 and ridx < pts.size():
-			var cible: Vector2 = pts[ridx] + Vector2(12.0, 12.0)
+			var cible: Vector2 = pts[ridx] + Vector2(RADIAL_INFO_CELL * 0.5, RADIAL_INFO_CELL * 0.5)
 			_mouse_pos = cible
 			if DisplayServer.get_name() != "headless" and get_viewport() != null:
 				get_viewport().warp_mouse(get_global_transform_with_canvas() * cible)
@@ -269,7 +294,7 @@ func _radial_positions() -> Array[Vector2]:
 		var ang_step: float = TAU / float(RADIAL_INFO_IDS.size())
 		for i in range(RADIAL_INFO_IDS.size()):
 			var a: float = ang_step * float(i) + radial_angles[0]
-			pts.append(Vector2(radial_center.x + cos(a) * 40.0 - 12.0, radial_center.y + sin(a) * 40.0 - 12.0))
+			pts.append(Vector2(radial_center.x + cos(a) * 42.0 - RADIAL_INFO_CELL * 0.5, radial_center.y + sin(a) * 42.0 - RADIAL_INFO_CELL * 0.5))
 	else:
 		var ring: int = -1
 		var k: int = 0
@@ -410,7 +435,7 @@ func _refresh_hover_state() -> void:
 
 	if radial_open:
 		var pts: Array[Vector2] = _radial_positions()
-		var sz: float = 24.0 if radial_cat == 0 else 28.0
+		var sz: float = RADIAL_INFO_CELL if radial_cat == 0 else 28.0
 		for i in range(pts.size()):
 			if Rect2(pts[i], Vector2(sz, sz)).has_point(_mouse_pos):
 				radial_hover_idx = i
@@ -423,15 +448,14 @@ func _refresh_hover_state() -> void:
 	# Check HUD widgets first (top -> bottom priority matching ClsInterface.Interieur_Boutons)
 	if not hud_hidden:
 		# Top-right Info buttons (5 = bestiary removed, 7 = legacy menu/pause arrow removed)
-		for ii in range(9):
-			if not ij.affiche("BoutonsInfos"):
-				break
-			if ii == 5 or ii == 7 or (ii == 8 and not ij.afficher_objectifs):
-				continue
-			var ip: Vector2 = _info_btn_pos(ii)
-			if Rect2(ip, Vector2(24, 24)).has_point(_mouse_pos):
-				_info_hover_idx = ii
-				_hud_tooltip = _get_info_tooltip(ii)
+		if ij.affiche("BoutonsInfos"):
+			for ii in _visible_info_ids():
+				if _info_btn_rect(ii).has_point(_mouse_pos):
+					_info_hover_idx = ii
+					_hud_tooltip = _get_info_tooltip(ii)
+					_cur_cursor = 0
+					return
+			if _info_dock_rect().has_point(_mouse_pos):
 				_cur_cursor = 0
 				return
 
@@ -661,12 +685,14 @@ func _handle_hud_button_input(mb: InputEventMouseButton, ctrl: bool, shift: bool
 	var clic: bool = mb.pressed and (gauche or droit)
 
 	# Info buttons 0..4, 6 and 8 (5 = bestiary removed, 7 = legacy menu/pause arrow removed)
-	for ii in range(9 if ij.affiche("BoutonsInfos") else 0):
-		if ii == 5 or ii == 7 or (ii == 8 and not ij.afficher_objectifs): continue
-		if Rect2(_info_btn_pos(ii), Vector2(24.0, 24.0)).has_point(mb.position):
-			if clic:
-				_spawn_click_fx(mb.position)
-				ij.actionner_boutons_infos(ii)
+	if ij.affiche("BoutonsInfos"):
+		for ii in _visible_info_ids():
+			if _info_btn_rect(ii).has_point(mb.position):
+				if clic:
+					_spawn_click_fx(mb.position)
+					ij.actionner_boutons_infos(ii)
+				return true
+		if _info_dock_rect().has_point(mb.position):
 			return true
 
 	# Build buttons
@@ -1652,13 +1678,284 @@ func _draw_build_bar(p: VendettaCharacter) -> void:
 
 
 func _draw_info_buttons() -> void:
-	for ii in range(9 if ij.affiche("BoutonsInfos") else 0):
-		if ii == 5 or ii == 7 or (ii == 8 and not ij.afficher_objectifs): continue
-		var pos: Vector2 = _info_btn_pos(ii)
-		var row: int = 1 if windows.info_btn_on[ii] else 0
-		if ii == 8 and ij.nouveaux_objectifs and not windows.info_btn_on[ii]:
-			row = 2
-		VendettaWindows._draw_sprite(self, _tex_infos, pos, ii, row, 24, 24, 0.9)
+	if not ij.affiche("BoutonsInfos"):
+		return
+	var dock: Rect2 = _info_dock_rect()
+	if dock.size.x > 0.0:
+		_boite(Rect2(dock.position + Vector2(2.0, 2.0), dock.size), Color(0.0, 0.0, 0.0, 0.32), Color.TRANSPARENT, 6)
+		_boite(dock, Color(ThemeFactory.COL_PANEL, 0.90), Color(ThemeFactory.COL_GOLD_DIM, 0.85), 5)
+	for ii in _visible_info_ids():
+		var r: Rect2 = _info_btn_rect(ii)
+		var active: bool = windows.info_btn_on[ii]
+		var notify: bool = ii == 8 and ij.nouveaux_objectifs and not active
+		_draw_info_btn_cell(ii, r, _info_hover_idx == ii, active, notify)
+
+
+func _draw_info_btn_cell(ii: int, r: Rect2, hovered: bool, active: bool, notify: bool) -> void:
+	var bg: Color
+	var bd: Color
+	var bw: int = 1
+	if active:
+		bg = Color(0.20, 0.16, 0.09, 0.95)
+		bd = ThemeFactory.COL_GOLD
+		bw = 2
+	elif notify:
+		bg = Color(0.22, 0.17, 0.08, 0.95)
+		bd = Color(1.0, 0.86, 0.34, 0.98)
+		bw = 2
+	elif hovered:
+		bg = Color(0.18, 0.17, 0.24, 0.96)
+		bd = Color(0.92, 0.82, 0.52, 0.95)
+	else:
+		bg = Color(0.07, 0.08, 0.12, 0.90)
+		bd = Color(0.24, 0.27, 0.36, 0.85)
+	_boite(r, bg, bd, 4, bw)
+	_draw_info_icon(self, ii, r, hovered, active, notify)
+	if active:
+		draw_rect(Rect2(r.position.x + 7.0, r.end.y - 3.5, r.size.x - 14.0, 1.5), Color(1.0, 0.88, 0.42, 0.95), true)
+	if notify:
+		var pulse: float = 0.78 + 0.22 * sin(float(Time.get_ticks_msec()) / 240.0)
+		var pip := Vector2(r.end.x - 5.0, r.position.y + 5.0)
+		draw_circle(pip, 3.6, Color(0.04, 0.04, 0.06, 0.90))
+		draw_circle(pip, 2.5, Color(1.0, 0.86, 0.30, pulse))
+
+
+static func _draw_info_icon(canvas: CanvasItem, ii: int, r: Rect2, hovered: bool, active: bool, notify: bool = false) -> void:
+	var c: Vector2 = r.get_center()
+	var s: float = minf(r.size.x, r.size.y) / 32.0
+	var hi: bool = active or hovered or notify
+	var fg: Color = Color(1.0, 0.96, 0.82) if hi else Color(0.86, 0.84, 0.78)
+	var lw: float = maxf(1.0, 1.25 * s)
+	match ii:
+		0:  # Building / Castle keep tower
+			var stone := Color(0.32, 0.35, 0.45) if hi else Color(0.24, 0.28, 0.38)
+			var stone_dk := Color(0.20, 0.23, 0.30)
+			# Base plinth
+			canvas.draw_rect(Rect2(c + Vector2(-8.2 * s, 6.2 * s), Vector2(16.4 * s, 2.4 * s)), stone_dk, true)
+			canvas.draw_rect(Rect2(c + Vector2(-8.2 * s, 6.2 * s), Vector2(16.4 * s, 2.4 * s)), fg, false, lw)
+			# Main tower body
+			var body := Rect2(c + Vector2(-6.4 * s, -3.5 * s), Vector2(12.8 * s, 9.7 * s))
+			canvas.draw_rect(body, stone, true)
+			canvas.draw_rect(body, fg, false, lw)
+			# 3 crenellations (merlons)
+			for mx in [-7.0, -1.6, 3.8]:
+				var mr := Rect2(c + Vector2(mx * s, -7.8 * s), Vector2(3.2 * s, 4.3 * s))
+				canvas.draw_rect(mr, stone, true)
+				canvas.draw_rect(mr, fg, false, lw)
+			# Battlement ledge highlight
+			canvas.draw_line(c + Vector2(-6.4 * s, -3.5 * s), c + Vector2(6.4 * s, -3.5 * s), fg, lw, true)
+			# Warm amber-gold arched gatehouse door
+			var door_c := c + Vector2(0.0, 2.8 * s)
+			var door_col := Color(0.96, 0.72, 0.24) if hi else Color(0.86, 0.62, 0.20)
+			canvas.draw_rect(Rect2(door_c + Vector2(-2.2 * s, 0.0), Vector2(4.4 * s, 3.4 * s)), door_col, true)
+			canvas.draw_circle(door_c, 2.2 * s, door_col)
+			canvas.draw_arc(door_c, 2.2 * s, PI, TAU, 12, fg, maxf(0.9, 1.0 * s), true)
+			canvas.draw_line(door_c + Vector2(-2.2 * s, 0.0), door_c + Vector2(-2.2 * s, 3.4 * s), fg, maxf(0.9, 1.0 * s), true)
+			canvas.draw_line(door_c + Vector2(2.2 * s, 0.0), door_c + Vector2(2.2 * s, 3.4 * s), fg, maxf(0.9, 1.0 * s), true)
+			# Twin gold embrasure slits
+			canvas.draw_rect(Rect2(c + Vector2(-3.8 * s, -1.4 * s), Vector2(1.4 * s, 2.8 * s)), door_col, true)
+			canvas.draw_rect(Rect2(c + Vector2(2.4 * s, -1.4 * s), Vector2(1.4 * s, 2.8 * s)), door_col, true)
+		1:  # Resources: gold ingot + faceted cyan crystal + emerald leaf
+			# Bottom-left beveled gold ingot
+			var ing_base := PackedVector2Array([
+				c + Vector2(-8.4 * s, 7.6 * s), c + Vector2(-0.8 * s, 7.6 * s),
+				c + Vector2(-1.8 * s, 3.2 * s), c + Vector2(-7.0 * s, 3.2 * s),
+			])
+			var ing_top := PackedVector2Array([
+				c + Vector2(-7.0 * s, 3.2 * s), c + Vector2(-1.8 * s, 3.2 * s),
+				c + Vector2(-0.4 * s, 0.8 * s), c + Vector2(-5.6 * s, 0.8 * s),
+			])
+			var ing_side := PackedVector2Array([
+				c + Vector2(-1.8 * s, 3.2 * s), c + Vector2(-0.8 * s, 7.6 * s),
+				c + Vector2(0.4 * s, 5.0 * s), c + Vector2(-0.4 * s, 0.8 * s),
+			])
+			canvas.draw_colored_polygon(ing_base, Color(0.76, 0.56, 0.16))
+			canvas.draw_colored_polygon(ing_top, Color(0.98, 0.82, 0.34))
+			canvas.draw_colored_polygon(ing_side, Color(0.58, 0.42, 0.12))
+			canvas.draw_polyline(PackedVector2Array([ing_base[0], ing_base[1], ing_side[2], ing_top[2], ing_top[3], ing_base[3], ing_base[0]]), fg, maxf(0.9, 1.0 * s), true)
+			canvas.draw_line(ing_base[3], ing_base[2], fg, maxf(0.8, 0.85 * s), true)
+			canvas.draw_line(ing_base[2], ing_base[1], fg, maxf(0.8, 0.85 * s), true)
+			# Bottom-right faceted steel-cyan ore/crystal
+			var cry_l := PackedVector2Array([
+				c + Vector2(4.2 * s, -0.4 * s), c + Vector2(1.0 * s, 3.4 * s),
+				c + Vector2(2.6 * s, 7.6 * s), c + Vector2(4.8 * s, 7.6 * s),
+			])
+			var cry_r := PackedVector2Array([
+				c + Vector2(4.2 * s, -0.4 * s), c + Vector2(4.8 * s, 7.6 * s),
+				c + Vector2(7.0 * s, 7.2 * s), c + Vector2(8.0 * s, 2.8 * s),
+			])
+			canvas.draw_colored_polygon(cry_l, Color(0.48, 0.82, 0.96))
+			canvas.draw_colored_polygon(cry_r, Color(0.24, 0.52, 0.72))
+			var cry_out := PackedVector2Array([
+				c + Vector2(4.2 * s, -0.4 * s), c + Vector2(8.0 * s, 2.8 * s),
+				c + Vector2(7.0 * s, 7.2 * s), c + Vector2(2.6 * s, 7.6 * s),
+				c + Vector2(1.0 * s, 3.4 * s), c + Vector2(4.2 * s, -0.4 * s),
+			])
+			canvas.draw_polyline(cry_out, fg, maxf(0.9, 1.0 * s), true)
+			canvas.draw_line(c + Vector2(4.2 * s, -0.4 * s), c + Vector2(4.8 * s, 7.6 * s), fg, maxf(0.8, 0.85 * s), true)
+			# Top sweeping emerald leaf (split along vein into 2 convex halves)
+			var leaf_top := PackedVector2Array([
+				c + Vector2(-5.4 * s, -2.0 * s), c + Vector2(-2.2 * s, -6.8 * s),
+				c + Vector2(3.6 * s, -8.2 * s), c + Vector2(4.6 * s, -6.8 * s),
+			])
+			var leaf_bot := PackedVector2Array([
+				c + Vector2(-5.4 * s, -2.0 * s), c + Vector2(4.6 * s, -6.8 * s),
+				c + Vector2(2.4 * s, -1.8 * s), c + Vector2(-1.6 * s, -0.8 * s),
+			])
+			canvas.draw_colored_polygon(leaf_top, Color(0.36, 0.86, 0.46))
+			canvas.draw_colored_polygon(leaf_bot, Color(0.20, 0.62, 0.30))
+			canvas.draw_polyline(PackedVector2Array([
+				c + Vector2(-5.4 * s, -2.0 * s), c + Vector2(-2.2 * s, -6.8 * s),
+				c + Vector2(3.6 * s, -8.2 * s), c + Vector2(4.6 * s, -6.8 * s),
+				c + Vector2(2.4 * s, -1.8 * s), c + Vector2(-1.6 * s, -0.8 * s),
+				c + Vector2(-5.4 * s, -2.0 * s),
+			]), fg, maxf(0.9, 1.0 * s), true)
+			canvas.draw_line(c + Vector2(-5.8 * s, -1.4 * s), c + Vector2(3.0 * s, -6.2 * s), Color(0.88, 0.98, 0.86, 0.9), maxf(0.85, 0.95 * s), true)
+		2:  # Character: armored hero bust inside muted-gold medallion arc
+			canvas.draw_arc(c + Vector2(0.0, 0.4 * s), 9.0 * s, PI * 0.72, PI * 2.28, 24, Color(ThemeFactory.COL_GOLD_DIM, 0.68), maxf(1.0, 1.1 * s), true)
+			var armor_col := Color(0.34, 0.40, 0.54) if hi else Color(0.26, 0.32, 0.44)
+			# Rounded pauldrons & chestplate
+			var chest := PackedVector2Array([
+				c + Vector2(-7.2 * s, 7.6 * s), c + Vector2(-6.4 * s, 2.8 * s),
+				c + Vector2(-3.2 * s, 0.6 * s), c + Vector2(3.2 * s, 0.6 * s),
+				c + Vector2(6.4 * s, 2.8 * s), c + Vector2(7.2 * s, 7.6 * s),
+			])
+			canvas.draw_colored_polygon(chest, armor_col)
+			# Crimson tunic V-crest
+			var crest := PackedVector2Array([
+				c + Vector2(-2.6 * s, 0.8 * s), c + Vector2(2.6 * s, 0.8 * s), c + Vector2(0.0, 6.2 * s),
+			])
+			canvas.draw_colored_polygon(crest, Color(0.84, 0.28, 0.24))
+			# Outline chestplate + crest
+			var chest_out := chest.duplicate()
+			chest_out.append(chest[0])
+			canvas.draw_polyline(chest_out, fg, lw, true)
+			canvas.draw_line(c + Vector2(-2.6 * s, 0.8 * s), c + Vector2(0.0, 6.2 * s), Color(0.96, 0.82, 0.36, 0.9), maxf(0.9, 1.0 * s), true)
+			canvas.draw_line(c + Vector2(2.6 * s, 0.8 * s), c + Vector2(0.0, 6.2 * s), Color(0.96, 0.82, 0.36, 0.9), maxf(0.9, 1.0 * s), true)
+			# Helm / head circle with gold brow trim
+			var head_c := c + Vector2(0.0, -3.6 * s)
+			canvas.draw_circle(head_c, 3.6 * s, Color(0.88, 0.82, 0.70))
+			canvas.draw_arc(head_c, 3.6 * s, 0.0, TAU, 18, fg, lw, true)
+			canvas.draw_arc(head_c, 3.2 * s, PI * 1.12, PI * 1.88, 12, Color(0.96, 0.78, 0.30), maxf(1.0, 1.15 * s), true)
+			canvas.draw_line(head_c + Vector2(0.0, -3.6 * s), head_c + Vector2(0.0, -1.6 * s), Color(0.96, 0.78, 0.30), maxf(1.0, 1.1 * s), true)
+		3:  # Skills: open spellbook/tome with rising 4-point gold mastery star
+			# Deep burgundy leather cover base
+			canvas.draw_rect(Rect2(c + Vector2(-8.4 * s, 0.2 * s), Vector2(16.8 * s, 7.2 * s)), Color(0.46, 0.16, 0.18), true)
+			canvas.draw_rect(Rect2(c + Vector2(-8.4 * s, 0.2 * s), Vector2(16.8 * s, 7.2 * s)), fg, false, maxf(0.9, 1.0 * s))
+			# Left warm-parchment page & right shaded-parchment page
+			var pg_l := PackedVector2Array([
+				c + Vector2(-7.2 * s, -1.0 * s), c + Vector2(-0.6 * s, -0.2 * s),
+				c + Vector2(-0.6 * s, 6.0 * s), c + Vector2(-7.2 * s, 5.2 * s),
+			])
+			var pg_r := PackedVector2Array([
+				c + Vector2(0.6 * s, -0.2 * s), c + Vector2(7.2 * s, -1.0 * s),
+				c + Vector2(7.2 * s, 5.2 * s), c + Vector2(0.6 * s, 6.0 * s),
+			])
+			canvas.draw_colored_polygon(pg_l, Color(0.90, 0.84, 0.70))
+			canvas.draw_colored_polygon(pg_r, Color(0.76, 0.70, 0.56))
+			# Subtle ink lines
+			var ink := Color(0.42, 0.34, 0.24, 0.85)
+			for ly in [1.4, 3.0, 4.4]:
+				canvas.draw_line(c + Vector2(-6.0 * s, (ly - 0.3) * s), c + Vector2(-1.8 * s, ly * s), ink, maxf(0.8, 0.85 * s), true)
+				canvas.draw_line(c + Vector2(1.8 * s, ly * s), c + Vector2(6.0 * s, (ly - 0.3) * s), ink, maxf(0.8, 0.85 * s), true)
+			# Spine & page outlines
+			var pg_l_out := pg_l.duplicate()
+			pg_l_out.append(pg_l[0])
+			var pg_r_out := pg_r.duplicate()
+			pg_r_out.append(pg_r[0])
+			canvas.draw_polyline(pg_l_out, fg, maxf(0.9, 1.0 * s), true)
+			canvas.draw_polyline(pg_r_out, fg, maxf(0.9, 1.0 * s), true)
+			canvas.draw_line(c + Vector2(0.0, -0.2 * s), c + Vector2(0.0, 7.2 * s), fg, lw, true)
+			# Rising 4-point gold mastery star (4 convex triangles)
+			var st := c + Vector2(0.0, -5.2 * s)
+			var star_col := Color(1.0, 0.88, 0.36)
+			for dir in [Vector2(0.0, -4.0), Vector2(4.0, 0.0), Vector2(0.0, 3.6), Vector2(-4.0, 0.0)]:
+				var perp := Vector2(-dir.y, dir.x).normalized() * 1.15 * s
+				var tri := PackedVector2Array([st + dir * s, st + perp, st - perp])
+				canvas.draw_colored_polygon(tri, star_col)
+			canvas.draw_circle(st, 1.3 * s, Color(1.0, 0.97, 0.80))
+		4:  # Inventory: structured adventurer's backpack with gold clasp
+			# Top carry loop
+			canvas.draw_arc(c + Vector2(0.0, -6.2 * s), 2.5 * s, PI, TAU, 12, fg, lw, true)
+			# Small side pockets
+			canvas.draw_rect(Rect2(c + Vector2(-8.2 * s, 1.6 * s), Vector2(2.6 * s, 5.2 * s)), Color(0.36, 0.22, 0.12), true)
+			canvas.draw_rect(Rect2(c + Vector2(-8.2 * s, 1.6 * s), Vector2(2.6 * s, 5.2 * s)), fg, false, maxf(0.9, 0.95 * s))
+			canvas.draw_rect(Rect2(c + Vector2(5.6 * s, 1.6 * s), Vector2(2.6 * s, 5.2 * s)), Color(0.36, 0.22, 0.12), true)
+			canvas.draw_rect(Rect2(c + Vector2(5.6 * s, 1.6 * s), Vector2(2.6 * s, 5.2 * s)), fg, false, maxf(0.9, 0.95 * s))
+			# Main body
+			var pack := Rect2(c + Vector2(-6.2 * s, -4.6 * s), Vector2(12.4 * s, 12.6 * s))
+			canvas.draw_rect(pack, Color(0.46, 0.30, 0.16), true)
+			canvas.draw_rect(pack, fg, false, lw)
+			# Vertical dark leather straps
+			canvas.draw_rect(Rect2(c + Vector2(-4.2 * s, -0.4 * s), Vector2(1.8 * s, 8.2 * s)), Color(0.28, 0.17, 0.08), true)
+			canvas.draw_rect(Rect2(c + Vector2(2.4 * s, -0.4 * s), Vector2(1.8 * s, 8.2 * s)), Color(0.28, 0.17, 0.08), true)
+			# Lighter tan angled top flap
+			var flap := PackedVector2Array([
+				c + Vector2(-6.8 * s, -5.2 * s), c + Vector2(6.8 * s, -5.2 * s),
+				c + Vector2(5.8 * s, 0.6 * s), c + Vector2(-5.8 * s, 0.6 * s),
+			])
+			canvas.draw_colored_polygon(flap, Color(0.64, 0.44, 0.22))
+			var flap_out := flap.duplicate()
+			flap_out.append(flap[0])
+			canvas.draw_polyline(flap_out, fg, lw, true)
+			# Central bright-gold clasp buckle
+			var clasp := Rect2(c + Vector2(-1.8 * s, -1.0 * s), Vector2(3.6 * s, 3.8 * s))
+			canvas.draw_rect(clasp, Color(0.96, 0.78, 0.30), true)
+			canvas.draw_rect(clasp, fg, false, maxf(0.85, 0.9 * s))
+			canvas.draw_rect(Rect2(c + Vector2(-0.7 * s, 0.1 * s), Vector2(1.4 * s, 1.6 * s)), Color(0.28, 0.18, 0.08), true)
+		6:  # Map: accordion tri-fold parchment map with crimson-gold waypoint pin
+			var p1 := PackedVector2Array([
+				c + Vector2(-8.2 * s, -5.0 * s), c + Vector2(-2.8 * s, -6.8 * s),
+				c + Vector2(-2.8 * s, 5.2 * s), c + Vector2(-8.2 * s, 7.0 * s),
+			])
+			var p2 := PackedVector2Array([
+				c + Vector2(-2.8 * s, -6.8 * s), c + Vector2(2.8 * s, -4.8 * s),
+				c + Vector2(2.8 * s, 7.2 * s), c + Vector2(-2.8 * s, 5.2 * s),
+			])
+			var p3 := PackedVector2Array([
+				c + Vector2(2.8 * s, -4.8 * s), c + Vector2(8.2 * s, -6.6 * s),
+				c + Vector2(8.2 * s, 5.4 * s), c + Vector2(2.8 * s, 7.2 * s),
+			])
+			canvas.draw_colored_polygon(p1, Color(0.84, 0.76, 0.56))
+			canvas.draw_colored_polygon(p2, Color(0.70, 0.62, 0.44))
+			canvas.draw_colored_polygon(p3, Color(0.84, 0.76, 0.56))
+			# Azure river/trail line
+			var trail := PackedVector2Array([
+				c + Vector2(-6.8 * s, 3.0 * s), c + Vector2(-3.2 * s, 0.8 * s),
+				c + Vector2(0.4 * s, 2.8 * s), c + Vector2(3.6 * s, 0.4 * s),
+				c + Vector2(6.6 * s, 1.4 * s),
+			])
+			canvas.draw_polyline(trail, Color(0.28, 0.58, 0.84), maxf(1.2, 1.4 * s), true)
+			# Outer map outline & fold creases
+			canvas.draw_polyline(PackedVector2Array([p1[0], p1[1], p2[1], p3[1], p3[2], p3[3], p2[3], p1[3], p1[0]]), fg, lw, true)
+			canvas.draw_line(p1[1], p1[2], fg, maxf(0.8, 0.9 * s), true)
+			canvas.draw_line(p2[1], p2[2], fg, maxf(0.8, 0.9 * s), true)
+			# Crimson & gold teardrop waypoint pin on right-center panel
+			var pin_tip := c + Vector2(2.2 * s, 1.4 * s)
+			var pin_c := c + Vector2(2.2 * s, -3.6 * s)
+			canvas.draw_colored_polygon(PackedVector2Array([pin_tip, pin_c + Vector2(-2.6 * s, 1.0 * s), pin_c + Vector2(2.6 * s, 1.0 * s)]), Color(0.90, 0.24, 0.22))
+			canvas.draw_circle(pin_c, 3.0 * s, Color(0.90, 0.24, 0.22))
+			canvas.draw_arc(pin_c, 3.0 * s, 0.0, TAU, 16, Color(0.98, 0.84, 0.36), maxf(0.9, 1.05 * s), true)
+			canvas.draw_circle(pin_c, 1.15 * s, Color(1.0, 0.96, 0.86))
+		8:  # Objectives: rolled quest scroll with checkmark & text lines
+			var sheet := Rect2(c + Vector2(-6.0 * s, -6.2 * s), Vector2(12.0 * s, 12.4 * s))
+			canvas.draw_rect(sheet, Color(0.86, 0.80, 0.64), true)
+			canvas.draw_rect(sheet, fg, false, maxf(0.9, 1.0 * s))
+			# Top & bottom bronze-gold rollers
+			var roll_col := Color(0.76, 0.58, 0.24)
+			for ry in [-8.0, 5.4]:
+				var rr := Rect2(c + Vector2(-7.6 * s, ry * s), Vector2(15.2 * s, 2.6 * s))
+				canvas.draw_rect(rr, roll_col, true)
+				canvas.draw_rect(rr, fg, false, maxf(0.9, 1.0 * s))
+			# Emerald checkmark + horizontal quest lines
+			var chk_col := Color(0.18, 0.64, 0.30) if not notify else Color(0.92, 0.62, 0.10)
+			canvas.draw_polyline(PackedVector2Array([
+				c + Vector2(-4.2 * s, -2.0 * s), c + Vector2(-2.8 * s, -0.4 * s), c + Vector2(-0.4 * s, -3.4 * s),
+			]), chk_col, maxf(1.2, 1.45 * s), true)
+			var ink_q := Color(0.42, 0.34, 0.24, 0.9)
+			canvas.draw_line(c + Vector2(0.8 * s, -1.8 * s), c + Vector2(4.2 * s, -1.8 * s), ink_q, maxf(1.0, 1.1 * s), true)
+			canvas.draw_line(c + Vector2(-4.0 * s, 1.4 * s), c + Vector2(4.2 * s, 1.4 * s), ink_q, maxf(1.0, 1.1 * s), true)
+			canvas.draw_line(c + Vector2(-4.0 * s, 3.6 * s), c + Vector2(2.6 * s, 3.6 * s), ink_q, maxf(1.0, 1.1 * s), true)
 
 
 func _draw_radial_menu(p: VendettaCharacter) -> void:
@@ -1668,9 +1965,9 @@ func _draw_radial_menu(p: VendettaCharacter) -> void:
 	for i in range(pts.size()):
 		if radial_cat == 0:
 			var ii: int = RADIAL_INFO_IDS[i]
-			VendettaWindows._draw_sprite(self, _tex_infos, pts[i], ii, 1 if windows.info_btn_on[ii] else 0, 24, 24)
-			if i == radial_hover_idx:
-				draw_rect(Rect2(pts[i] - Vector2(1, 1), Vector2(26, 26)), Color.WHITE, false, 1.5)
+			var rr := Rect2(pts[i], Vector2(RADIAL_INFO_CELL, RADIAL_INFO_CELL))
+			_boite(Rect2(rr.position + Vector2(2.0, 2.0), rr.size), Color(0.0, 0.0, 0.0, 0.35), Color.TRANSPARENT, 5)
+			_draw_info_btn_cell(ii, rr, i == radial_hover_idx, windows.info_btn_on[ii], false)
 		else:
 			if i == 0:
 				var own_h: VendettaBuilding = sim.get_house(p.id)
