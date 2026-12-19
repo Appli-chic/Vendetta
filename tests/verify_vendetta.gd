@@ -2278,6 +2278,88 @@ func _test_scenes_instantiation() -> void:
 		var expected_m_reset := Vector2(clampf(VendettaWindows.DEFAULT_POS[6].x, 0.0, maxf(0.0, vp_m.x - VendettaWindows.WIN_W)), clampf(VendettaWindows.DEFAULT_POS[6].y, 0.0, maxf(0.0, vp_m.y - VendettaWindows.WIN_H)))
 		_assert(vhud.windows.win_pos[6].is_equal_approx(expected_m_reset), "RMB on map header resets position to DEFAULT_POS[6]")
 
+		vhud.windows.win_pos[6] = wp6
+		# Resource sub-filter strip & zoom/pan tests
+		var mr_no_res: Rect2
+		vhud.windows.map_show_resources = false
+		mr_no_res = vhud.windows._map_fit_rect()
+		vhud.windows.map_show_resources = true
+		var mr_with_res: Rect2 = vhud.windows._map_fit_rect()
+		_assert(mr_with_res.position.y > mr_no_res.position.y, "Enabling resources layer reserves sub-filter strip above map")
+		var map_rtypes: Array[int] = VendettaWindows._map_terrain_res_types()
+		_assert(not map_rtypes.is_empty(), "Terrain resource types list is non-empty for map sub-filter")
+		var tt_all_res: String = vhud.windows.update_hover(wp6 + VendettaWindows._map_res_sub_rect(0).get_center(), false, false)
+		_assert(not tt_all_res.is_empty(), "Map resource 'All' sub-filter chip has tooltip")
+		var chip1_pt: Vector2 = wp6 + VendettaWindows._map_res_sub_rect(1).get_center()
+		var tt_chip1: String = vhud.windows.update_hover(chip1_pt, false, false)
+		_assert(tt_chip1.contains("(") and tt_chip1.contains(")"), "Map resource sub-filter chip tooltip shows name and count (%s)" % tt_chip1)
+		vhud.windows.handle_mouse_button(chip1_pt, MOUSE_BUTTON_LEFT, true, false, false)
+		_assert(vhud.windows.map_res_filter == map_rtypes[0], "Clicking resource sub-filter chip activates filter")
+		vhud.windows.handle_mouse_button(chip1_pt, MOUSE_BUTTON_LEFT, true, false, false)
+		_assert(vhud.windows.map_res_filter == -1, "Clicking active resource sub-filter chip clears filter")
+		vhud.windows.handle_mouse_button(chip1_pt, MOUSE_BUTTON_LEFT, true, false, false)
+		vhud.windows.handle_mouse_button(wp6 + VendettaWindows._map_res_sub_rect(0).get_center(), MOUSE_BUTTON_LEFT, true, false, false)
+		_assert(vhud.windows.map_res_filter == -1, "Clicking 'All' resource sub-filter chip resets filter to -1")
+		vhud.windows.map_res_filter = map_rtypes[0]
+
+		# Scroll-wheel zoom inside map pins cursor world coordinate & doesn't scroll window 1
+		var saved_scroll_res_m: int = vhud.windows.scroll_res
+		vhud.windows.scroll_res = 2
+		vhud.ij.boutons_infos[1] = true
+		var z_mr: Rect2 = vhud.windows._map_fit_rect()
+		var z_cursor_lp: Vector2 = z_mr.position + z_mr.size * Vector2(0.32, 0.44)
+		var z_cursor_abs: Vector2 = wp6 + z_cursor_lp
+		var z_world_before: Vector2 = vhud.windows._map_rect_to_world(z_cursor_lp, z_mr)
+		vhud.windows.handle_mouse_wheel(z_cursor_abs, 1)
+		vhud.windows.handle_mouse_wheel(z_cursor_abs, 1)
+		_assert(vhud.windows.map_zoom > 1.5, "Wheel up inside map zooms in (got %.2f)" % vhud.windows.map_zoom)
+		_assert(vhud.windows.scroll_res == 2, "Wheel inside map does not scroll resources window")
+		var z_world_after: Vector2 = vhud.windows._map_rect_to_world(z_cursor_lp, z_mr)
+		_assert(z_world_after.distance_to(z_world_before) < 2.0, "Map wheel zoom pins world coordinate under cursor (%s -> %s)" % [str(z_world_before), str(z_world_after)])
+		vhud.ij.boutons_infos[1] = false
+		vhud.windows.scroll_res = saved_scroll_res_m
+
+		# Zoomed LMB drag pans without issuing move order; short click still issues move order
+		var pan_c0: Vector2 = vhud.windows.map_view_center
+		var pan_start: Vector2 = wp6 + z_mr.get_center()
+		gw_inst.sim._commandes.clear()
+		vhud.windows.handle_mouse_button(pan_start, MOUSE_BUTTON_LEFT, true, false, false)
+		vhud.windows.handle_mouse_motion(pan_start + Vector2(-24.0, -18.0))
+		_assert(vhud.windows._map_panning, "Dragging >=4px on zoomed map enters panning mode")
+		_assert(vhud.windows.map_view_center.distance_to(pan_c0) > 0.01, "Zoomed map drag shifts map_view_center")
+		_assert(vhud.windows.update_hover(pan_start + Vector2(-24.0, -18.0), false, false).is_empty(), "Hover tooltips suppressed while panning zoomed map")
+		vhud.windows.handle_mouse_button(pan_start + Vector2(-24.0, -18.0), MOUSE_BUTTON_LEFT, false, false, false)
+		_assert(not vhud.windows._map_panning and gw_inst.sim._commandes.is_empty(), "Releasing zoomed map pan does not queue a stray move order")
+		# Short click (<4px) while zoomed still issues move order
+		vhud.windows.handle_mouse_button(pan_start, MOUSE_BUTTON_LEFT, true, false, false)
+		vhud.windows.handle_mouse_motion(pan_start + Vector2(1.0, 1.0))
+		vhud.windows.handle_mouse_button(pan_start + Vector2(1.0, 1.0), MOUSE_BUTTON_LEFT, false, false, false)
+		_assert(not gw_inst.sim._commandes.is_empty(), "Short LMB click on zoomed map still issues a move order")
+		gw_inst.sim._commandes.clear()
+
+		# Render zoomed + filtered map view
+		var map_zf_dessine := [0]
+		var dessiner_map_zf := func() -> void:
+			vhud.windows._draw_win_map(vhud, ThemeDB.fallback_font, Vector2.ZERO, pm_map)
+			map_zf_dessine[0] += 1
+		vhud.draw.connect(dessiner_map_zf)
+		vhud.queue_redraw()
+		await get_tree().process_frame
+		await get_tree().process_frame
+		vhud.draw.disconnect(dessiner_map_zf)
+		_assert(map_zf_dessine[0] > 0, "Zoomed and resource-filtered map renders cleanly")
+
+		# Zoom-reset badge tooltip and click
+		var zr_pt: Vector2 = wp6 + VendettaWindows._map_zoom_reset_rect(z_mr).get_center()
+		_assert(not vhud.windows.update_hover(zr_pt, false, false).is_empty(), "Map zoom-reset badge has tooltip")
+		vhud.windows.handle_mouse_button(zr_pt, MOUSE_BUTTON_LEFT, true, false, false)
+		_assert(is_equal_approx(vhud.windows.map_zoom, 1.0) and vhud.windows.map_view_center.is_equal_approx(Vector2(0.5, 0.5)), "Clicking zoom-reset badge restores 1.0x centered view")
+		# Wheel-down snaps back to 1.0
+		vhud.windows.handle_mouse_wheel(z_cursor_abs, 1)
+		_assert(vhud.windows.map_zoom > 1.0, "Map zooms back in before wheel-out check")
+		vhud.windows.handle_mouse_wheel(z_cursor_abs, -1)
+		_assert(is_equal_approx(vhud.windows.map_zoom, 1.0), "Wheel down snaps map_zoom cleanly back to 1.0")
+
 		# Restore map test state
 		pm_map.alive = bool(map_saved_move[5])
 		pm_map.moving = bool(map_saved_move[0])
@@ -2288,6 +2370,11 @@ func _test_scenes_instantiation() -> void:
 		vhud.windows.map_expanded = map_saved_flags[0]
 		vhud.windows.map_show_resources = map_saved_flags[1]
 		vhud.windows.map_show_labels = map_saved_flags[2]
+		vhud.windows.map_zoom = 1.0
+		vhud.windows.map_view_center = Vector2(0.5, 0.5)
+		vhud.windows.map_res_filter = -1
+		vhud.windows._map_lmb_down = false
+		vhud.windows._map_panning = false
 		vhud.ij.scrolling_auto = map_saved_follow[0]
 		gw_inst.renderer.follow_player = map_saved_follow[1]
 		vhud.ij.boutons_infos = map_saved_infos

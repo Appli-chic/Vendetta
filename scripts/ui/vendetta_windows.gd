@@ -135,6 +135,13 @@ var _map_terrain_tex: Texture2D
 var map_expanded: bool = true
 var map_show_resources: bool = false
 var map_show_labels: bool = true
+var map_zoom: float = 1.0
+var map_view_center: Vector2 = Vector2(0.5, 0.5)
+var map_res_filter: int = -1
+var _map_lmb_down: bool = false
+var _map_lmb_start: Vector2 = Vector2.ZERO
+var _map_pan_start_center: Vector2 = Vector2(0.5, 0.5)
+var _map_panning: bool = false
 var _dragging_scrollbar_win: int = -1
 var _dragging_map_cam: bool = false
 var _live_drag_win_idx: int = -1
@@ -174,6 +181,53 @@ static func _map_filter_rect(idx: int, win_h: float) -> Rect2:
 	match idx:
 		0: return Rect2(12.0, win_h - 28.0, 78.0, 20.0)
 		_: return Rect2(94.0, win_h - 28.0, 58.0, 20.0)
+
+
+static func _map_zoom_reset_rect(mr: Rect2) -> Rect2:
+	return Rect2(mr.end.x - 42.0, mr.position.y + 6.0, 36.0, 18.0)
+
+
+static func _map_terrain_res_types() -> Array[int]:
+	var out: Array[int] = []
+	for tr in GameDB.terrain_resources:
+		var rt: int = int(tr.get("resource_type", -1))
+		if rt >= 0 and not out.has(rt):
+			out.append(rt)
+	return out
+
+
+static func _map_res_sub_rect(slot: int) -> Rect2:
+	if slot <= 0:
+		return Rect2(14.0, 46.0, 34.0, 20.0)
+	return Rect2(52.0 + float(slot - 1) * 25.0, 46.0, 22.0, 20.0)
+
+
+static func _clip_segment_to_rect(a: Vector2, b: Vector2, r: Rect2) -> Array:
+	var dx: float = b.x - a.x
+	var dy: float = b.y - a.y
+	var t0: float = 0.0
+	var t1: float = 1.0
+	var p_vals: Array[float] = [-dx, dx, -dy, dy]
+	var q_vals: Array[float] = [a.x - r.position.x, r.end.x - a.x, a.y - r.position.y, r.end.y - a.y]
+	for i in range(4):
+		var pv: float = p_vals[i]
+		var qv: float = q_vals[i]
+		if absf(pv) < 1e-6:
+			if qv < 0.0:
+				return []
+		else:
+			var t: float = qv / pv
+			if pv < 0.0:
+				if t > t1:
+					return []
+				if t > t0:
+					t0 = t
+			else:
+				if t < t0:
+					return []
+				if t < t1:
+					t1 = t
+	return [a + (b - a) * t0, a + (b - a) * t1]
 
 
 static func _res_bulk_rect(j: int) -> Rect2:
@@ -296,6 +350,11 @@ func bind(p_sim: GameSimulation, p_renderer: WorldRenderer, p_msgs: VendettaMess
 	renderer = p_renderer
 	messages = p_msgs
 	_map_terrain_tex = null
+	map_zoom = 1.0
+	map_view_center = Vector2(0.5, 0.5)
+	map_res_filter = -1
+	_map_lmb_down = false
+	_map_panning = false
 	_build_map_texture()
 	var vp: Vector2 = _vp_size()
 	if win_pos.size() >= 8:
@@ -353,6 +412,8 @@ func close_all() -> void:
 	dragging_win_idx = -1
 	_live_drag_win_idx = -1
 	_dragging_scrollbar_win = -1
+	_map_lmb_down = false
+	_map_panning = false
 
 
 func is_window_visible(win_idx: int) -> bool:
@@ -439,17 +500,59 @@ func handle_mouse_motion(mpos: Vector2) -> void:
 			_dragging_scrollbar_win = -1
 	if _dragging_map_cam and is_window_visible(6):
 		_pan_from_map_pos(mpos - win_pos[6])
+	if _map_lmb_down:
+		if is_window_visible(6):
+			var mr: Rect2 = _map_fit_rect()
+			var delta: Vector2 = (mpos - win_pos[6]) - _map_lmb_start
+			if delta.length() >= 4.0:
+				_map_panning = true
+			if _map_panning:
+				var inv_z: float = 1.0 / maxf(1.0, map_zoom)
+				map_view_center = _map_pan_start_center - Vector2(
+					delta.x / maxf(1.0, mr.size.x),
+					delta.y / maxf(1.0, mr.size.y)
+				) * inv_z
+				map_view_center = _map_view_norm_rect().get_center()
+		else:
+			_map_lmb_down = false
+			_map_panning = false
 
 
-## Mouse wheel of MoteurJeu (Defilement_Haut / Defilement_Bas): scrolls every
-## visible window among 0, 1, 3 and 5 wherever the mouse is. Windows 0 and 1
-## share the resource list offset. dir = +1 wheel up, -1 wheel down.
-func handle_mouse_wheel(_mpos: Vector2, dir: int) -> bool:
+## Mouse wheel of MoteurJeu (Defilement_Haut / Defilement_Bas): zooms the map
+## when hovering window 6's map rect; otherwise scrolls every visible window
+## among 0, 1, 3 and 5 wherever the mouse is. Windows 0 and 1 share the
+## resource list offset. dir = +1 wheel up, -1 wheel down.
+func handle_mouse_wheel(mpos: Vector2, dir: int) -> bool:
 	if sim == null:
 		return false
 	var p: VendettaCharacter = sim.get_player()
 	if p == null:
 		return false
+	var vis: Array[int] = _visible_order()
+	for idx in range(vis.size() - 1, -1, -1):
+		var wi: int = vis[idx]
+		if Rect2(win_pos[wi], win_size(wi)).has_point(mpos):
+			if wi == 6:
+				var lp: Vector2 = mpos - win_pos[6]
+				var mr: Rect2 = _map_fit_rect()
+				if mr.has_point(lp):
+					var vn_old: Rect2 = _map_view_norm_rect()
+					var fx: float = clampf((lp.x - mr.position.x) / maxf(1.0, mr.size.x), 0.0, 1.0)
+					var fy: float = clampf((lp.y - mr.position.y) / maxf(1.0, mr.size.y), 0.0, 1.0)
+					var anchor := Vector2(vn_old.position.x + fx * vn_old.size.x, vn_old.position.y + fy * vn_old.size.y)
+					var new_zoom: float = map_zoom * 1.35 if dir > 0 else map_zoom / 1.35
+					new_zoom = clampf(new_zoom, 1.0, 6.0)
+					if new_zoom < 1.05:
+						new_zoom = 1.0
+					map_zoom = new_zoom
+					var new_span: float = 1.0 / map_zoom
+					map_view_center = Vector2(
+						anchor.x - (fx - 0.5) * new_span,
+						anchor.y - (fy - 0.5) * new_span
+					)
+					map_view_center = _map_view_norm_rect().get_center()
+					return true
+			break
 	var max_res: int = maxi(0, GameDB.resources.size() - 11)
 	var fabrique: bool = p.in_own_house or (p.in_other_house and _occupied_is_factory(p))
 	if is_window_visible(0) or is_window_visible(1):
@@ -488,6 +591,21 @@ func handle_mouse_button(mpos: Vector2, btn: int, pressed: bool, ctrl: bool, shi
 	if _dragging_map_cam and btn == MOUSE_BUTTON_RIGHT and not pressed:
 		_dragging_map_cam = false
 		return {"consumed": true, "action": ""}
+	if _map_lmb_down:
+		if btn == MOUSE_BUTTON_LEFT and not pressed:
+			var was_pan: bool = _map_panning
+			_map_lmb_down = false
+			_map_panning = false
+			if not was_pan and is_window_visible(6):
+				var lp_rel: Vector2 = mpos - win_pos[6]
+				var mr_rel: Rect2 = _map_fit_rect()
+				if mr_rel.has_point(lp_rel) and ij != null:
+					var w_pt: Vector2 = _map_rect_to_world(lp_rel, mr_rel)
+					ij.clic_carte(w_pt.x, w_pt.y, true, false)
+			return {"consumed": true, "action": ""}
+		if pressed:
+			_map_lmb_down = false
+			_map_panning = false
 	if _dragging_scrollbar_win >= 0 and btn == MOUSE_BUTTON_LEFT and not pressed:
 		_dragging_scrollbar_win = -1
 		return {"consumed": true, "action": ""}
@@ -849,12 +967,39 @@ func slot_inventaire_survole(mpos: Vector2) -> int:
 	return -1
 
 
+func _map_view_norm_rect() -> Rect2:
+	var span: float = 1.0 / clampf(map_zoom, 1.0, 6.0)
+	var half: float = span * 0.5
+	var cx: float = clampf(map_view_center.x, half, 1.0 - half)
+	var cy: float = clampf(map_view_center.y, half, 1.0 - half)
+	return Rect2(cx - half, cy - half, span, span)
+
+
+func _map_world_to_rect(wx: float, wy: float, rect: Rect2) -> Vector2:
+	var pw: float = float(maxi(1, sim.world.pixel_w)) if sim != null and sim.world != null else 1.0
+	var ph: float = float(maxi(1, sim.world.pixel_h)) if sim != null and sim.world != null else 1.0
+	var vn: Rect2 = _map_view_norm_rect()
+	return rect.position + Vector2(
+		((wx / pw) - vn.position.x) / vn.size.x * rect.size.x,
+		((wy / ph) - vn.position.y) / vn.size.y * rect.size.y
+	)
+
+
+func _map_rect_to_world(lp: Vector2, mr: Rect2) -> Vector2:
+	var pw: float = float(maxi(1, sim.world.pixel_w)) if sim != null and sim.world != null else 1.0
+	var ph: float = float(maxi(1, sim.world.pixel_h)) if sim != null and sim.world != null else 1.0
+	var vn: Rect2 = _map_view_norm_rect()
+	var fx: float = clampf((lp.x - mr.position.x) / maxf(1.0, mr.size.x), 0.0, 1.0)
+	var fy: float = clampf((lp.y - mr.position.y) / maxf(1.0, mr.size.y), 0.0, 1.0)
+	return Vector2((vn.position.x + fx * vn.size.x) * pw, (vn.position.y + fy * vn.size.y) * ph)
+
+
 func _map_fit_rect() -> Rect2:
 	var ws: Vector2 = win_size(6)
 	var ox0: float = 14.0
-	var oy0: float = 47.0
+	var oy0: float = 77.0 if map_show_resources else 47.0
 	var avail_w: float = maxf(64.0, ws.x - 28.0)
-	var avail_h: float = maxf(64.0, ws.y - 85.0)
+	var avail_h: float = maxf(64.0, ws.y - (115.0 if map_show_resources else 85.0))
 	if sim == null or sim.world == null:
 		var sq: float = minf(avail_w, avail_h)
 		return Rect2(ox0 + (avail_w - sq) * 0.5, oy0 + (avail_h - sq) * 0.5, sq, sq)
@@ -866,10 +1011,13 @@ func _map_fit_rect() -> Rect2:
 	return Rect2(ox0 + (avail_w - mw) * 0.5, oy0 + (avail_h - mh) * 0.5, mw, mh)
 
 
-## Window 6: header buttons, layer toggles, right-drag camera pan, left-click
-## move/attack order, and live window drag from header or frame margins.
+## Window 6: header buttons, layer toggles, resource sub-filter, wheel zoom,
+## right-drag camera pan, left-click move/attack (or drag pan when zoomed),
+## and live window drag from header or frame margins.
 func _click_win_map(lp: Vector2, btn: int, pressed: bool, p: VendettaCharacter) -> void:
 	var ws: Vector2 = win_size(6)
+	var pw: float = float(maxi(1, sim.world.pixel_w)) if sim != null and sim.world != null else 1.0
+	var ph: float = float(maxi(1, sim.world.pixel_h)) if sim != null and sim.world != null else 1.0
 	for i in range(3):
 		if _map_header_btn_rect(i, ws.x).has_point(lp):
 			if btn == MOUSE_BUTTON_LEFT and pressed:
@@ -880,15 +1028,24 @@ func _click_win_map(lp: Vector2, btn: int, pressed: bool, p: VendettaCharacter) 
 						if renderer != null:
 							renderer.follow_player = true
 							renderer.center_on_player()
+						if map_zoom > 1.0:
+							map_view_center = Vector2(p.x / pw, p.y / ph)
+							map_view_center = _map_view_norm_rect().get_center()
 					1:
-						if renderer != null:
-							var h: VendettaBuilding = sim.get_house(p.id)
-							if h != null and h.is_visible():
-								renderer.pan_camera_to(Vector2(float(h.x) + float(h.width) * 0.5, float(h.y) + float(h.height) * 0.5))
-							else:
-								var cs: VendettaBuilding = sim.get_castle(p.fief_id)
-								if cs != null and cs.is_visible():
-									renderer.pan_camera_to(Vector2(float(cs.x) + float(cs.width) * 0.5, float(cs.y) + float(cs.height) * 0.5))
+						var target_w := Vector2(-1.0, -1.0)
+						var h: VendettaBuilding = sim.get_house(p.id)
+						if h != null and h.is_visible():
+							target_w = Vector2(float(h.x) + float(h.width) * 0.5, float(h.y) + float(h.height) * 0.5)
+						else:
+							var cs: VendettaBuilding = sim.get_castle(p.fief_id)
+							if cs != null and cs.is_visible():
+								target_w = Vector2(float(cs.x) + float(cs.width) * 0.5, float(cs.y) + float(cs.height) * 0.5)
+						if target_w.x >= 0.0:
+							if renderer != null:
+								renderer.pan_camera_to(target_w)
+							if map_zoom > 1.0:
+								map_view_center = Vector2(target_w.x / pw, target_w.y / ph)
+								map_view_center = _map_view_norm_rect().get_center()
 					2:
 						map_expanded = not map_expanded
 						clamp_to_viewport()
@@ -900,15 +1057,36 @@ func _click_win_map(lp: Vector2, btn: int, pressed: bool, p: VendettaCharacter) 
 					0: map_show_resources = not map_show_resources
 					_: map_show_labels = not map_show_labels
 			return
+	if map_show_resources:
+		var rtypes: Array[int] = _map_terrain_res_types()
+		for slot in range(rtypes.size() + 1):
+			if _map_res_sub_rect(slot).has_point(lp):
+				if btn == MOUSE_BUTTON_LEFT and pressed:
+					if slot == 0:
+						map_res_filter = -1
+					else:
+						var rt: int = rtypes[slot - 1]
+						map_res_filter = -1 if map_res_filter == rt else rt
+				return
 	var mr: Rect2 = _map_fit_rect()
 	if mr.has_point(lp):
+		if map_zoom > 1.0 and _map_zoom_reset_rect(mr).has_point(lp):
+			if btn == MOUSE_BUTTON_LEFT and pressed:
+				map_zoom = 1.0
+				map_view_center = Vector2(0.5, 0.5)
+			return
 		if btn == MOUSE_BUTTON_RIGHT and pressed:
 			_dragging_map_cam = true
 			_pan_from_map_pos(lp)
 		elif btn == MOUSE_BUTTON_LEFT and pressed:
-			var wx: float = ((lp.x - mr.position.x) / mr.size.x) * float(sim.world.pixel_w)
-			var wy: float = ((lp.y - mr.position.y) / mr.size.y) * float(sim.world.pixel_h)
-			ij.clic_carte(wx, wy, true, false)
+			if map_zoom > 1.0:
+				_map_lmb_down = true
+				_map_lmb_start = lp
+				_map_pan_start_center = _map_view_norm_rect().get_center()
+				_map_panning = false
+			else:
+				var w_pt: Vector2 = _map_rect_to_world(lp, mr)
+				ij.clic_carte(w_pt.x, w_pt.y, true, false)
 		return
 	if pressed:
 		if btn == MOUSE_BUTTON_LEFT:
@@ -922,10 +1100,7 @@ func _click_win_map(lp: Vector2, btn: int, pressed: bool, p: VendettaCharacter) 
 func _pan_from_map_pos(lp: Vector2) -> void:
 	if renderer == null or sim == null:
 		return
-	var mr: Rect2 = _map_fit_rect()
-	var fx: float = clampf((lp.x - mr.position.x) / mr.size.x, 0.0, 1.0)
-	var fy: float = clampf((lp.y - mr.position.y) / mr.size.y, 0.0, 1.0)
-	renderer.pan_camera_to(Vector2(fx * float(sim.world.pixel_w), fy * float(sim.world.pixel_h)))
+	renderer.pan_camera_to(_map_rect_to_world(lp, _map_fit_rect()))
 
 
 func update_hover(mpos: Vector2, alt: bool, shift: bool) -> String:
@@ -941,7 +1116,7 @@ func update_hover(mpos: Vector2, alt: bool, shift: bool) -> String:
 	_map_hover_col = -1
 	current_tooltip = ""
 
-	if _live_drag_win_idx >= 0:
+	if _live_drag_win_idx >= 0 or _map_panning:
 		return ""
 	if confirm_visible:
 		var vp: Vector2 = _vp_size()
@@ -1226,18 +1401,34 @@ func _hover_win_map(lp: Vector2, p: VendettaCharacter) -> String:
 			match i:
 				0: return "Toggle resources" if en else "Afficher les ressources"
 				_: return "Toggle fief names" if en else "Afficher les noms des fiefs"
+	if map_show_resources:
+		var rtypes: Array[int] = _map_terrain_res_types()
+		for slot in range(rtypes.size() + 1):
+			if _map_res_sub_rect(slot).has_point(lp):
+				_map_hover_part = "res_sub"
+				_map_hover_col = slot
+				if slot == 0:
+					return "All resources" if en else "Toutes les ressources"
+				var rt: int = rtypes[slot - 1]
+				var rname: String = str(GameDB.resources[rt].get("name", "")) if rt >= 0 and rt < GameDB.resources.size() else ""
+				var cnt: int = 0
+				if sim != null:
+					for rn in sim.resources:
+						if rn.qty > 0.0 and rn.resource_type == rt:
+							cnt += 1
+				return "%s (%d)" % [rname, cnt]
 	var mr: Rect2 = _map_fit_rect()
 	if not mr.has_point(lp) or sim == null:
 		if lp.y < 38.0:
 			_map_hover_part = "header"
 		return ""
+	if map_zoom > 1.0 and _map_zoom_reset_rect(mr).has_point(lp):
+		_map_hover_part = "zoom_reset"
+		return "Reset map zoom" if en else "Réinitialiser le zoom"
 	_map_hover_part = "map"
-	var pw: float = float(maxi(1, sim.world.pixel_w))
-	var ph: float = float(maxi(1, sim.world.pixel_h))
-	var wx: float = ((lp.x - mr.position.x) / mr.size.x) * pw
-	var wy: float = ((lp.y - mr.position.y) / mr.size.y) * ph
+	var w_pt: Vector2 = _map_rect_to_world(lp, mr)
 	# Keep exact enemy priority first
-	if sim.ai.obstacle_ennemi(p, VB.clng(wx), VB.clng(wy), p.width, p.height):
+	if sim.ai.obstacle_ennemi(p, VB.clng(w_pt.x), VB.clng(w_pt.y), p.width, p.height):
 		return "&" + sim.characters[sim.ai.indice_obstacle].name + " "
 
 	# Nearest castle within 8 px
@@ -1245,7 +1436,7 @@ func _hover_win_map(lp: Vector2, p: VendettaCharacter) -> String:
 	var best_tt: String = ""
 	for cs in sim.castles:
 		if not cs.is_visible(): continue
-		var cp: Vector2 = mr.position + Vector2((float(cs.x) + float(cs.width) * 0.5) / pw * mr.size.x, (float(cs.y) + float(cs.height) * 0.5) / ph * mr.size.y)
+		var cp: Vector2 = _map_world_to_rect(float(cs.x) + float(cs.width) * 0.5, float(cs.y) + float(cs.height) * 0.5, mr)
 		var d2: float = cp.distance_squared_to(lp)
 		if d2 <= best_d:
 			best_d = d2
@@ -1258,7 +1449,7 @@ func _hover_win_map(lp: Vector2, p: VendettaCharacter) -> String:
 	best_d = 6.0 * 6.0
 	for h in sim.houses:
 		if not h.is_visible(): continue
-		var hp_pt: Vector2 = mr.position + Vector2((float(h.x) + float(h.width) * 0.5) / pw * mr.size.x, (float(h.y) + float(h.height) * 0.5) / ph * mr.size.y)
+		var hp_pt: Vector2 = _map_world_to_rect(float(h.x) + float(h.width) * 0.5, float(h.y) + float(h.height) * 0.5, mr)
 		var d2: float = hp_pt.distance_squared_to(lp)
 		if d2 <= best_d:
 			best_d = d2
@@ -1276,7 +1467,7 @@ func _hover_win_map(lp: Vector2, p: VendettaCharacter) -> String:
 	best_d = 5.0 * 5.0
 	for c in sim.characters:
 		if not c.is_visible() or c.is_projectile: continue
-		var cp2: Vector2 = mr.position + Vector2(c.x / pw * mr.size.x, c.y / ph * mr.size.y)
+		var cp2: Vector2 = _map_world_to_rect(c.x, c.y, mr)
 		var d2: float = cp2.distance_squared_to(lp)
 		if d2 <= best_d:
 			best_d = d2
@@ -1290,7 +1481,8 @@ func _hover_win_map(lp: Vector2, p: VendettaCharacter) -> String:
 		best_d = 4.5 * 4.5
 		for rn in sim.resources:
 			if rn.qty <= 0.0: continue
-			var rp: Vector2 = mr.position + Vector2(float(rn.x) / pw * mr.size.x, float(rn.y) / ph * mr.size.y)
+			if map_res_filter >= 0 and rn.resource_type != map_res_filter: continue
+			var rp: Vector2 = _map_world_to_rect(float(rn.x), float(rn.y), mr)
 			var d2: float = rp.distance_squared_to(lp)
 			if d2 <= best_d:
 				best_d = d2
@@ -2220,31 +2412,77 @@ func _draw_win_map(canvas: CanvasItem, font: Font, wp: Vector2, p: VendettaChara
 		_draw_map_header_btn(canvas, hb, i, _map_hover_part == "hdr_btn" and _map_hover_col == i, hb_active)
 	_draw_modern_close_btn(canvas, Rect2(wp + _btn_close_pos(6, ws.x), Vector2(24.0, 24.0)), _map_hover_part == "close")
 
-	# 3. Recessed map canvas well
-	_boite(canvas, Rect2(wp + Vector2(10.0, 43.0), Vector2(ws.x - 20.0, ws.y - 77.0)), Color(0.05, 0.06, 0.09, 0.90), Color(ThemeFactory.COL_GOLD_DIM, 0.40), 5)
+	# 3. Optional resource type sub-filter strip
+	var res_counts: Dictionary = {}
+	if map_show_resources:
+		for rn in sim.resources:
+			if rn.qty > 0.0:
+				res_counts[rn.resource_type] = int(res_counts.get(rn.resource_type, 0)) + 1
+		_boite(canvas, Rect2(wp + Vector2(10.0, 43.0), Vector2(ws.x - 20.0, 26.0)), Color(0.05, 0.06, 0.09, 0.90), Color(ThemeFactory.COL_GOLD_DIM, 0.38), 4)
+		var rtypes: Array[int] = _map_terrain_res_types()
+		var all_r_rel: Rect2 = _map_res_sub_rect(0)
+		var all_r := Rect2(wp + all_r_rel.position, all_r_rel.size)
+		var all_on: bool = map_res_filter < 0
+		var all_hov: bool = _map_hover_part == "res_sub" and _map_hover_col == 0
+		var all_bg: Color = (Color(0.24, 0.19, 0.10, 0.96) if all_on else Color(0.14, 0.16, 0.22, 0.95)) if all_hov else (Color(0.16, 0.13, 0.07, 0.92) if all_on else Color(0.08, 0.09, 0.14, 0.90))
+		var all_border: Color = ThemeFactory.COL_GOLD if (all_hov or all_on) else Color(0.28, 0.30, 0.40, 0.80)
+		var all_fg: Color = Color(1.0, 0.94, 0.72) if (all_on or all_hov) else ThemeFactory.COL_TEXT_DIM
+		_boite(canvas, all_r, all_bg, all_border, 3)
+		_texte_ombre(canvas, font, all_r.position + Vector2(0.0, 13.5), "All" if en else "Tous", HORIZONTAL_ALIGNMENT_CENTER, all_r.size.x, 9, all_fg)
+		for ti in range(rtypes.size()):
+			var slot: int = ti + 1
+			var rt: int = rtypes[ti]
+			var cr_rel: Rect2 = _map_res_sub_rect(slot)
+			var cr := Rect2(wp + cr_rel.position, cr_rel.size)
+			var c_on: bool = map_res_filter == rt
+			var c_hov: bool = _map_hover_part == "res_sub" and _map_hover_col == slot
+			var c_cnt: int = int(res_counts.get(rt, 0))
+			var c_bg: Color = (Color(0.24, 0.19, 0.10, 0.96) if c_on else Color(0.14, 0.16, 0.22, 0.95)) if c_hov else (Color(0.16, 0.13, 0.07, 0.92) if c_on else Color(0.08, 0.09, 0.14, 0.90))
+			var c_border: Color = ThemeFactory.COL_GOLD if (c_hov or c_on) else Color(0.28, 0.30, 0.40, 0.80)
+			_boite(canvas, cr, c_bg, c_border, 3)
+			if composer != null:
+				var rtex: Texture2D = composer.get_resource_icon(rt)
+				if rtex != null:
+					var icon_alpha: float = 1.0 if (c_cnt > 0 or c_on or c_hov) else 0.38
+					canvas.draw_texture_rect(rtex, Rect2(cr.position + Vector2(3.5, 1.5), Vector2(15.0, 15.0)), false, Color(1.0, 1.0, 1.0, icon_alpha))
+			var bar_col: Color = _map_resource_color(rt)
+			if c_cnt == 0 and not c_on:
+				bar_col = Color(bar_col.r, bar_col.g, bar_col.b, 0.38)
+			canvas.draw_rect(Rect2(cr.position.x + 2.0, cr.end.y - 3.0, cr.size.x - 4.0, 2.0), bar_col, true)
+
+	# 4. Recessed map canvas well
+	var well_y: float = 73.0 if map_show_resources else 43.0
+	var well_h: float = ws.y - (107.0 if map_show_resources else 77.0)
+	_boite(canvas, Rect2(wp + Vector2(10.0, well_y), Vector2(ws.x - 20.0, well_h)), Color(0.05, 0.06, 0.09, 0.90), Color(ThemeFactory.COL_GOLD_DIM, 0.40), 5)
 	var mr: Rect2 = _map_fit_rect()
 	var abs_mr := Rect2(wp + mr.position, mr.size)
+	var vn: Rect2 = _map_view_norm_rect()
 	if _map_terrain_tex != null:
-		canvas.draw_texture_rect(_map_terrain_tex, abs_mr, false)
+		var ts := Vector2(_map_terrain_tex.get_width(), _map_terrain_tex.get_height())
+		canvas.draw_texture_rect_region(_map_terrain_tex, abs_mr, Rect2(vn.position * ts, vn.size * ts))
 	else:
 		canvas.draw_rect(abs_mr, Color(0.22, 0.36, 0.22), true)
 	canvas.draw_rect(abs_mr.grow(1.0), Color(ThemeFactory.COL_GOLD_DIM, 0.55), false, 1.0)
 
-	var pw: float = float(maxi(1, sim.world.pixel_w))
-	var ph: float = float(maxi(1, sim.world.pixel_h))
-
-	# Layer 1: Resources (toggleable)
+	# Layer 1: Resources (toggleable + sub-filter)
 	if map_show_resources:
 		for rn in sim.resources:
 			if rn.qty <= 0.0: continue
-			var rpos: Vector2 = abs_mr.position + Vector2(float(rn.x) / pw * mr.size.x, float(rn.y) / ph * mr.size.y)
-			if abs_mr.has_point(rpos):
-				canvas.draw_rect(Rect2(rpos - Vector2(1.25, 1.25), Vector2(2.5, 2.5)), _map_resource_color(rn.resource_type), true)
+			if map_res_filter >= 0 and rn.resource_type != map_res_filter: continue
+			var rpos: Vector2 = _map_world_to_rect(float(rn.x), float(rn.y), abs_mr)
+			if not abs_mr.has_point(rpos): continue
+			var rcol: Color = _map_resource_color(rn.resource_type)
+			if map_res_filter >= 0:
+				canvas.draw_rect(Rect2(rpos - Vector2(3.0, 3.0), Vector2(6.0, 6.0)), Color(0.04, 0.04, 0.06, 0.90), true)
+				canvas.draw_rect(Rect2(rpos - Vector2(2.0, 2.0), Vector2(4.0, 4.0)), rcol, true)
+			else:
+				canvas.draw_rect(Rect2(rpos - Vector2(1.25, 1.25), Vector2(2.5, 2.5)), rcol, true)
 
 	# Layer 2: Buildings / houses
 	for h in sim.houses:
 		if not h.is_visible(): continue
-		var hpos: Vector2 = abs_mr.position + Vector2((float(h.x) + float(h.width) * 0.5) / pw * mr.size.x, (float(h.y) + float(h.height) * 0.5) / ph * mr.size.y)
+		var hpos: Vector2 = _map_world_to_rect(float(h.x) + float(h.width) * 0.5, float(h.y) + float(h.height) * 0.5, abs_mr)
+		if not abs_mr.has_point(hpos): continue
 		if h.owner_id == p.id:
 			canvas.draw_rect(Rect2(hpos - Vector2(3.5, 3.5), Vector2(7.0, 7.0)), Color(0.96, 0.82, 0.30), true)
 			canvas.draw_rect(Rect2(hpos - Vector2(2.5, 2.5), Vector2(5.0, 5.0)), Color(0.18, 0.80, 0.32), true)
@@ -2260,7 +2498,8 @@ func _draw_win_map(canvas: CanvasItem, font: Font, wp: Vector2, p: VendettaChara
 	# Layer 4: Castles
 	for cs in sim.castles:
 		if not cs.is_visible(): continue
-		var cpos: Vector2 = abs_mr.position + Vector2((float(cs.x) + float(cs.width) * 0.5) / pw * mr.size.x, (float(cs.y) + float(cs.height) * 0.5) / ph * mr.size.y)
+		var cpos: Vector2 = _map_world_to_rect(float(cs.x) + float(cs.width) * 0.5, float(cs.y) + float(cs.height) * 0.5, abs_mr)
+		if not abs_mr.has_point(cpos): continue
 		var fief: Fief = sim.fiefs[cs.fief_id]
 		if cs.fief_id == p.fief_id:
 			canvas.draw_rect(Rect2(cpos - Vector2(5.5, 5.5), Vector2(11.0, 11.0)), Color(0.08, 0.06, 0.02, 0.95), true)
@@ -2275,17 +2514,18 @@ func _draw_win_map(canvas: CanvasItem, font: Font, wp: Vector2, p: VendettaChara
 
 	# Layer 5: Hero waypoint path
 	if p.alive and p.moving:
-		var prev_pt: Vector2 = abs_mr.position + Vector2(p.x / pw * mr.size.x, p.y / ph * mr.size.y)
+		var prev_pt: Vector2 = _map_world_to_rect(p.x, p.y, abs_mr)
 		var pts: Array[Vector2] = [prev_pt]
 		if not p.path_x.is_empty() and p.path_x.size() == p.path_y.size():
 			for k in range(p.path_x.size()):
-				pts.append(abs_mr.position + Vector2(float(p.path_x[k]) / pw * mr.size.x, float(p.path_y[k]) / ph * mr.size.y))
+				pts.append(_map_world_to_rect(float(p.path_x[k]), float(p.path_y[k]), abs_mr))
 		else:
-			pts.append(abs_mr.position + Vector2(float(p.dir_x) / pw * mr.size.x, float(p.dir_y) / ph * mr.size.y))
+			pts.append(_map_world_to_rect(float(p.dir_x), float(p.dir_y), abs_mr))
 		var path_col := Color(0.98, 0.86, 0.36, 0.78)
 		for k in range(pts.size() - 1):
-			if abs_mr.has_point(pts[k]) or abs_mr.has_point(pts[k + 1]):
-				canvas.draw_line(pts[k], pts[k + 1], path_col, 1.2, true)
+			var seg: Array = _clip_segment_to_rect(pts[k], pts[k + 1], abs_mr)
+			if seg.size() == 2:
+				canvas.draw_line(seg[0], seg[1], path_col, 1.2, true)
 		var dest: Vector2 = pts[pts.size() - 1]
 		if abs_mr.has_point(dest):
 			canvas.draw_line(dest + Vector2(-2.5, -2.5), dest + Vector2(2.5, 2.5), path_col, 1.2, true)
@@ -2296,7 +2536,7 @@ func _draw_win_map(canvas: CanvasItem, font: Font, wp: Vector2, p: VendettaChara
 	var army_sel: bool = ij != null and ij.armee_selectionnee
 	for c in sim.characters:
 		if c.id == p.id or not c.is_visible() or c.is_projectile: continue
-		var ppos: Vector2 = abs_mr.position + Vector2(c.x / pw * mr.size.x, c.y / ph * mr.size.y)
+		var ppos: Vector2 = _map_world_to_rect(c.x, c.y, abs_mr)
 		if not abs_mr.has_point(ppos): continue
 		if c.alive and c.is_in_combat():
 			canvas.draw_arc(ppos, 3.0 + ping_phase * 5.0, 0.0, TAU, 14, Color(1.0, 0.22, 0.18, (1.0 - ping_phase) * 0.85), 1.3, true)
@@ -2309,7 +2549,7 @@ func _draw_win_map(canvas: CanvasItem, font: Font, wp: Vector2, p: VendettaChara
 
 	# Hero beacon always drawn on top (even inside a building while alive)
 	if p.alive:
-		var hero_pt: Vector2 = abs_mr.position + Vector2(p.x / pw * mr.size.x, p.y / ph * mr.size.y)
+		var hero_pt: Vector2 = _map_world_to_rect(p.x, p.y, abs_mr)
 		if abs_mr.has_point(hero_pt):
 			var h_pulse: float = fmod(t_s * 0.9, 1.0)
 			if p.is_in_combat():
@@ -2325,7 +2565,8 @@ func _draw_win_map(canvas: CanvasItem, font: Font, wp: Vector2, p: VendettaChara
 			var fief_l: Fief = sim.fiefs[cs.fief_id]
 			var fname: String = fief_l.name
 			if fname.is_empty(): continue
-			var cpos_l: Vector2 = abs_mr.position + Vector2((float(cs.x) + float(cs.width) * 0.5) / pw * mr.size.x, (float(cs.y) + float(cs.height) * 0.5) / ph * mr.size.y)
+			var cpos_l: Vector2 = _map_world_to_rect(float(cs.x) + float(cs.width) * 0.5, float(cs.y) + float(cs.height) * 0.5, abs_mr)
+			if not abs_mr.has_point(cpos_l): continue
 			var tw_f: float = font.get_string_size(fname, HORIZONTAL_ALIGNMENT_LEFT, -1, 9).x
 			var lx: float = clampf(cpos_l.x - tw_f * 0.5, abs_mr.position.x + 2.0, maxf(abs_mr.position.x + 2.0, abs_mr.end.x - tw_f - 2.0))
 			var ly: float = clampf(cpos_l.y + 14.0, abs_mr.position.y + 10.0, abs_mr.end.y - 3.0)
@@ -2335,12 +2576,20 @@ func _draw_win_map(canvas: CanvasItem, font: Font, wp: Vector2, p: VendettaChara
 	# Layer 8: Camera viewport box
 	if renderer != null:
 		var vr: Rect2 = renderer.get_view_world_rect()
-		var rpos: Vector2 = abs_mr.position + Vector2(vr.position.x / pw * mr.size.x, vr.position.y / ph * mr.size.y)
-		var rsz := Vector2(vr.size.x / pw * mr.size.x, vr.size.y / ph * mr.size.y)
-		var vrect: Rect2 = Rect2(rpos, rsz).intersection(abs_mr)
+		var rpos: Vector2 = _map_world_to_rect(vr.position.x, vr.position.y, abs_mr)
+		var rend: Vector2 = _map_world_to_rect(vr.end.x, vr.end.y, abs_mr)
+		var vrect: Rect2 = Rect2(rpos, rend - rpos).intersection(abs_mr)
 		if vrect.size.x > 0.0 and vrect.size.y > 0.0:
 			canvas.draw_rect(vrect.grow(0.5), Color(0.0, 0.0, 0.0, 0.55), false, 2.0)
 			canvas.draw_rect(vrect, Color(1.0, 0.98, 0.90, 0.95), false, 1.2)
+
+	# Zoom reset badge (visible only while zoomed in)
+	if map_zoom > 1.0:
+		var zr_rel: Rect2 = _map_zoom_reset_rect(mr)
+		var zr := Rect2(wp + zr_rel.position, zr_rel.size)
+		var z_hov: bool = _map_hover_part == "zoom_reset"
+		_boite(canvas, zr, Color(0.22, 0.18, 0.10, 0.94) if z_hov else Color(0.06, 0.07, 0.11, 0.88), ThemeFactory.COL_GOLD if z_hov else Color(ThemeFactory.COL_GOLD_DIM, 0.85), 4)
+		_texte_ombre(canvas, font, zr.position + Vector2(0.0, 12.5), "%.1f×" % map_zoom, HORIZONTAL_ALIGNMENT_CENTER, zr.size.x, 9, Color(1.0, 0.94, 0.72) if z_hov else ThemeFactory.COL_GOLD)
 
 	# 4. Bottom layer filter pills & compact legend
 	var f_labels: Array[String] = ["Resources" if en else "Ressources", "Names" if en else "Noms"]
