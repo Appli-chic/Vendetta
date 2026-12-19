@@ -897,15 +897,13 @@ func _draw_status_bars_and_action(font: Font, p: VendettaCharacter) -> void:
 	var t_ms: float = float(Time.get_ticks_msec()) / 1000.0
 	if ij.affiche("BarresStatut"):
 		# the frame: the menus' dark panel with its gold edge
-		var cadre := Rect2(2.0, by0 - 5.0, 146.0, 80.0)
-		draw_rect(cadre, Color(ThemeFactory.COL_PANEL, 0.82), true)
-		draw_rect(cadre, ThemeFactory.COL_GOLD_DIM, false, 1.0)
-		draw_rect(cadre.grow(-2.0), Color(ThemeFactory.COL_GOLD, 0.25), false, 1.0)
+		var cadre := Rect2(2.0, by0 - 5.0, 146.0, 79.0)
+		_boite(cadre, Color(ThemeFactory.COL_PANEL, 0.78), Color(ThemeFactory.COL_GOLD_DIM, 0.85), 5)
 	for si in range(4 if ij.affiche("BarresStatut") else 0):
 		var bx: float = 7.0
 		var by: float = ys[si]
 		var bw: float = 136.0
-		var bh: float = 16.0
+		var bh: float = 15.0   # 3 px between bars (the click zones keep 18)
 		var mv: float = float(maxi(1, max_v[si]))
 		var cv: float = clampf(cur_v[si], 0.0, mv)
 		var r1: float = cv / mv
@@ -913,14 +911,14 @@ func _draw_status_bars_and_action(font: Font, p: VendettaCharacter) -> void:
 		var col: Color = teintes[si]
 		if r1 <= 0.25:   # low: pulses towards red
 			col = col.lerp(Color(1.0, 0.1, 0.05), 0.35 + 0.35 * (0.5 + 0.5 * sin(t_ms * 6.0)))
-		draw_rect(Rect2(bx, by, bw, bh), Color(0.03, 0.03, 0.05, 0.92), true)   # empty groove
-		draw_rect(Rect2(bx, by, bw, 2.0), Color(0, 0, 0, 0.5), true)            # its inner shadow
+		var auto_col := Color(1.0, 0.5, 0.0)
+		_boite(Rect2(bx, by, bw, bh), Color(0.03, 0.03, 0.05, 0.9),
+			auto_col if p.auto_restore[si] else Color(0, 0, 0, 0.6), 3)   # groove
 		if r2 > r1:   # what the regeneration pool will add
-			_barre_degrade(Rect2(bx, by, bw * r2, bh), Color(col, 0.38))
+			_barre_degrade(Rect2(bx + 1.0, by + 1.0, (bw - 2.0) * r2, bh - 2.0), Color(col, 0.35))
 		if r1 > 0.0:
-			_barre_degrade(Rect2(bx, by, maxf(1.0, bw * r1), bh), col)
-		var border_col: Color = Color(1.0, 0.5, 0.0) if p.auto_restore[si] else Color(ThemeFactory.COL_GOLD_DIM, 0.9)
-		draw_rect(Rect2(bx - 1, by - 1, bw + 2, bh + 2), border_col, false, 1.0)
+			_barre_degrade(Rect2(bx + 1.0, by + 1.0, maxf(2.0, (bw - 2.0) * r1), bh - 2.0), col)
+		var border_col: Color = auto_col
 		if p.auto_restore[si]:
 			var tx: float = bx + bw * p.auto_restore_thresholds[si]
 			draw_rect(Rect2(tx, by, 2.0, bh), border_col, true)
@@ -931,20 +929,34 @@ func _draw_status_bars_and_action(font: Font, p: VendettaCharacter) -> void:
 		var act: String = p.get_action_status_text(sim)
 		if act != "":
 			var lg: float = font.get_string_size(act, HORIZONTAL_ALIGNMENT_LEFT, -1, 12).x
-			var fond := Rect2(148.0, _vp_h() - 25.0, lg + 14.0, 19.0)
-			draw_rect(fond, Color(ThemeFactory.COL_PANEL, 0.7), true)
-			draw_rect(fond, Color(ThemeFactory.COL_GOLD_DIM, 0.7), false, 1.0)
-			_texte_ombre(font, Vector2(155.0, _vp_h() - 11.0), act, HORIZONTAL_ALIGNMENT_LEFT, 480, 12, Color.WHITE)
+			_boite(Rect2(152.0, _vp_h() - 25.0, lg + 14.0, 19.0), Color(ThemeFactory.COL_PANEL, 0.72), Color(ThemeFactory.COL_GOLD_DIM, 0.7), 5)
+			_texte_ombre(font, Vector2(159.0, _vp_h() - 11.0), act, HORIZONTAL_ALIGNMENT_LEFT, 480, 12, Color.WHITE)
 
 
-## A filled bar: lighter at the top, darker below, a shine along its top
+## A filled bar: rounded, lighter at the top, a soft shine on its upper half
 func _barre_degrade(r: Rect2, col: Color) -> void:
-	var haut: Color = col.lightened(0.28)
-	var bas: Color = col.darkened(0.35)
-	draw_polygon(PackedVector2Array([r.position, Vector2(r.end.x, r.position.y), r.end, Vector2(r.position.x, r.end.y)]),
-		PackedColorArray([haut, haut, bas, bas]))
-	draw_rect(Rect2(r.position.x, r.position.y + 1.0, r.size.x, 1.0), Color(1, 1, 1, 0.35 * col.a), true)
-	draw_rect(Rect2(r.end.x - 1.0, r.position.y, 1.0, r.size.y), Color(1, 1, 1, 0.25 * col.a), true)
+	_boite(r, col.darkened(0.12), Color.TRANSPARENT, 2)
+	_boite(Rect2(r.position, Vector2(r.size.x, r.size.y * 0.5)), Color(col.lightened(0.35), 0.45 * col.a), Color.TRANSPARENT, 2)
+
+
+var _boites: Dictionary = {}
+
+## A rounded box (StyleBoxFlat), reused per colour set
+func _boite(r: Rect2, fond: Color, bord: Color, rayon: int) -> void:
+	var cle: String = "%s|%s|%d" % [fond.to_html(), bord.to_html(), rayon]
+	var sb: StyleBoxFlat = _boites.get(cle)
+	if sb == null:
+		sb = StyleBoxFlat.new()
+		sb.bg_color = fond
+		sb.set_corner_radius_all(rayon)
+		sb.anti_aliasing = true
+		if bord.a > 0.0:
+			sb.border_color = bord
+			sb.set_border_width_all(1)
+		if _boites.size() > 256:
+			_boites.clear()
+		_boites[cle] = sb
+	draw_style_box(sb, r)
 
 
 func _texte_ombre(font: Font, pos: Vector2, t: String, al: HorizontalAlignment, w: float, taille: int, col: Color) -> void:
