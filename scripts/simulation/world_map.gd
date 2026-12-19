@@ -167,6 +167,30 @@ func regrouper_biomes() -> void:
 				terrain_type[i] = t
 				libre[i] = 0
 	_lisser_biomes(2)
+	_retirer_bandes(3)
+
+
+## A biome one cell wide (both left and right, or both up and down, are
+## something else) looks like a stray line: it goes back to plain
+func _retirer_bandes(passes: int) -> void:
+	var w: int = width
+	for _p in range(passes):
+		var change: bool = false
+		for y in range(height):
+			for x in range(w):
+				var i: int = y * w + x
+				var t: int = terrain_type[i]
+				if t == T_PLAINE or not ORDRE_BIOMES.has(t):
+					continue
+				var g: bool = x > 0 and terrain_type[i - 1] == t
+				var d: bool = x < w - 1 and terrain_type[i + 1] == t
+				var h: bool = y > 0 and terrain_type[i - w] == t
+				var b: bool = y < height - 1 and terrain_type[i + w] == t
+				if (not g and not d) or (not h and not b):
+					terrain_type[i] = T_PLAINE
+					change = true
+		if not change:
+			break
 
 
 ## Majority filter: a cell joins the type held by 5+ of its 8 neighbours, which
