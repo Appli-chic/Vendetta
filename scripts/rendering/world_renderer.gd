@@ -379,12 +379,36 @@ func _clamp_cam_pos(pos: Vector2) -> Vector2:
 	return Vector2(cx, cy)
 
 
+## The MZ terrain layers built ahead, off the scene tree, by the loading
+## thread: bind_simulation then only adds them (nothing to build on the
+## main thread). Empty when the MZ sheets are missing.
+var _couches_preparees: Array[Node2D] = []
+var _couches_preparees_monde: WorldMap = null
+
+func preparer_couches_terrain(world: WorldMap) -> void:
+	if not _terrain_mz_essaye:
+		_terrain_mz_essaye = true
+		_terrain_mz = TerrainMZ.creer()
+	Chargement.etape(0.9)
+	if _terrain_mz != null:
+		_couches_preparees = _terrain_mz.creer_couches(world)
+		_couches_preparees_monde = world
+
+
 func _bake_terrain_chunks() -> void:
 	_terrain_chunks.clear()
 	for c in _couches_terrain:
 		c.queue_free()
 	_couches_terrain.clear()
 	if sim == null:
+		return
+	if _couches_preparees_monde == sim.world and not _couches_preparees.is_empty():
+		_couches_terrain = _couches_preparees   # built on the loading thread
+		_couches_preparees = []
+		_couches_preparees_monde = null
+		for c in _couches_terrain:
+			c.show_behind_parent = true
+			add_child(c)
 		return
 	if not _terrain_mz_essaye:
 		_terrain_mz_essaye = true

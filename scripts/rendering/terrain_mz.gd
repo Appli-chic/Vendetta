@@ -261,6 +261,7 @@ func creer_couches(world: WorldMap) -> Array[Node2D]:
 			if t != 0:
 				col = _formes[_masque(vis, w, h, x, y, t)]
 			couche.set_cell(Vector2i(x, y), 0, Vector2i(col, int(_lignes[t])))
+		Chargement.dans(0.9, 0.98, float(y + 1) / float(h))
 
 	return [couche, _creer_montagnes(world, vis)]
 

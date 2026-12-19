@@ -1950,7 +1950,12 @@ func _test_scenes_instantiation() -> void:
 	if gw_ps != null:
 		var gw_inst: Node = gw_ps.instantiate()
 		get_tree().root.add_child(gw_inst)
-		await get_tree().process_frame
+		# the game is prepared on a worker thread behind the loading screen
+		var attente: int = 0
+		while not gw_inst.charge and attente < 1200:
+			await get_tree().process_frame
+			attente += 1
+		_assert(gw_inst.charge, "GameWorld finishes loading behind the loading screen")
 		await get_tree().process_frame
 		_assert(gw_inst.sim != null and gw_inst.renderer != null and gw_inst.vendetta_hud != null, "GameWorld initialized sim, renderer, & vendetta_hud cleanly")
 		var vhud: VendettaHUD = gw_inst.vendetta_hud

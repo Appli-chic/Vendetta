@@ -15,15 +15,16 @@ var _tick_accum: float = 0.0
 ## writes over it ("" until then: a new dated save)
 var nom_sauvegarde: String = ""
 var _speed_mult: float = 1.0
+## false while the game is being prepared behind the loading screen
+var charge: bool = false
+signal chargement_termine
+var _ecran_chargement: EcranChargement
+var _couche_chargement: CanvasLayer
+var _erreur_chargement: String = ""   # "fatale:..." or "commencer" from the thread
 
 
 func _ready() -> void:
 	sim = GameSimulation.new()
-	sim.sfx_requested.connect(func(fn: String) -> void: VendettaAudio.play_sfx(fn, true))
-	sim.world_sfx_requested.connect(_on_world_sfx_requested)
-	sim.music_mood_changed.connect(func(mood: String, optional: bool) -> void: VendettaAudio.play_music_mood(mood, optional))
-	sim.game_ended.connect(_on_game_ended)
-	sim.log_message.connect(_on_sim_log)
 
 	renderer = WorldRenderer.new()
 	add_child(renderer)
@@ -43,12 +44,83 @@ func _ready() -> void:
 	_creer_menu_pause()
 
 	if Reseau.est_client() and Reseau.client != null:
+		_connecter_signaux_sim(0)
 		_rejoindre_partie_reseau()
+		charge = true
+		chargement_termine.emit()
 	else:
-		_launch_configured_game()
+		_charger_partie()
+
+
+## The simulation's signals reach nodes: while the loading thread runs they
+## are deferred to the main thread (flags = CONNECT_DEFERRED)
+var _signaux_sim: Array = []
+
+func _connecter_signaux_sim(flags: int) -> void:
+	for co in _signaux_sim:
+		if sim.is_connected(co[0], co[1]):
+			sim.disconnect(co[0], co[1])
+	_signaux_sim = [
+		["sfx_requested", func(fn: String) -> void: VendettaAudio.play_sfx(fn, true)],
+		["world_sfx_requested", _on_world_sfx_requested],
+		["music_mood_changed", func(mood: String, optional: bool) -> void: VendettaAudio.play_music_mood(mood, optional)],
+		["game_ended", _on_game_ended],
+		["log_message", _on_sim_log],
+	]
+	for co in _signaux_sim:
+		sim.connect(co[0], co[1], flags)
+
+
+## A new game, a scenario or a save: prepared on a worker thread (world
+## generation, castles, roads, terrain layers) behind the loading screen,
+## whose bar follows Chargement.progression; then the main thread only
+## adds the prepared nodes and binds the HUD
+func _charger_partie() -> void:
+	_couche_chargement = CanvasLayer.new()
+	_couche_chargement.layer = 20
+	add_child(_couche_chargement)
+	_ecran_chargement = EcranChargement.new()
+	var load_imgs: Array[String] = GameDB.get_loading_images()
+	if not load_imgs.is_empty():
+		_ecran_chargement.texture = vendetta_hud.composer.get_tex(load_imgs[randi() % load_imgs.size()])
+	_ecran_chargement.astuce = GameDB.get_random_tip()
+	_couche_chargement.add_child(_ecran_chargement)
+	_hud_layer.visible = false
+	vendetta_hud.process_mode = Node.PROCESS_MODE_DISABLED
+	renderer.process_mode = Node.PROCESS_MODE_DISABLED
+
+	_connecter_signaux_sim(CONNECT_DEFERRED)
+	Chargement.commencer()
+	# the loading screen is on screen before the work starts
+	await get_tree().process_frame
+	var tache: int = WorkerThreadPool.add_task(_preparer_partie, true, "Chargement de la partie")
+	while not WorkerThreadPool.is_task_completed(tache):
+		_ecran_chargement.progression = Chargement.progression
+		await get_tree().process_frame
+	WorkerThreadPool.wait_for_task_completion(tache)
+	Chargement.finir()
+	_ecran_chargement.progression = 1.0
+	_connecter_signaux_sim(0)
+
+	vendetta_hud.process_mode = Node.PROCESS_MODE_INHERIT
+	renderer.process_mode = Node.PROCESS_MODE_INHERIT
+	_hud_layer.visible = true
+	if _erreur_chargement.begins_with("fatale:"):
+		_erreur_fatale(_erreur_chargement.trim_prefix("fatale:"))
+	else:
+		_lier_partie()
 		GameConfig.heros_reseau.clear()   # only for the game the lobby started
 		if Reseau.est_hote and sim != null and sim.erreur_commencer == "":
 			Reseau.commencer(sim)
+		if sim != null:
+			# the game's own splash takes over with the same picture and fades out
+			vendetta_hud._splash_tex = _ecran_chargement.texture
+			vendetta_hud._splash_tip = _ecran_chargement.astuce
+			vendetta_hud.splash_timer = minf(vendetta_hud.splash_timer, 0.4)
+	_couche_chargement.queue_free()
+	_ecran_chargement = null
+	charge = true
+	chargement_termine.emit()
 
 
 ## A friend's game: the host's world, mirrored. The host simulates; each of its
@@ -76,7 +148,15 @@ func _rejoindre_partie_reseau() -> void:
 		VendettaAudio.play_effect_sfx(e))
 
 
-func _launch_configured_game() -> void:
+## On the loading thread: no node of the scene tree is touched here
+func _preparer_partie() -> void:
+	_erreur_chargement = _preparer_simulation()
+	if _erreur_chargement == "" and sim.erreur_commencer == "":
+		renderer.preparer_couches_terrain(sim.world)
+
+
+## The simulation for GameConfig: "" or "fatale:<message>"
+func _preparer_simulation() -> String:
 	match GameConfig.mode:
 		GameConfig.LaunchMode.CUSTOM_WORLD:
 			sim.setup_custom_world(GameConfig)
@@ -85,20 +165,21 @@ func _launch_configured_game() -> void:
 		GameConfig.LaunchMode.SCENARIO:
 			# Charger_Scenario has no error handler: a run-time error ends the program
 			if not sim.setup_scenario(GameConfig.scenario_name, GameConfig):
-				_erreur_fatale("Erreur d'exécution : le scénario %s est introuvable ou invalide." % GameConfig.scenario_name)
-				return
+				return "fatale:" + "Erreur d'exécution : le scénario %s est introuvable ou invalide." % GameConfig.scenario_name
 		GameConfig.LaunchMode.CAMPAIGN:
 			if not sim.setup_campaign(GameConfig.campaign_name, GameConfig.campaign_mission, GameConfig):
-				_erreur_fatale("Erreur d'exécution : le scénario %s est introuvable ou invalide." % GameConfig.campaign_mission)
-				return
+				return "fatale:" + "Erreur d'exécution : le scénario %s est introuvable ou invalide." % GameConfig.campaign_mission
 		GameConfig.LaunchMode.LOAD_SAVE:
 			# Charger_Sauvegarde_Monde: MsgBox ... vbCritical, then End
 			var sdata: Dictionary = SaveManager.load_world(GameConfig.save_name)
 			if sdata.is_empty() or not sim.from_save_dict(sdata):
-				_erreur_fatale("Le fichier de monde " + GameConfig.save_name + " est invalide")
-				return
+				return "fatale:" + "Le fichier de monde " + GameConfig.save_name + " est invalide"
 			nom_sauvegarde = "" if est_sauvegarde_automatique(GameConfig.save_name) else GameConfig.save_name
+	return ""
 
+
+## Main thread, once the simulation is ready
+func _lier_partie() -> void:
 	if sim.erreur_commencer != "":
 		_erreur_commencer(sim.erreur_commencer)
 		return
@@ -111,7 +192,7 @@ func _launch_configured_game() -> void:
 
 
 func _process(delta: float) -> void:
-	if sim == null:
+	if sim == null or not charge:
 		return
 	var step_dt: float = 1.0 / maxf(1.0, float(sim.speed_hz) * _speed_mult)
 	if sim.mode_reseau == GameSimulation.RESEAU_CLIENT:
@@ -139,7 +220,7 @@ func _process(delta: float) -> void:
 ## Escape: the game pauses under the menu, and comes back as it was
 ## (still paused if the pause button was down)
 func ouvrir_menu_pause() -> void:
-	if sim == null or menu_pause.visible:
+	if sim == null or not charge or menu_pause.visible:
 		return
 	_pause_avant_menu = sim.paused
 	if not Reseau.actif:   # solo only: a network game goes on for the others
@@ -288,7 +369,7 @@ func _return_to_menu() -> void:
 ## Keyboard: ClsIntTouches.Presser_Touche with the DirectInput codes of
 ## Touches.ini (confirmation and dialogue keys first, as in VB)
 func _unhandled_input(event: InputEvent) -> void:
-	if sim == null or not (event is InputEventKey) or not event.pressed:
+	if sim == null or not charge or not (event is InputEventKey) or not event.pressed:
 		return
 	var kev: InputEventKey = event
 	var ij: InterfaceJoueur = vendetta_hud.ij

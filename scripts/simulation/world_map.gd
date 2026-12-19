@@ -75,14 +75,22 @@ func generate_procedural(preset_idx: int = 0) -> void:
 					t = 0
 				terrain_type[k] = t
 			k += 1
+	Chargement.etape(0.05)
+	var total: int = 0
+	for i in range(nt + 1):
+		total += int(VB.dget(surfaces, i, 0)) + 1
+	var fait: int = 0
 	for i in range(nt + 1):
 		var s: int = int(VB.dget(surfaces, i, 0))
 		for _j in range(s + 1):
 			_faire_pousser(i)
+			fait += 1
+			Chargement.dans(0.05, 0.68, float(fait) / float(total))
 	reformer_terrain()
 	if BIOMES_COHERENTS:
 		regrouper_biomes()
 		reformer_terrain()
+	Chargement.etape(0.8)
 
 
 # ---- Coherent biomes (not in the VB game) ----------------------------------
@@ -127,7 +135,9 @@ func regrouper_biomes() -> void:
 	if compte.is_empty():
 		return
 	var elev: PackedFloat32Array = _carte_bruit(int(VB.rnd() * 1000000.0), 3.0)
+	Chargement.etape(0.71)
 	var humi: PackedFloat32Array = _carte_bruit(int(VB.rnd() * 1000000.0), 2.5)
+	Chargement.etape(0.73)
 	var libre := PackedByteArray()
 	libre.resize(n)
 	for i in range(n):
@@ -166,7 +176,9 @@ func regrouper_biomes() -> void:
 					reste -= 1
 				terrain_type[i] = t
 				libre[i] = 0
+	Chargement.etape(0.76)
 	_lisser_biomes(2)
+	Chargement.etape(0.78)
 	_retirer_bandes(3)
 
 
