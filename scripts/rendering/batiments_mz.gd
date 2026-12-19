@@ -754,11 +754,18 @@ static func _ferme(e: int, n: int, toit: Vector2i, teinte_grain: Color) -> Image
 	_meubles(c, maison.position, [[IB_SACS, Vector2i(0, 28)], [IB_TONNEAU, Vector2i(48, 30)], [IB_SAC_FARINE, Vector2i(2, 84)],
 		[IB_CAISSE, Vector2i(48, 88)]], _parmi(t, 0.0, 0.45, 4))
 	_chantier(c, maison, 4, 4, MUR_CREPI, toit, t)
-	# the field: furrows sown as soon as it is built, the grain when in stock
+	# the field: sown furrow by furrow while the farm is built, ripe grain
+	# once it is finished; in stock, the front row is reaped into sheaves
 	for y in range(3):
 		for x in range(2):
-			if e >= fini or (x + y * 2) < _parmi(t, 0.0, 1.0, 6):
-				_tuile(c, BLE if e > fini else SEMIS, Vector2i(Q + x * T, T + Q + y * T), teinte_grain)
+			var pos := Vector2i(Q + x * T, T + Q + y * T)
+			if e > fini and y == 2:
+				_tuile(c, SEMIS, pos, teinte_grain)
+				_tuile(c, FOIN, pos + Vector2i(0, 2), teinte_grain)
+			elif e >= fini:
+				_tuile(c, BLE, pos, teinte_grain)
+			elif (x + y * 2) < _parmi(t, 0.0, 1.0, 6):
+				_tuile(c, SEMIS, pos, teinte_grain)
 	if e >= fini:
 		_tuile(c, PORTE_BOIS, Vector2i(3 * T + 2, 5 * T - 50))
 		_tuile(c, FENETRE_PETITE, Vector2i(4 * T - 2, 5 * T - 82))
@@ -995,9 +1002,10 @@ static func _elevage(e: int, n: int) -> Image:
 		_tuile(c, SEAU_EAU, Vector2i(14, 64))
 	if e >= fini:
 		_tuile(c, PORTE_BOIS, Vector2i(5 * Q + 12, 4 * T - 50))
+		# one drinking at the trough as soon as it is finished, a second
+		# facing out when there are some to sell
+		_tuile(c, VACHE_GAUCHE, Vector2i(30, 44), Color.WHITE, "Vache", 3)
 		if e > fini:
-			# one drinking at the trough, one facing out
-			_tuile(c, VACHE_GAUCHE, Vector2i(30, 44), Color.WHITE, "Vache", 3)
 			_tuile(c, VACHE_FACE, Vector2i(60, 84), Color.WHITE, "Vache", 3)
 	_enclos(c, Vector2i(0, T), Vector2i(3, 3), _parmi(t, 0.0, 1.0, 8))
 	return c
@@ -1113,9 +1121,11 @@ static func _ecurie(e: int, n: int) -> Image:
 		[IB_SAC_FARINE, Vector2i(6, 92)], [FOIN, Vector2i(96, 96)], [IB_SEAU, Vector2i(54, 112)]], _parmi(t, 0.0, 0.45, 6), grange)
 	_chantier(c, grange, 3, 4, MUR_PLANCHES, TOIT_VERT, t)
 	# the paddock: trough and hay at the front, the horses behind them
-	if e > fini:
-		# (a horse fills about x 6..66, y 24..90 of its 72x96 frame)
+	# (a horse fills about x 6..66, y 24..90 of its 72x96 frame): one once
+	# it is finished, a second when there are some to sell
+	if e >= fini:
 		_tuile(c, CHEVAL_GAUCHE, Vector2i(3 * T + 18, 0), Color.WHITE, "Cheval", 3)
+	if e > fini:
 		_tuile(c, CHEVAL_FACE, Vector2i(4 * T + 12, 40), Color.WHITE, "Cheval", 3)
 	if t >= 0.3:
 		_tuile(c, SEAU_EAU, Vector2i(3 * T + 22, 3 * T - 26))
