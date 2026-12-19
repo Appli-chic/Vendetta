@@ -56,6 +56,10 @@ void fragment() {
 			col = c2.rgb;
 		}
 		col *= 1.0 + 0.04 * force_eau * sin(p.x * 0.08 + p.y * 0.06 + t * 0.8);
+		// Small sun glints, sparse, each fading in and out
+		float g = sin(p.x * 0.9 + t * 1.1 + sin(p.y * 0.3)) * sin(p.y * 1.1 - t * 0.9 + sin(p.x * 0.35));
+		float zone = smoothstep(0.3, 0.8, sin(p.x * 0.05 + t * 0.3) * sin(p.y * 0.07 - t * 0.25));  // drifting patches
+		col = mix(col, vec3(0.9, 0.97, 1.0), pow(max(g, 0.0), 40.0) * zone * 0.8 * force_eau);
 	}
 	COLOR = vec4(col, c.a) * COLOR;
 }
