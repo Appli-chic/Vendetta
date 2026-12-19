@@ -11,6 +11,9 @@ var menu_pause: MenuPause
 var _couche_menu: CanvasLayer
 var _pause_avant_menu: bool = false   # Jeu.EnPause when Escape opened the menu
 var _tick_accum: float = 0.0
+## The world save this game was loaded from or last saved to: saving again
+## writes over it ("" until then: a new dated save)
+var nom_sauvegarde: String = ""
 var _speed_mult: float = 1.0
 
 
@@ -63,6 +66,7 @@ func _launch_configured_game() -> void:
 			if sdata.is_empty() or not sim.from_save_dict(sdata):
 				_erreur_fatale("Le fichier de monde " + GameConfig.save_name + " est invalide")
 				return
+			nom_sauvegarde = GameConfig.save_name
 
 	if sim.erreur_commencer != "":
 		_erreur_commencer(sim.erreur_commencer)
@@ -173,10 +177,14 @@ func _on_game_ended(_is_victory: bool) -> void:
 func _quick_save() -> void:
 	if sim == null or sim.campagne:
 		return
-	# Enregistrer_Sauvegarde_Monde without a name: Format(Date, "dd_mm_yyyy") & "__" & Format(Time, "hh_mm")
-	var d: Dictionary = Time.get_datetime_dict_from_system()
-	var sname: String = "%02d_%02d_%04d__%02d_%02d" % [d.day, d.month, d.year, d.hour, d.minute]
+	# Enregistrer_Sauvegarde_Monde without a name: Format(Date, "dd_mm_yyyy") & "__" & Format(Time, "hh_mm"),
+	# only the first time: then the same save is written again
+	var sname: String = nom_sauvegarde
+	if sname == "":
+		var d: Dictionary = Time.get_datetime_dict_from_system()
+		sname = "%02d_%02d_%04d__%02d_%02d" % [d.day, d.month, d.year, d.hour, d.minute]
 	if sim.enregistrer_sauvegarde_monde(sname, _capture_ecran()):
+		nom_sauvegarde = sname
 		vendetta_hud.messages.ajouter_message_sauvegarde_monde()
 
 

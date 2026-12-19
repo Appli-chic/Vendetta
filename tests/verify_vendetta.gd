@@ -1495,6 +1495,41 @@ func _test_scenes_instantiation() -> void:
 		pj.max_resources_arr[1] += 3
 		_assert(pj.max_resources(1) == pj.max_resources(0) + 3.0, "Resources have their own maximum")
 		pj.max_resources_arr[1] -= 3
+		# The inventory window draws a bag holding objects (it read a "hotkey"
+		# key that inventory slots don't have, and crashed)
+		var pi: VendettaCharacter = gw_inst.sim.get_player()
+		var sauve_slot: Dictionary = pi.inventory[0].duplicate()
+		pi.inventory[0] = {"obj_idx": 0, "count": 2}
+		var dessine := [false]
+		var dessiner_inv := func() -> void:
+			vhud.windows._draw_win_inventory(vhud, ThemeDB.fallback_font, Vector2.ZERO, pi)
+			dessine[0] = true
+		vhud.draw.connect(dessiner_inv)
+		vhud.queue_redraw()
+		await get_tree().process_frame
+		await get_tree().process_frame
+		vhud.draw.disconnect(dessiner_inv)
+		_assert(dessine[0], "The inventory window draws a bag holding objects")
+		pi.inventory[0] = sauve_slot
+		# Saving again writes over the save this game was loaded from or saved to
+		var sauve_nom: String = gw_inst.nom_sauvegarde
+		var sauve_campagne: bool = gw_inst.sim.campagne
+		gw_inst.sim.campagne = false
+		gw_inst.nom_sauvegarde = "TestMemeSauvegarde"
+		gw_inst._quick_save()
+		gw_inst._quick_save()
+		_assert(gw_inst.nom_sauvegarde == "TestMemeSauvegarde" and not SaveManager.load_world("TestMemeSauvegarde").is_empty(), "Saving a loaded or saved game writes over the same save")
+		SaveManager.delete_world("TestMemeSauvegarde")
+		gw_inst.nom_sauvegarde = ""
+		var dt: Dictionary = Time.get_datetime_dict_from_system()
+		var deja: bool = not SaveManager.load_world("%02d_%02d_%04d__%02d_%02d" % [dt.day, dt.month, dt.year, dt.hour, dt.minute]).is_empty()
+		gw_inst._quick_save()
+		var nom_date: String = gw_inst.nom_sauvegarde
+		_assert(nom_date.contains("__"), "A game never saved gets a new dated save (%s)" % nom_date)
+		if nom_date != "" and not deja:   # never delete a save of the player's
+			SaveManager.delete_world(nom_date)
+		gw_inst.nom_sauvegarde = sauve_nom
+		gw_inst.sim.campagne = sauve_campagne
 		# Eating tooltips list only what a resource gives (no "+0 Énergie")
 		var g_herbes: String = VendettaWindows.gains_ressource({"gain_hp": 0.5, "gain_energy": 0.0})
 		var g_biere: String = VendettaWindows.gains_ressource({"gain_morale": 2.0})

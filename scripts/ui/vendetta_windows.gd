@@ -1429,7 +1429,7 @@ func _draw_win_inventory(canvas: CanvasItem, font: Font, wp: Vector2, p: Vendett
 			if itex != null:
 				canvas.draw_texture_rect(itex, Rect2(sp, Vector2(32, 32)), false)
 			if not use_house:
-				var hk: int = int(p.obj_hotkeys.get(oi, p.inventory[si]["hotkey"]))
+				var hk: int = int(p.obj_hotkeys.get(oi, 0))
 				if hk > 0:
 					var h_lbl: String = "(%d)" % hk if hk <= 9 else "(+)"
 					canvas.draw_string(font, sp + Vector2(2, 11), h_lbl, HORIZONTAL_ALIGNMENT_LEFT, 28, 9, Color.WHITE)
