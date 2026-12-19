@@ -13,6 +13,7 @@ var _fond: TextureRect
 var _char_creator: CharacterCreator
 var _races_modal: InfoRacesWindow
 var _options_modal: OptionsWindow
+var _multijoueur: FenetreMultijoueur
 var _help_modal: PanelContainer
 var _apropos_modal: PanelContainer
 var _barre: PanelContainer
@@ -82,6 +83,7 @@ func _build_ui() -> void:
 	_setup_panel.open_char_creator_requested.connect(_open_char_creator)
 	_setup_panel.open_races_requested.connect(_open_races_modal)
 	_setup_panel.open_options_requested.connect(_open_options_modal)
+	_setup_panel.open_multiplayer_requested.connect(_open_multijoueur)
 	_setup_panel.open_help_requested.connect(_open_help_modal)
 	_setup_panel.quit_requested.connect(_quitter)
 	_setup_panel.about_requested.connect(_open_apropos_modal)
@@ -109,6 +111,15 @@ func _build_ui() -> void:
 	_races_modal.race_choisie.connect(func(i: int) -> void: _setup_panel.choisir_race_nouveau(i))
 	add_child(_races_modal)
 	_center_modal(_races_modal)
+
+	# The lobby: host, join; a client goes into the game when the host starts
+	_multijoueur = FenetreMultijoueur.new()
+	_multijoueur.visible = false
+	_multijoueur.commencer_demande.connect(_commencer_multijoueur)
+	add_child(_multijoueur)
+	_center_modal(_multijoueur)
+	if not Reseau.monde_recu.is_connected(_on_launch_game):
+		Reseau.monde_recu.connect(_on_launch_game)
 
 	_options_modal = OptionsWindow.new()
 	_options_modal.visible = false
@@ -175,6 +186,7 @@ func _recenter_modal(p: Control) -> void:
 
 func _hide_modals() -> void:
 	_char_creator.quitter()   # Form_Unload (saves, FrmParam back)
+	_multijoueur.hide()
 	_races_modal.hide()
 	_options_modal.hide()
 	_help_modal.hide()
@@ -202,6 +214,20 @@ func _open_races_modal() -> void:
 	_hide_modals()
 	_races_modal.ouvrir(_setup_panel.param.onglet_personnage == 0, _setup_panel.param.race)
 	call_deferred("_recenter_modal", _races_modal)
+
+
+func _open_multijoueur() -> void:
+	_hide_modals()
+	_multijoueur.ouvrir(_setup_panel.param.nom)
+	call_deferred("_recenter_modal", _multijoueur)
+
+
+## The host starts: the setup screen's game, with the friends' heroes in the
+## host's team
+func _commencer_multijoueur() -> void:
+	var heros: Dictionary = SaveManager.load_character(_setup_panel.param.nom)
+	GameConfig.heros_reseau = Reseau.heros_invites(int(heros.get("equipe", 0)))
+	_setup_panel._commencer()
 
 
 func _open_options_modal() -> void:

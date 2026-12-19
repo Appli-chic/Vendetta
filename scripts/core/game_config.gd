@@ -38,6 +38,8 @@ var battle_objects: Array = [[], []]               # LstObjets(i) checked object
 
 # Player persistent character names (empty = quick default human; [0] is primary active hero)
 var selected_character_name: String = ""
+## Network game (host): the friends' hero files, placed like selected heroes
+var heros_reseau: Array[Dictionary] = []
 var selected_character_names: Array[String] = []
 var quick_hero: Dictionary = {
 	"name": "Héros",

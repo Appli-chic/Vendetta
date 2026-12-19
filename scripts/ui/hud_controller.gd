@@ -42,7 +42,38 @@ func _ready() -> void:
 	add_child(_couche_menu)
 	_creer_menu_pause()
 
-	_launch_configured_game()
+	if Reseau.est_client() and Reseau.client != null:
+		_rejoindre_partie_reseau()
+	else:
+		_launch_configured_game()
+		GameConfig.heros_reseau.clear()   # only for the game the lobby started
+		if Reseau.est_hote and sim != null and sim.erreur_commencer == "":
+			Reseau.commencer(sim)
+
+
+## A friend's game: the host's world, mirrored. The host simulates; each of its
+## ticks arrives as a delta, applied between the renderer's two positions
+func _rejoindre_partie_reseau() -> void:
+	var ancien: GameSimulation = sim
+	sim = Reseau.client.sim
+	VB.sim = sim   # the empty simulation made in _ready had taken VB.sim
+	for nom_signal in ["sfx_requested", "world_sfx_requested", "music_mood_changed", "game_ended", "log_message"]:
+		for co in ancien.get_signal_connection_list(nom_signal):
+			sim.connect(nom_signal, co["callable"])
+	Reseau.avant_delta.connect(renderer.avant_tick)
+	Reseau.apres_delta.connect(func() -> void:
+		sim.step_visuel()
+		_tick_accum = 0.0
+		if Reseau.client.monde_modifie:
+			Reseau.client.monde_modifie = false
+			renderer.bind_simulation(sim))
+	Reseau.termine.connect(func(raison: String) -> void:
+		vendetta_hud.messages.add_message(raison)
+		_return_to_menu())
+	renderer.bind_simulation(sim)
+	vendetta_hud.bind_world(sim, renderer)
+	sim.interface_joueur(0).son_effet_demande.connect(func(e: int) -> void:
+		VendettaAudio.play_effect_sfx(e))
 
 
 func _launch_configured_game() -> void:
@@ -83,6 +114,11 @@ func _process(delta: float) -> void:
 	if sim == null:
 		return
 	var step_dt: float = 1.0 / maxf(1.0, float(sim.speed_hz) * _speed_mult)
+	if sim.mode_reseau == GameSimulation.RESEAU_CLIENT:
+		# the host's ticks come as deltas (apres_delta resets the accumulator)
+		_tick_accum += minf(delta, 0.25)
+		renderer.interp_alpha = clampf(_tick_accum / step_dt, 0.0, 1.0)
+		return
 	if not sim.paused:
 		_tick_accum += minf(delta, 0.25)
 		var steps: int = 0
@@ -90,6 +126,7 @@ func _process(delta: float) -> void:
 			_tick_accum -= step_dt
 			renderer.avant_tick()
 			sim.step_tick()
+			Reseau.diffuser_tick()
 			steps += 1
 		# How far into the next tick this frame is drawn (smooth motion)
 		renderer.interp_alpha = clampf(_tick_accum / step_dt, 0.0, 1.0)
@@ -105,7 +142,8 @@ func ouvrir_menu_pause() -> void:
 	if sim == null or menu_pause.visible:
 		return
 	_pause_avant_menu = sim.paused
-	sim.paused = true
+	if sim.mode_reseau != GameSimulation.RESEAU_CLIENT:   # a client's world is the host's
+		sim.paused = true
 	vendetta_hud.radial_open = false
 	vendetta_hud.entree_bloquee = true
 	menu_pause.ouvrir(sim.campagne)
@@ -113,7 +151,7 @@ func ouvrir_menu_pause() -> void:
 
 func _fermer_menu_pause() -> void:
 	vendetta_hud.entree_bloquee = false
-	if sim != null:
+	if sim != null and sim.mode_reseau != GameSimulation.RESEAU_CLIENT:
 		sim.paused = _pause_avant_menu
 
 
@@ -224,8 +262,9 @@ func _capture_ecran() -> Image:
 
 
 func _return_to_menu() -> void:
-	if sim != null:
+	if sim != null and sim.mode_reseau != GameSimulation.RESEAU_CLIENT:
 		sim.fin_partie(GameSimulation.cfg_sav_monde_en_quittant, _capture_ecran())
+	Reseau.fermer()
 	if DisplayServer.get_name() != "headless":
 		Input.set_custom_mouse_cursor(null, Input.CURSOR_ARROW)
 		Input.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)

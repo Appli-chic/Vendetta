@@ -1899,6 +1899,10 @@ func _charger_heros(cfg) -> void:
 		var d: Dictionary = SaveManager.load_character(str(nom))
 		if not d.is_empty():
 			saves.append(d)
+	# Network game: the friends' heroes join the host's ones
+	for hr in _cfg(cfg, "heros_reseau", []):
+		if hr is Dictionary and not hr.is_empty():
+			saves.append(hr)
 	var qh = _cfg(cfg, "quick_hero", {})
 	if saves.is_empty() and principal == "" and qh is Dictionary and not qh.is_empty():
 		# No FrmParam behind this launch (tests, a scene run directly): a default hero.

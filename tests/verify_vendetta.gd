@@ -23,6 +23,7 @@ func _run_all() -> void:
 	_test_live_simulation_and_combat()
 	_test_save_roundtrip()
 	_test_reseau()
+	await _test_session_reseau()
 	_test_interface_joueur()
 	_test_messages_et_scripts()
 	_test_options_et_stastistiques()
@@ -568,6 +569,108 @@ func _test_reseau() -> void:
 					ecarts.append("%s[%d].%s" % [nom, i, k])
 	_assert(ecarts.is_empty(), "After 80 ticks the replica matches the host (%s)" % ", ".join(ecarts.slice(0, 8)))
 	_assert(cs.characters[heros_client].x == hs.characters[heros_client].x, "The client sees its hero where the host has it")
+	VB.sim = vb_avant
+
+
+## Two ENet sessions in one process (each SessionReseau has its own
+## MultiplayerAPI): lobby, start, world, deltas, orders, drop
+func _test_session_reseau() -> void:
+	print("[5a2] Network session over ENet (localhost)...")
+	var vb_avant = VB.sim
+	var sh := SessionReseau.new()
+	var sc := SessionReseau.new()
+	sh.name = "SessionHote"
+	sc.name = "SessionClient"
+	add_child(sh)
+	add_child(sc)
+	var heros_hote := VendettaCharacter.new()
+	heros_hote.init(0)
+	heros_hote.changer_race_personnage(0)
+	heros_hote.name = "HoteReseauTest"
+	var heros_ami := VendettaCharacter.new()
+	heros_ami.init(0)
+	heros_ami.changer_race_personnage(0)
+	heros_ami.name = "AmiReseauTest"
+	var port_test: int = 24690
+	_assert(sh.heberger(heros_hote.to_persistent_dict(), port_test, false) == OK, "A game can be hosted")
+	_assert(sc.rejoindre("127.0.0.1", heros_ami.to_persistent_dict(), port_test) == OK, "A friend can join by address")
+	for _i in range(120):
+		await get_tree().process_frame
+		if sh.noms.size() == 2 and sc.noms.size() == 2:
+			break
+	_assert(Array(sh.noms) == ["HoteReseauTest", "AmiReseauTest"] and Array(sc.noms) == Array(sh.noms), "Both lobbies list the host then the friend (%s / %s)" % [str(sh.noms), str(sc.noms)])
+	# the host starts: its hero (a hero file, as FrmParam selects one) and the friend's
+	SaveManager.save_character(heros_hote.to_persistent_dict(), "HoteReseauTest")
+	var noms_avant: Array[String] = GameConfig.selected_character_names.duplicate()
+	var nom_avant: String = GameConfig.selected_character_name
+	GameConfig.set_selected_characters(["HoteReseauTest"] as Array[String])
+	GameConfig.heros_reseau = sh.heros_invites(0)
+	var hs := GameSimulation.new()
+	hs.setup_custom_world(GameConfig)
+	GameConfig.heros_reseau.clear()
+	GameConfig.set_selected_characters(noms_avant)
+	GameConfig.selected_character_name = nom_avant
+	SaveManager.delete_character("HoteReseauTest")
+	var recu := [false]
+	sc.monde_recu.connect(func() -> void: recu[0] = true)
+	sh.commencer(hs)
+	var perso_ami: int = int(sh.joueurs[sh.joueurs.keys().filter(func(k): return k != 1)[0]]["perso"])
+	_assert(perso_ami >= 0 and hs.characters[perso_ami].name == "AmiReseauTest" and not hs.characters[perso_ami].is_ai, "The friend's hero is placed in the host's world, not run by the AI")
+	for _i in range(120):
+		await get_tree().process_frame
+		if recu[0]:
+			break
+	_assert(recu[0] and sc.client != null and sc.client.sim.get_player().name == "AmiReseauTest", "The friend receives the world and plays their hero")
+	# the friend orders a move; the host runs it, the friend sees it
+	var cs: GameSimulation = sc.client.sim if sc.client != null else null
+	if cs != null:
+		var depart: float = hs.characters[perso_ami].x
+		cs.cmd_perso_deplacer(perso_ami, int(cs.get_player().x) + 150, int(cs.get_player().y))
+		for _t in range(60):
+			await get_tree().process_frame
+			VB.sim = hs
+			hs.step_tick()
+			sh.diffuser_tick()
+		for _i in range(30):
+			await get_tree().process_frame
+		_assert(absf(hs.characters[perso_ami].x - depart) > 1.0, "The friend's order reaches the host (hero moved %.0f px)" % absf(hs.characters[perso_ami].x - depart))
+		_assert(cs.characters[perso_ami].x == hs.characters[perso_ami].x, "The friend sees their hero where the host has it")
+		# orders for someone else's character are refused
+		var autre: int = hs.no_perso
+		_assert(not SessionReseau.commandes_permises(hs, perso_ami, [{"c": GameSimulation.C_DEPLACER, "i": autre, "v1": 0, "v2": 0}]), "A friend cannot order the host's hero")
+	# the friend leaves: their hero plays on by itself
+	sc.fermer()
+	for _i in range(120):
+		await get_tree().process_frame
+		if sh.noms.size() == 1:
+			break
+	_assert(sh.noms.size() == 1 and hs.characters[perso_ami].is_ai, "A friend who leaves: the lobby drops them, their hero goes on as AI")
+	sh.fermer()
+	sh.queue_free()
+	sc.queue_free()
+	# A friend's game screen: the game scene takes the replica and applies the
+	# host's deltas as they come (the Reseau autoload set up as a client)
+	var hs2 := GameSimulation.new()
+	hs2.setup_custom_world(GameConfig)
+	var hote2 := Replication.Hote.new(hs2)
+	Reseau.client = Replication.Client.new(GameSimulation.new())
+	Reseau.client.initialiser(hote2.complet(), 1)
+	Reseau.actif = true
+	Reseau.est_hote = false
+	var gw_client: Node = (load("res://scenes/game_world.tscn") as PackedScene).instantiate()
+	add_child(gw_client)
+	await get_tree().process_frame
+	_assert(gw_client.sim == Reseau.client.sim and gw_client.sim.mode_reseau == GameSimulation.RESEAU_CLIENT, "A friend's game screen shows the host's world")
+	var avant_t: int = gw_client.sim.duree_partie
+	for _t in range(3):
+		VB.sim = hs2
+		hs2.step_tick()
+		Reseau._recevoir_delta(SessionReseau._compresser(hote2.delta()))
+	await get_tree().process_frame
+	_assert(gw_client.sim.duree_partie == hs2.duree_partie and gw_client.sim.duree_partie > avant_t and gw_client._tick_accum < 0.5, "The friend's screen follows the host's ticks")
+	gw_client.queue_free()
+	Reseau.fermer()
+	await get_tree().process_frame
 	VB.sim = vb_avant
 
 
@@ -1316,6 +1419,18 @@ func _test_menu_principal() -> void:
 			options_vu = b
 	_assert(quitter_vu != null and options_vu != null and quitter_vu.get_parent() == options_vu.get_parent() and quitter_vu.get_index() == options_vu.get_index() + 1, "A Quitter button sits right after Options")
 	_assert(m._setup_panel.quit_requested.is_connected(m._quitter), "Quitter quits the game (saving FrmParam first)")
+	var multi_vu: bool = false
+	for b in m._setup_panel.find_children("*", "Button", true, false):
+		if (b as Button).text == "Multijoueur":
+			multi_vu = true
+	_assert(multi_vu, "The setup screen has a Multijoueur button")
+	m._open_multijoueur()
+	await get_tree().process_frame
+	await get_tree().process_frame
+	var r_multi: Rect2 = m._multijoueur.get_global_rect()
+	_assert(m._multijoueur.visible and r_multi.size.y < m.get_viewport_rect().size.y and r_multi.size.x < m.get_viewport_rect().size.x, "The lobby opens inside the screen (%s)" % str(r_multi.size))
+	m._multijoueur.hide()
+	Reseau.ecouter_lan(false)
 	_assert(not m._setup_panel.has_signal("closed"), "FrmParam cannot be closed to another screen")
 	_assert(not m.find_children("*", "MenuBar", true, false).is_empty(), "The MDIFrmMain menu bar is there")
 	m._open_options_modal()

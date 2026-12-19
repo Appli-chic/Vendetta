@@ -11,6 +11,7 @@ signal launch_requested()
 signal open_char_creator_requested(selected_name: String)
 signal open_races_requested()
 signal open_options_requested()
+signal open_multiplayer_requested()
 signal open_help_requested()
 signal quit_requested()
 signal about_requested()
@@ -168,7 +169,8 @@ func _construire() -> void:
 	var bas := HBoxContainer.new()
 	racine.add_child(bas)
 	# Quitter: MDIFrmMain.MenuPartieQuitter as a button, next to Options
-	for d in [[_t("MenuAideRaces", "Races"), open_races_requested], [_t("MenuOptions", "Options"), open_options_requested],
+	for d in [[_t("MenuAideRaces", "Races"), open_races_requested], ["Multijoueur", open_multiplayer_requested],
+			[_t("MenuOptions", "Options"), open_options_requested],
 			[_t("MenuPartieQuitter", "Quitter"), quit_requested], [_t("MenuAide", "?"), open_help_requested]]:
 		var b := Button.new()
 		b.text = str(d[0])

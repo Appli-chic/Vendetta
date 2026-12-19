@@ -21,6 +21,7 @@ GameDB="*res://scripts/core/game_db.gd"
 AudioManager="*res://scripts/core/audio_manager.gd"
 SaveManager="*res://scripts/core/save_manager.gd"
 GameConfig="*res://scripts/core/game_config.gd"
+Reseau="*res://scripts/net/session_reseau.gd"
 
 [display]
 
