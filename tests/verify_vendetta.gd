@@ -718,12 +718,19 @@ func _test_interface_joueur() -> void:
 	# ---- windows and pause (Touches.ini scan codes)
 	ij.presser_touche(48, false, false, false, false, Rect2())
 	_assert(ij.boutons_infos[0] and ij.fenetres_visibles[0], "B (48) opens the building window")
+	ij.presser_touche(46, false, false, false, false, Rect2())
+	_assert(ij.boutons_infos[InterfaceJoueur.BOUTON_INFO_CONSTRUCTIONS] and ij.fenetres_visibles[8], "C (46) opens the Constructions window")
 	ij.presser_touche(68, false, false, false, false, Rect2())
 	_assert(sim.paused and ij.boutons_infos[7], "F10 (68) presses the pause button")
 	ij.presser_touche(68, false, false, false, false, Rect2())
 	_assert(not sim.paused, "F10 again releases the pause")
 	ij.presser_touche(57, false, false, false, false, Rect2())
-	_assert(not ij.boutons_infos[0], "Space (57) closes every window")
+	_assert(not ij.boutons_infos[0] and not ij.boutons_infos[InterfaceJoueur.BOUTON_INFO_CONSTRUCTIONS], "Space (57) closes every window")
+	p.hp = maxf(10.0, p.hp)
+	sim._commandes.clear()
+	ij.presser_touche(49, false, false, false, false, Rect2())
+	_assert(_cmds(sim, GameSimulation.C_TROUVER_CHATEAU_ENNEMI) == 1, "N (49) queues TrouverChateauEnnemi")
+	sim._commandes.clear()
 	ij.presser_touche(78, false, false, false, false, Rect2())
 	ij.presser_touche(74, false, false, false, false, Rect2())
 	ij.presser_touche(74, false, false, false, false, Rect2())
@@ -1937,7 +1944,7 @@ func _test_scenes_instantiation() -> void:
 		_assert(vhud._mouse_pos == Vector2(300.0, 300.0), "VendettaHUD tracks mouse motion in _gui_input")
 		for bi in range(9):
 			vhud.windows.toggle_info_button(bi)
-		_assert(vhud.windows.win_pos.size() == 8, "VendettaWindows has 8 window positions")
+		_assert(vhud.windows.win_pos.size() == 9, "VendettaWindows has 9 window positions")
 		vhud.open_radial_at(Vector2(512, 384), 0)
 		_assert(vhud.radial_open and vhud.radial_cat == 0, "Radial menu opened")
 		vhud.windows.open_confirmation(0)
@@ -3230,7 +3237,7 @@ func _test_scenes_instantiation() -> void:
 			vhud.ij.boutons_infos[bi] = false
 		gw_inst.sim.paused = false
 		vhud.ij.afficher_objectifs = false
-		var slot7_pt := Vector2(vhud._vp_w() - 136.0 - 7.0 * 30.0 + 12.0, 12.0)
+		var slot7_pt := Vector2(vhud._info_dock_rect().position.x - 18.0, 12.0)
 		vhud._mouse_pos = slot7_pt
 		vhud._refresh_hover_state()
 		var ev_slot7 := InputEventMouseButton.new()
@@ -3238,7 +3245,7 @@ func _test_scenes_instantiation() -> void:
 		ev_slot7.position = slot7_pt
 		ev_slot7.pressed = true
 		var slot7_hit: bool = vhud._handle_hud_button_input(ev_slot7, false, false, false)
-		_assert(not slot7_hit and vhud._info_hover_idx == -1 and not vhud.ij.boutons_infos[7] and not gw_inst.sim.paused, "Legacy top-right menu arrow (button 7) is not rendered or clickable")
+		_assert(not vhud._visible_info_ids().has(7) and not slot7_hit and vhud._info_hover_idx == -1 and not vhud.ij.boutons_infos[7] and not gw_inst.sim.paused, "Legacy top-right menu arrow (button 7) is not rendered or clickable")
 		# Even when paused via F10 (boutons_infos[7] = true), no Save/Quit dropdown handles clicks
 		vhud.ij.boutons_infos[7] = true
 		var dd_pt := Vector2(vhud._vp_w() - 346.0 + 16.0, 40.0)
@@ -3274,6 +3281,121 @@ func _test_scenes_instantiation() -> void:
 		vhud._mouse_pos = pos8 + Vector2(half_info, half_info)
 		vhud._refresh_hover_state()
 		_assert(vhud._info_hover_idx == 8, "Hovering shifted objectives button selects index 8")
+		# Constructions button (index 9) sits beside Building (0) and replaces old left-side build bar
+		var pos9: Vector2 = vhud._info_btn_pos(InterfaceJoueur.BOUTON_INFO_CONSTRUCTIONS)
+		var pos0: Vector2 = vhud._info_btn_pos(0)
+		_assert(is_equal_approx(pos0.x, pos9.x - VendettaHUD.INFO_BTN_STRIDE) and is_equal_approx(pos0.y, pos9.y), "Building button (0) sits directly left of Constructions button (9)")
+		vhud._mouse_pos = pos9 + Vector2(half_info, half_info)
+		vhud._refresh_hover_state()
+		_assert(vhud._info_hover_idx == InterfaceJoueur.BOUTON_INFO_CONSTRUCTIONS and vhud._hud_tooltip.contains("Constructions") and vhud._hud_tooltip.contains("(C)"), "Hovering Constructions button shows its tooltip with (C) (%s)" % vhud._hud_tooltip)
+		_assert(GameDB.deplacement_tooltips.size() > 12 and GameDB.deplacement_tooltips[12].contains("(N)"), "Attack nearest castle tooltip updated to (N) (%s)" % (GameDB.deplacement_tooltips[12] if GameDB.deplacement_tooltips.size() > 12 else ""))
+		var kc := InputEventKey.new()
+		kc.physical_keycode = KEY_C
+		kc.pressed = true
+		var avant_c: bool = vhud.ij.boutons_infos[InterfaceJoueur.BOUTON_INFO_CONSTRUCTIONS]
+		gw_inst._unhandled_input(kc)
+		_assert(vhud.ij.boutons_infos[InterfaceJoueur.BOUTON_INFO_CONSTRUCTIONS] != avant_c, "Key C through hud_controller toggles Constructions window")
+		gw_inst._unhandled_input(kc)
+		_assert(vhud.ij.boutons_infos[InterfaceJoueur.BOUTON_INFO_CONSTRUCTIONS] == avant_c, "Key C again restores Constructions window state")
+		# Old left-side sliding build bar coordinates do not intercept clicks
+		var old_build_pt := Vector2(14.0, 246.0)
+		var ev_old_b := InputEventMouseButton.new()
+		ev_old_b.button_index = MOUSE_BUTTON_LEFT
+		ev_old_b.position = old_build_pt
+		ev_old_b.pressed = true
+		vhud.ij.no_batiment = -1
+		_assert(not vhud._handle_hud_button_input(ev_old_b, false, false, false) and vhud.ij.no_batiment == -1, "Removed left-side build bar no longer intercepts clicks")
+		# Clicking Constructions icon opens window 8
+		var ev_cbtn := InputEventMouseButton.new()
+		ev_cbtn.button_index = MOUSE_BUTTON_LEFT
+		ev_cbtn.position = pos9 + Vector2(half_info, half_info)
+		ev_cbtn.pressed = true
+		_assert(vhud._handle_hud_button_input(ev_cbtn, false, false, false) and vhud.ij.boutons_infos[InterfaceJoueur.BOUTON_INFO_CONSTRUCTIONS] and vhud.windows.is_window_visible(8), "Clicking Constructions icon opens window 8")
+		# Render Constructions window across filters (including empty Ready state)
+		var pc8: VendettaCharacter = gw_inst.sim.get_player()
+		var c8_saved_gold: float = pc8.gold
+		var c8_saved_res: PackedFloat64Array = pc8.resources.duplicate()
+		var c8_saved_wp8: Vector2 = vhud.windows.win_pos[8]
+		var c8_saved_alive: float = pc8.hp
+		pc8.hp = maxf(10.0, pc8.hp)
+		pc8.gold = 0.0
+		for ri_c8 in range(pc8.resources.size()):
+			pc8.resources[ri_c8] = 0.0
+		vhud.windows.win_pos[8] = Vector2(200.0, 60.0)
+		var wp8: Vector2 = vhud.windows.win_pos[8]
+		var c8_dessine := [0]
+		var dessiner_c8 := func() -> void:
+			for fi_c8 in range(4):
+				vhud.windows.constructions_filter = fi_c8
+				vhud.windows.scroll_constructions = 0
+				vhud.windows._draw_win_constructions(vhud, ThemeDB.fallback_font, Vector2.ZERO, pc8)
+			vhud.windows.constructions_filter = 0
+			c8_dessine[0] += 1
+		vhud.draw.connect(dessiner_c8)
+		vhud.queue_redraw()
+		await get_tree().process_frame
+		await get_tree().process_frame
+		vhud.draw.disconnect(dessiner_c8)
+		_assert(c8_dessine[0] > 0, "Window 8 renders all construction filters cleanly")
+		# Hover row tooltip, filter pills, scrollbar & wheel scrolling
+		vhud.windows.constructions_filter = 0
+		vhud.windows.scroll_constructions = 0
+		var r0_pt: Vector2 = wp8 + Vector2(80.0, VendettaWindows.CONSTR_LIST_Y + 14.0)
+		var r0_tt: String = vhud.windows.update_hover(r0_pt, false, false)
+		_assert(not r0_tt.is_empty(), "Hovering building row in window 8 shows rich tooltip")
+		vhud.windows.handle_mouse_button(wp8 + VendettaWindows._constr_filter_rect(2).get_center(), MOUSE_BUTTON_LEFT, true, false, false)
+		_assert(vhud.windows.constructions_filter == 2 and vhud.windows.scroll_constructions == 0, "Clicking Prod. filter pill updates constructions_filter")
+		vhud.windows.handle_mouse_button(wp8 + VendettaWindows._constr_filter_rect(0).get_center(), MOUSE_BUTTON_LEFT, true, false, false)
+		var max_c8_sc: int = maxi(0, vhud.windows._constructions_list(pc8).size() - VendettaWindows.CONSTR_ROWS)
+		if max_c8_sc > 0:
+			vhud.windows.handle_mouse_button(wp8 + VendettaWindows.CONSTR_SCROLL_DOWN_RECT.get_center(), MOUSE_BUTTON_LEFT, true, false, false)
+			_assert(vhud.windows.scroll_constructions == 1, "Constructions scrollbar down increments scroll_constructions")
+			vhud.windows.handle_mouse_wheel(r0_pt, 1)
+			_assert(vhud.windows.scroll_constructions == 0, "Mouse wheel up scrolls Constructions list back up")
+			vhud.windows.handle_mouse_button(wp8 + VendettaWindows.CONSTR_SCROLL_TRACK_RECT.position + Vector2(6.0, 20.0), MOUSE_BUTTON_LEFT, true, false, false)
+			_assert(vhud.windows._dragging_scrollbar_win == 8, "LMB on Constructions scrollbar track starts drag")
+			vhud.windows.handle_mouse_motion(wp8 + Vector2(298.0, VendettaWindows.CONSTR_SCROLL_TRACK_RECT.end.y))
+			_assert(vhud.windows.scroll_constructions == max_c8_sc, "Dragging Constructions scrollbar thumb reaches end")
+			vhud.windows.handle_mouse_button(wp8 + Vector2(298.0, VendettaWindows.CONSTR_SCROLL_TRACK_RECT.end.y), MOUSE_BUTTON_LEFT, false, false, false)
+			vhud.windows.scroll_constructions = 0
+		# Live drag (clamped at TOP_HUD_SAFE_Y) & RMB reset on window 8 header
+		var c8_hdr: Vector2 = wp8 + Vector2(40.0, 18.0)
+		vhud.windows.handle_mouse_button(c8_hdr, MOUSE_BUTTON_LEFT, true, false, false)
+		_assert(vhud.windows._live_drag_win_idx == 8, "LMB on Constructions header starts live drag")
+		vhud.windows.handle_mouse_motion(Vector2(c8_hdr.x + 20.0, 0.0))
+		_assert(is_equal_approx(vhud.windows.win_pos[8].y, VendettaWindows.TOP_HUD_SAFE_Y), "Constructions window live drag clamps at TOP_HUD_SAFE_Y")
+		vhud.windows.handle_mouse_button(Vector2(c8_hdr.x + 20.0, 0.0), MOUSE_BUTTON_LEFT, false, false, false)
+		vhud.windows.handle_mouse_button(vhud.windows.win_pos[8] + Vector2(40.0, 18.0), MOUSE_BUTTON_RIGHT, true, false, false)
+		var vp_c8: Vector2 = vhud.windows._vp_size()
+		var exp_c8_reset := Vector2(clampf(VendettaWindows.DEFAULT_POS[8].x, 0.0, maxf(0.0, vp_c8.x - VendettaWindows.WIN_W)), clampf(VendettaWindows.DEFAULT_POS[8].y, VendettaWindows.TOP_HUD_SAFE_Y, maxf(VendettaWindows.TOP_HUD_SAFE_Y, vp_c8.y - VendettaWindows.WIN_H)))
+		_assert(vhud.windows.win_pos[8].is_equal_approx(exp_c8_reset), "RMB on Constructions header resets position to DEFAULT_POS[8]")
+		# Space closes window 8
+		vhud.ij.fermer_toutes_les_fenetres()
+		_assert(not vhud.windows.is_window_visible(8) and not vhud.ij.boutons_infos[InterfaceJoueur.BOUTON_INFO_CONSTRUCTIONS], "fermer_toutes_les_fenetres closes Constructions window")
+		# Picking a buildable row enters placement mode and closes window 8 automatically
+		vhud.ij.actionner_boutons_infos(InterfaceJoueur.BOUTON_INFO_CONSTRUCTIONS)
+		vhud.windows.win_pos[8] = wp8
+		pc8.gold = 100000.0
+		for ri_c8 in range(pc8.resources.size()):
+			pc8.resources[ri_c8] = pc8.get_max_ressources(ri_c8)
+		vhud.windows.constructions_filter = 1
+		vhud.windows.scroll_constructions = 0
+		var ready_list: Array[int] = vhud.windows._constructions_list(pc8)
+		_assert(not ready_list.is_empty(), "Ready filter lists buildable buildings when player has full resources")
+		if not ready_list.is_empty():
+			var pick_bt: int = ready_list[0]
+			vhud.ij.no_batiment = -1
+			vhud.windows.handle_mouse_button(wp8 + Vector2(80.0, VendettaWindows.CONSTR_LIST_Y + 14.0), MOUSE_BUTTON_LEFT, true, false, false)
+			_assert(vhud.ij.no_batiment == pick_bt and not vhud.windows.is_window_visible(8) and not vhud.ij.boutons_infos[InterfaceJoueur.BOUTON_INFO_CONSTRUCTIONS], "Clicking buildable row enters placement mode and closes Constructions window")
+			vhud.ij.no_batiment = -1
+		pc8.gold = c8_saved_gold
+		pc8.resources = c8_saved_res
+		pc8.hp = c8_saved_alive
+		vhud.windows.win_pos[8] = c8_saved_wp8
+		vhud.windows.constructions_filter = 0
+		vhud.windows.scroll_constructions = 0
+		vhud.windows._live_drag_win_idx = -1
+		vhud.windows._dragging_scrollbar_win = -1
 		# Hovering & clicking the 3px gap inside the info dock is absorbed without selecting a button
 		var info_gap_pt := Vector2(pos6.x + VendettaHUD.INFO_BTN_CELL + 1.5, VendettaHUD.INFO_BTN_Y + half_info)
 		vhud._mouse_pos = info_gap_pt

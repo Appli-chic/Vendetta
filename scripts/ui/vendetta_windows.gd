@@ -25,6 +25,7 @@ const DEFAULT_POS: Array[Vector2] = [
 	Vector2(384, 368),  # 5: Bestiary (U)
 	Vector2(64, 44),    # 6: Map (Tab)
 	Vector2(64, 44),    # 7: Objectives (F11)
+	Vector2(704, 44),   # 8: Constructions
 ]
 
 const EQUIP_SLOTS_POS: Array[Vector2] = [
@@ -74,6 +75,14 @@ const SKILLS_SCROLL_UP_RECT := Rect2(294.0, 96.0, 12.0, 16.0)
 const SKILLS_SCROLL_TRACK_RECT := Rect2(294.0, 114.0, 12.0, 224.0)
 const SKILLS_SCROLL_DOWN_RECT := Rect2(294.0, 340.0, 12.0, 16.0)
 
+const CONSTR_ROWS: int = 7
+const CONSTR_LIST_Y: float = 73.0
+const CONSTR_ROW_H: float = 35.0
+const CONSTR_SCROLL_UP_RECT := Rect2(294.0, 73.0, 12.0, 16.0)
+const CONSTR_SCROLL_TRACK_RECT := Rect2(294.0, 91.0, 12.0, 210.0)
+const CONSTR_SCROLL_DOWN_RECT := Rect2(294.0, 303.0, 12.0, 16.0)
+const CONSTR_DEMOLISH_RECT := Rect2(12.0, 330.0, 152.0, 26.0)
+
 const COL_INK: Color = Color(0.06, 0.05, 0.04, 1.0)
 const COL_ORANGE: Color = Color(1.0, 0.5, 0.0, 1.0)
 
@@ -89,8 +98,8 @@ var messages: VendettaMessages
 
 var ij: InterfaceJoueur  # player input state (ClsInterface)
 
-# BoutonsInfos 0..8 (windows 0..6, 7 = pause, 8 = objectives window 7)
-var _infos_vides: Array[bool] = [false, false, false, false, false, false, false, false, false]
+# BoutonsInfos 0..9 (windows 0..6, 7 = pause, 8 = objectives window 7, 9 = constructions window 8)
+var _infos_vides: Array[bool] = [false, false, false, false, false, false, false, false, false, false]
 var info_btn_on: Array[bool]:
 	get:
 		return ij.boutons_infos if ij != null else _infos_vides
@@ -100,6 +109,8 @@ var scroll_castle_res: int = 0
 var scroll_craft: int = 0
 var _craft_batiment: int = 0   # the building scroll_craft belongs to (instance id)
 var scroll_skills: int = 0
+var scroll_constructions: int = 0
+var constructions_filter: int = 0  # 0=All, 1=Buildable, 2=Prod./Shops, 3=Gear/Services
 
 var skills_sort_mode: int:  # CompetencesTri: 0 = none, 1 = name, 2 = value
 	get:
@@ -135,6 +146,7 @@ var _tex_confirm: Texture2D
 var _tex_action: Texture2D
 var _tex_menu: Texture2D
 var _tex_gold: Texture2D
+var _tex_demolir: Texture2D
 var _map_terrain_tex: Texture2D
 var map_expanded: bool = true
 var map_show_resources: bool = false
@@ -164,11 +176,14 @@ var _res_hover_row: int = -1
 var _res_hover_col: int = -1
 var _map_hover_part: String = ""
 var _map_hover_col: int = -1
+var _constr_hover_part: String = ""
+var _constr_hover_row: int = -1
+var _constr_hover_col: int = -1
 var _boites: Dictionary = {}
 
 
 static func _is_modern_window(wi: int) -> bool:
-	return wi == 0 or wi == 1 or wi == 2 or wi == 3 or wi == 4 or wi == 6
+	return wi == 0 or wi == 1 or wi == 2 or wi == 3 or wi == 4 or wi == 6 or wi == 8
 
 
 func win_size(wi: int) -> Vector2:
@@ -349,6 +364,7 @@ func init_assets(p_composer: AppearanceComposer) -> void:
 	_tex_action = composer.get_tex("Boutons/Action")
 	_tex_menu = composer.get_tex("Boutons/Menu")
 	_tex_gold = composer.get_tex("Ressources/Or")
+	_tex_demolir = composer.get_demolish_icon()
 
 
 func _vp_size() -> Vector2:
@@ -384,14 +400,17 @@ func bind(p_sim: GameSimulation, p_renderer: WorldRenderer, p_msgs: VendettaMess
 	map_res_filter = -1
 	_map_lmb_down = false
 	_map_panning = false
+	scroll_constructions = 0
+	constructions_filter = 0
 	_build_map_texture()
 	var vp: Vector2 = _vp_size()
-	if win_pos.size() >= 8:
+	if win_pos.size() >= 9:
 		win_pos[0] = Vector2(maxf(0.0, vp.x - WIN_W), TOP_HUD_SAFE_Y)
 		win_pos[1] = Vector2(maxf(0.0, vp.x - WIN_W), minf(368.0, maxf(TOP_HUD_SAFE_Y, vp.y - WIN_H)))
 		win_pos[3] = Vector2(64.0, minf(368.0, maxf(TOP_HUD_SAFE_Y, vp.y - WIN_H)))
 		win_pos[4] = Vector2(maxf(0.0, (vp.x - WIN_W) * 0.5), TOP_HUD_SAFE_Y)
 		win_pos[5] = Vector2(maxf(0.0, (vp.x - WIN_W) * 0.5), minf(368.0, maxf(TOP_HUD_SAFE_Y, vp.y - WIN_H)))
+		win_pos[8] = Vector2(maxf(0.0, vp.x - WIN_W), TOP_HUD_SAFE_Y)
 		clamp_to_viewport()
 
 
@@ -462,6 +481,7 @@ func is_window_visible(win_idx: int) -> bool:
 		4: return info_btn_on[4] and p.alive
 		6: return info_btn_on[6]
 		7: return info_btn_on[8] and not sim.objectives.is_empty()
+		8: return info_btn_on[9]
 	return false
 
 
@@ -499,9 +519,9 @@ func cancel_confirmation() -> void:
 
 
 func _visible_order() -> Array[int]:
-	## Exact Z/draw order from ClsInterface.Afficher: 4, 0, 1, 2, 3, 6, 7 (5 bestiary removed)
+	## Exact Z/draw order from ClsInterface.Afficher: 4, 0, 1, 2, 3, 6, 7, 8 (5 bestiary removed)
 	var out: Array[int] = []
-	for wi in [4, 0, 1, 2, 3, 6, 7]:
+	for wi in [4, 0, 1, 2, 3, 6, 7, 8]:
 		if is_window_visible(wi):
 			out.append(wi)
 	return out
@@ -537,6 +557,12 @@ func handle_mouse_motion(mpos: Vector2) -> void:
 		if is_window_visible(3):
 			var max_sk: int = maxi(0, _tab_comp().size() - SKILLS_ROWS)
 			scroll_skills = _scroll_from_y(mpos.y - win_pos[3].y, SKILLS_SCROLL_TRACK_RECT, max_sk)
+		else:
+			_dragging_scrollbar_win = -1
+	elif _dragging_scrollbar_win == 8:
+		if is_window_visible(8) and sim != null and sim.get_player() != null:
+			var max_c8: int = maxi(0, _constructions_list(sim.get_player()).size() - CONSTR_ROWS)
+			scroll_constructions = _scroll_from_y(mpos.y - win_pos[8].y, CONSTR_SCROLL_TRACK_RECT, max_c8)
 		else:
 			_dragging_scrollbar_win = -1
 	if _dragging_map_cam and is_window_visible(6):
@@ -608,6 +634,8 @@ func handle_mouse_wheel(mpos: Vector2, dir: int) -> bool:
 		scroll_castle_res = scroll_res
 	if is_window_visible(3):
 		scroll_skills = clampi(scroll_skills - dir, 0, maxi(0, _tab_comp().size() - SKILLS_ROWS))
+	if is_window_visible(8):
+		scroll_constructions = clampi(scroll_constructions - dir, 0, maxi(0, _constructions_list(p).size() - CONSTR_ROWS))
 	return true
 
 
@@ -694,7 +722,7 @@ func handle_mouse_button(mpos: Vector2, btn: int, pressed: bool, ctrl: bool, shi
 		# Common Close & Move buttons
 		if Rect2(_btn_close_pos(wi, ws.x), Vector2(24.0, 24.0)).has_point(lp):
 			if btn == MOUSE_BUTTON_LEFT:
-				toggle_info_button(8 if wi == 7 else wi)
+				toggle_info_button(8 if wi == 7 else (InterfaceJoueur.BOUTON_INFO_CONSTRUCTIONS if wi == 8 else wi))
 				sim.sfx_requested.emit(GameDB.get_click_sound())
 			return {"consumed": true, "action": ""}
 		if not _is_modern_window(wi) and Rect2(BTN_MOVE_X, BTN_MOVE_Y, 24.0, 24.0).has_point(lp):
@@ -711,6 +739,7 @@ func handle_mouse_button(mpos: Vector2, btn: int, pressed: bool, ctrl: bool, shi
 			3: _click_win_skills(lp, btn, p)
 			4: _click_win_inventory(lp, btn, ctrl, p)
 			6: _click_win_map(lp, btn, pressed, p)
+			8: _click_win_constructions(lp, btn, ctrl, p)
 		return {"consumed": true, "action": ""}
 
 	return {"consumed": false, "action": ""}
@@ -1007,6 +1036,18 @@ func position_element(nom: String, a: int, b: int) -> Vector2i:
 				var e: int = a - n_inv
 				return Vector2i(win_pos[4] + (EQUIP_SLOTS_POS[e] if e < EQUIP_SLOTS_POS.size() else Vector2.ZERO))
 			return Vector2i(win_pos[4] + _inv_grid_slot_pos(a))
+		"construire":
+			if a == 0:
+				return Vector2i(win_pos[8] + CONSTR_DEMOLISH_RECT.position)
+			var bi_idx: int = a - 1
+			if bi_idx >= 0 and bi_idx < GameDB.buildings_sorted.size() and p != null:
+				var target_bt: int = GameDB.buildings_sorted[bi_idx]
+				var cl: Array[int] = _constructions_list(p)
+				var pos_in_list: int = cl.find(target_bt)
+				var vis_row: int = pos_in_list - scroll_constructions
+				if pos_in_list >= 0 and vis_row >= 0 and vis_row < CONSTR_ROWS:
+					return Vector2i(win_pos[8] + Vector2(18.0, CONSTR_LIST_Y + float(vis_row) * CONSTR_ROW_H))
+			return Vector2i(win_pos[8] + Vector2(18.0, CONSTR_LIST_Y))
 	return Vector2i.ZERO
 
 
@@ -1208,6 +1249,9 @@ func update_hover(mpos: Vector2, alt: bool, shift: bool) -> String:
 	_res_hover_col = -1
 	_map_hover_part = ""
 	_map_hover_col = -1
+	_constr_hover_part = ""
+	_constr_hover_row = -1
+	_constr_hover_col = -1
 	current_tooltip = ""
 
 	if _live_drag_win_idx >= 0 or _map_panning:
@@ -1251,6 +1295,8 @@ func update_hover(mpos: Vector2, alt: bool, shift: bool) -> String:
 				_res_hover_part = "close"
 			elif wi == 6:
 				_map_hover_part = "close"
+			elif wi == 8:
+				_constr_hover_part = "close"
 			current_tooltip = GameDB.tr_fen("BoutonFermerEtiquette", "Fermer (espace)")
 			return current_tooltip
 		if not _is_modern_window(wi) and Rect2(BTN_MOVE_X, BTN_MOVE_Y, 24.0, 24.0).has_point(lp):
@@ -1263,6 +1309,7 @@ func update_hover(mpos: Vector2, alt: bool, shift: bool) -> String:
 			3: current_tooltip = _hover_win_skills(lp)
 			4: current_tooltip = _hover_win_inventory(lp, p, alt, shift)
 			6: current_tooltip = _hover_win_map(lp, p)
+			8: current_tooltip = _hover_win_constructions(lp, p)
 		return current_tooltip
 	return ""
 
@@ -1780,6 +1827,7 @@ func _draw_window(canvas: CanvasItem, font: Font, wi: int, wp: Vector2, p: Vende
 		4: _draw_win_inventory(canvas, font, wp, p)
 		6: _draw_win_map(canvas, font, wp, p)
 		7: _draw_win_objectives(canvas, font, wp)
+		8: _draw_win_constructions(canvas, font, wp, p)
 
 
 func _draw_chrome(canvas: CanvasItem, font: Font, wp: Vector2, title: String, zone: Rect2 = TITRE_DEFAUT) -> void:
@@ -3148,6 +3196,333 @@ func _draw_win_map(canvas: CanvasItem, font: Font, wp: Vector2, p: VendettaChara
 		for col in [Color(0.42, 1.0, 0.54), Color(0.26, 0.58, 1.0), Color(0.95, 0.18, 0.16), Color(0.96, 0.78, 0.24)]:
 			canvas.draw_circle(Vector2(lx_c, leg_y), 3.0, col)
 			lx_c += 12.0
+
+
+static func _constr_filter_rect(idx: int) -> Rect2:
+	return Rect2(14.0 + float(idx) * 74.0, 46.0, 70.0, 20.0)
+
+
+func _constructions_list(p: VendettaCharacter) -> Array[int]:
+	var out: Array[int] = []
+	for bi in GameDB.buildings_sorted:
+		if bi < 0 or bi >= GameDB.buildings.size():
+			continue
+		var bd: Dictionary = GameDB.buildings[bi]
+		match constructions_filter:
+			1:
+				if ij == null or ij.etat_bouton_construire(bi) != 1:
+					continue
+			2:
+				var is_fac: bool = bool(bd.get("is_factory", false)) or not (bd.get("crafted_objects", []) as Array).is_empty()
+				var is_srv: bool = int(bd.get("service", 0)) > 0
+				if is_fac or is_srv:
+					continue
+			3:
+				var is_fac3: bool = bool(bd.get("is_factory", false)) or not (bd.get("crafted_objects", []) as Array).is_empty()
+				var is_srv3: bool = int(bd.get("service", 0)) > 0
+				if not (is_fac3 or is_srv3):
+					continue
+		out.append(bi)
+	return out
+
+
+func format_build_tooltip(b_type: int, p: VendettaCharacter) -> String:
+	if b_type < 0 or b_type >= GameDB.buildings.size():
+		return ""
+	var bd: Dictionary = GameDB.buildings[b_type]
+	var lines: Array[String] = [str(bd.get("name", ""))]
+	var desc: String = str(bd.get("description", "")).strip_edges()
+	if not desc.is_empty():
+		lines.append(desc)
+	var f: Fief = sim.fiefs[p.fief_id] if sim != null and p.fief_id >= 0 and p.fief_id < sim.fiefs.size() else null
+	var age_idx: int = f.age if f != null else 0
+	var req_age: int = int(bd.get("age", 1)) - 1
+	if req_age > age_idx and req_age < GameDB.fief_ages.size():
+		lines.append("&(%s)" % str(GameDB.fief_ages[req_age].get("name", "")))
+	var pg: int = int(bd.get("price_gold", 0))
+	if pg > 0:
+		var pref: String = "&" if p.gold < float(pg) else ""
+		lines.append("%s%d %s" % [pref, pg, GameDB.tr_ui("EtiquetteArgent", "argent")])
+	var pr: Dictionary = bd.get("price_resources", {})
+	for rk in pr.keys():
+		var ri: int = int(rk)
+		var req: int = int(pr[rk])
+		if req <= 0 or ri < 0 or ri >= GameDB.resources.size():
+			continue
+		var have: float = p.get_resource(ri)
+		var pref: String = "&" if have < float(req) else ""
+		lines.append("%s(%d %s)" % [pref, req, str(GameDB.resources[ri].get("name", "")).to_lower()])
+	lines.append_array(VendettaHUD.lignes_fabrication(b_type, p, age_idx))
+	return "\n".join(lines)
+
+
+func _click_win_constructions(lp: Vector2, btn: int, ctrl: bool, p: VendettaCharacter) -> void:
+	if btn == MOUSE_BUTTON_LEFT:
+		for i in range(4):
+			if _constr_filter_rect(i).has_point(lp):
+				constructions_filter = i
+				scroll_constructions = 0
+				sim.sfx_requested.emit(GameDB.get_click_sound())
+				return
+		var blist: Array[int] = _constructions_list(p)
+		var max_sc: int = maxi(0, blist.size() - CONSTR_ROWS)
+		if max_sc > 0:
+			if CONSTR_SCROLL_UP_RECT.has_point(lp):
+				scroll_constructions = maxi(0, scroll_constructions - 1)
+				return
+			if CONSTR_SCROLL_DOWN_RECT.has_point(lp):
+				scroll_constructions = mini(max_sc, scroll_constructions + 1)
+				return
+			if CONSTR_SCROLL_TRACK_RECT.has_point(lp):
+				_dragging_scrollbar_win = 8
+				scroll_constructions = _scroll_from_y(lp.y, CONSTR_SCROLL_TRACK_RECT, max_sc)
+				return
+		if CONSTR_DEMOLISH_RECT.has_point(lp):
+			if ij != null and ij.etat_bouton_construire(-1) == 1:
+				ij.bouton_construire(-1, true, false, ctrl)
+				toggle_info_button(InterfaceJoueur.BOUTON_INFO_CONSTRUCTIONS)
+				sim.sfx_requested.emit(GameDB.get_click_sound())
+			return
+		scroll_constructions = clampi(scroll_constructions, 0, max_sc)
+		for row in range(CONSTR_ROWS):
+			var idx: int = row + scroll_constructions
+			if idx >= blist.size():
+				break
+			var row_r := Rect2(14.0, CONSTR_LIST_Y + float(row) * CONSTR_ROW_H, 276.0, CONSTR_ROW_H - 2.0)
+			if row_r.has_point(lp):
+				var b_type: int = blist[idx]
+				if ij != null and ij.bouton_construire(b_type, true, false, ctrl):
+					toggle_info_button(InterfaceJoueur.BOUTON_INFO_CONSTRUCTIONS)
+					sim.sfx_requested.emit(GameDB.get_click_sound())
+				return
+		if lp.y < 38.0:
+			_live_drag_win_idx = 8
+			_live_drag_offset = lp
+	elif btn == MOUSE_BUTTON_RIGHT:
+		var blist_r: Array[int] = _constructions_list(p)
+		var max_sc_r: int = maxi(0, blist_r.size() - CONSTR_ROWS)
+		scroll_constructions = clampi(scroll_constructions, 0, max_sc_r)
+		for row in range(CONSTR_ROWS):
+			var idx_r: int = row + scroll_constructions
+			if idx_r >= blist_r.size():
+				break
+			var row_rr := Rect2(14.0, CONSTR_LIST_Y + float(row) * CONSTR_ROW_H, 276.0, CONSTR_ROW_H - 2.0)
+			if row_rr.has_point(lp):
+				if ij != null:
+					ij.bouton_construire(blist_r[idx_r], false, true, ctrl)
+					toggle_info_button(InterfaceJoueur.BOUTON_INFO_CONSTRUCTIONS)
+					sim.sfx_requested.emit(GameDB.get_click_sound())
+				return
+		if lp.y < 38.0:
+			win_pos[8] = _clamp_win_pos(8, DEFAULT_POS[8])
+
+
+func _hover_win_constructions(lp: Vector2, p: VendettaCharacter) -> String:
+	var en: bool = GameDB.lang_idx == 1
+	for i in range(4):
+		if _constr_filter_rect(i).has_point(lp):
+			_constr_hover_part = "filter"
+			_constr_hover_col = i
+			match i:
+				0: return "All buildings" if en else "Tous les bâtiments"
+				1: return "Buildings you can build now" if en else "Bâtiments constructibles maintenant"
+				2: return "Resource & trade buildings" if en else "Bâtiments de production et commerce"
+				_: return "Crafting & service buildings" if en else "Bâtiments d'artisanat et services"
+	if CONSTR_DEMOLISH_RECT.has_point(lp):
+		_constr_hover_part = "demolish"
+		return GameDB.tr_iface("BoutonDemolirEtiquette", "Démolir maison (Suppr)")
+	var blist: Array[int] = _constructions_list(p)
+	var max_sc: int = maxi(0, blist.size() - CONSTR_ROWS)
+	if max_sc > 0:
+		if CONSTR_SCROLL_UP_RECT.has_point(lp):
+			_constr_hover_part = "scroll_up"
+			return ""
+		if CONSTR_SCROLL_DOWN_RECT.has_point(lp):
+			_constr_hover_part = "scroll_down"
+			return ""
+		if CONSTR_SCROLL_TRACK_RECT.has_point(lp):
+			_constr_hover_part = "scroll_track"
+			return ""
+	scroll_constructions = clampi(scroll_constructions, 0, max_sc)
+	for row in range(CONSTR_ROWS):
+		var idx: int = row + scroll_constructions
+		if idx >= blist.size():
+			break
+		var row_r := Rect2(14.0, CONSTR_LIST_Y + float(row) * CONSTR_ROW_H, 276.0, CONSTR_ROW_H - 2.0)
+		if row_r.has_point(lp):
+			_constr_hover_part = "row"
+			_constr_hover_row = row
+			return format_build_tooltip(blist[idx], p)
+	if lp.y < 38.0:
+		_constr_hover_part = "header"
+	return ""
+
+
+static func _draw_cropped_build_icon(canvas: CanvasItem, tex: Texture2D, dst: Rect2, mod: Color = Color.WHITE) -> void:
+	if tex == null:
+		return
+	var tw: float = tex.get_width()
+	var th: float = tex.get_height()
+	if tw >= 28.0 and th >= 56.0:
+		canvas.draw_texture_rect_region(tex, dst, Rect2(3.0, 31.0, 22.0, 22.0), mod)
+	elif tw >= 28.0 and th >= 28.0:
+		canvas.draw_texture_rect_region(tex, dst, Rect2(3.0, 3.0, 22.0, 22.0), mod)
+	else:
+		canvas.draw_texture_rect(tex, dst, false, mod)
+
+
+func _draw_win_constructions(canvas: CanvasItem, font: Font, wp: Vector2, p: VendettaCharacter) -> void:
+	var en: bool = GameDB.lang_idx == 1
+	var blist: Array[int] = _constructions_list(p)
+	var max_sc: int = maxi(0, blist.size() - CONSTR_ROWS)
+	scroll_constructions = clampi(scroll_constructions, 0, max_sc)
+	var is_live_drag: bool = _live_drag_win_idx == 8
+
+	var buildable_total: int = 0
+	for bi in GameDB.buildings_sorted:
+		if ij != null and ij.etat_bouton_construire(bi) == 1:
+			buildable_total += 1
+
+	# 1. Outer dark-slate & gold frame with soft drop shadow
+	_boite(canvas, Rect2(wp + Vector2(2.0, 3.0), Vector2(WIN_W, WIN_H)), Color(0.0, 0.0, 0.0, 0.35), Color.TRANSPARENT, 7)
+	_boite(canvas, Rect2(wp, Vector2(WIN_W, WIN_H)), Color(ThemeFactory.COL_PANEL, 0.94), ThemeFactory.COL_GOLD if is_live_drag else Color(ThemeFactory.COL_GOLD_DIM, 0.95), 6)
+
+	# 2. Header band: title, count & close button (drag anywhere empty to move)
+	var header_bg: Color = Color(0.10, 0.11, 0.17, 0.92) if (is_live_drag or _constr_hover_part == "header") else Color(0.06, 0.07, 0.11, 0.85)
+	_boite(canvas, Rect2(wp + Vector2(1.0, 1.0), Vector2(WIN_W - 2.0, 37.0)), header_bg, Color.TRANSPARENT, 5)
+	canvas.draw_line(wp + Vector2(8.0, 38.0), wp + Vector2(WIN_W - 8.0, 38.0), Color(ThemeFactory.COL_GOLD_DIM, 0.55), 1.0)
+	_texte_ombre(canvas, font, wp + Vector2(12.0, 24.0), "Constructions", HORIZONTAL_ALIGNMENT_LEFT, 206.0, 13, ThemeFactory.COL_GOLD)
+	_texte_ombre(canvas, font, wp + Vector2(220.0, 23.0), "%d" % blist.size(), HORIZONTAL_ALIGNMENT_RIGHT, 60.0, 10, ThemeFactory.COL_TEXT_DIM)
+	_draw_modern_close_btn(canvas, Rect2(wp + _btn_close_pos(8), Vector2(24.0, 24.0)), _constr_hover_part == "close")
+
+	# 3. Filter pill bar (y = 43..69)
+	_boite(canvas, Rect2(wp + Vector2(10.0, 43.0), Vector2(300.0, 26.0)), Color(0.06, 0.07, 0.11, 0.78), Color(ThemeFactory.COL_GOLD_DIM, 0.35), 4)
+	var f_lbls: Array[String] = [
+		"All" if en else "Tous",
+		"Ready" if en else "Dispo",
+		"Prod.",
+		"Gear" if en else "Objets",
+	]
+	for i in range(4):
+		var fr_rel: Rect2 = _constr_filter_rect(i)
+		var fr := Rect2(wp + fr_rel.position, fr_rel.size)
+		var f_on: bool = constructions_filter == i
+		var f_hov: bool = _constr_hover_part == "filter" and _constr_hover_col == i
+		var f_bg: Color = (Color(0.26, 0.20, 0.10, 0.96) if f_on else Color(0.16, 0.18, 0.26, 0.95)) if f_hov else (Color(0.18, 0.14, 0.07, 0.94) if f_on else Color(0.08, 0.09, 0.14, 0.90))
+		var f_bd: Color = ThemeFactory.COL_GOLD if (f_on or f_hov) else Color(0.28, 0.30, 0.40, 0.78)
+		var f_fg: Color = Color(1.0, 0.94, 0.72) if (f_on or f_hov) else ThemeFactory.COL_TEXT_DIM
+		_boite(canvas, fr, f_bg, f_bd, 3)
+		_texte_ombre(canvas, font, fr.position + Vector2(0.0, 14.0), f_lbls[i], HORIZONTAL_ALIGNMENT_CENTER, fr.size.x, 9, f_fg)
+
+	# 4. Recessed building list well (y = 71..323)
+	_boite(canvas, Rect2(wp + Vector2(10.0, 71.0), Vector2(300.0, 252.0)), Color(0.06, 0.07, 0.11, 0.72), Color(ThemeFactory.COL_GOLD_DIM, 0.35), 5)
+	if blist.is_empty():
+		_texte_ombre(canvas, font, wp + Vector2(18.0, 188.0), "No buildable buildings" if en else "Aucun bâtiment constructible", HORIZONTAL_ALIGNMENT_CENTER, 284.0, 10, ThemeFactory.COL_TEXT_DIM)
+		if constructions_filter == 1:
+			_texte_ombre(canvas, font, wp + Vector2(18.0, 206.0), "Gather resources or switch filter" if en else "Récoltez des ressources ou changez le filtre", HORIZONTAL_ALIGNMENT_CENTER, 284.0, 9, Color(0.62, 0.64, 0.72, 0.78))
+	else:
+		var f: Fief = sim.fiefs[p.fief_id] if sim != null and p.fief_id >= 0 and p.fief_id < sim.fiefs.size() else null
+		var age_idx: int = f.age if f != null else 0
+		for row in range(CONSTR_ROWS):
+			var idx: int = row + scroll_constructions
+			if idx >= blist.size():
+				break
+			var b_type: int = blist[idx]
+			var bd: Dictionary = GameDB.buildings[b_type]
+			var etat: int = ij.etat_bouton_construire(b_type) if ij != null else 0
+			var ry: float = CONSTR_LIST_Y + float(row) * CONSTR_ROW_H
+			var row_r := Rect2(wp + Vector2(14.0, ry), Vector2(276.0, CONSTR_ROW_H - 2.0))
+			var is_hov: bool = _constr_hover_part == "row" and _constr_hover_row == row
+
+			if is_hov and etat == 1:
+				_boite(canvas, row_r, Color(0.24, 0.19, 0.09, 0.90), ThemeFactory.COL_GOLD, 4)
+			elif is_hov:
+				_boite(canvas, row_r, Color(0.15, 0.17, 0.24, 0.85), Color(0.42, 0.44, 0.56, 0.75), 4)
+			elif row % 2 == 1:
+				_boite(canvas, row_r, Color(1.0, 1.0, 1.0, 0.025), Color.TRANSPARENT, 4)
+
+			# Icon frame + cropped full-color building icon
+			var icon_box := Rect2(wp + Vector2(18.0, ry + 3.5), Vector2(26.0, 26.0))
+			var icon_bd: Color = ThemeFactory.COL_GOLD if (etat == 1 and is_hov) else (Color(ThemeFactory.COL_GOLD_DIM, 0.85) if etat == 1 else (Color(0.28, 0.30, 0.40, 0.75) if etat == 0 else Color(0.20, 0.20, 0.26, 0.65)))
+			var icon_mod: Color = Color.WHITE if etat == 1 else (Color(0.75, 0.75, 0.80, 0.50) if etat == 0 else Color(0.55, 0.55, 0.62, 0.34))
+			_boite(canvas, icon_box, Color(0.05, 0.06, 0.09, 0.92), icon_bd, 4)
+			if composer != null:
+				_draw_cropped_build_icon(canvas, composer.get_building_icon(b_type), Rect2(icon_box.position + Vector2(2.0, 2.0), Vector2(22.0, 22.0)), icon_mod)
+
+			# Building name
+			var nm_col: Color = (Color(1.0, 0.94, 0.72) if is_hov else ThemeFactory.COL_TEXT) if etat == 1 else (Color(0.68, 0.70, 0.78, 0.88) if etat == 0 else Color(0.50, 0.52, 0.60, 0.72))
+			_texte_ombre(canvas, font, wp + Vector2(50.0, ry + 13.0), str(bd.get("name", "")), HORIZONTAL_ALIGNMENT_LEFT, 192.0, 11, nm_col)
+
+			# Inline cost / status line
+			var cy: float = ry + 27.0
+			var req_age: int = int(bd.get("age", 1)) - 1
+			if etat == 2 and req_age >= 0 and req_age < GameDB.fief_ages.size():
+				_texte_ombre(canvas, font, wp + Vector2(50.0, cy), str(GameDB.fief_ages[req_age].get("name", "")), HORIZONTAL_ALIGNMENT_LEFT, 232.0, 9, Color(0.95, 0.48, 0.36))
+			elif bool(bd.get("emperor_only", false)) and not p.emperor:
+				_texte_ombre(canvas, font, wp + Vector2(50.0, cy), "Emperor required" if en else "Empereur requis", HORIZONTAL_ALIGNMENT_LEFT, 232.0, 9, Color(0.95, 0.62, 0.36))
+			else:
+				var cx: float = wp.x + 50.0
+				var max_cx: float = wp.x + (236.0 if (is_hov and etat == 1) else 284.0)
+				var any_cost: bool = false
+				var pg: int = int(bd.get("price_gold", 0))
+				if pg > 0:
+					any_cost = true
+					var g_ok: bool = p.gold >= float(pg)
+					var g_txt: String = "%d" % pg
+					if _tex_gold != null:
+						canvas.draw_texture_rect(_tex_gold, Rect2(cx, wp.y + cy - 9.0, 11.0, 11.0), false, Color.WHITE if g_ok else Color(1.0, 0.72, 0.72, 0.85))
+						cx += 13.0
+					var g_col: Color = Color(0.96, 0.82, 0.36) if g_ok else Color(1.0, 0.45, 0.42)
+					_texte_ombre(canvas, font, Vector2(cx, wp.y + cy), g_txt, HORIZONTAL_ALIGNMENT_LEFT, 60.0, 9, g_col)
+					cx += font.get_string_size(g_txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 9).x + 8.0
+				var pr: Dictionary = bd.get("price_resources", {})
+				var r_keys: Array = pr.keys()
+				r_keys.sort()
+				for rk in r_keys:
+					var ri: int = int(rk)
+					var req: int = int(pr[rk])
+					if req <= 0 or ri < 0 or ri >= GameDB.resources.size():
+						continue
+					any_cost = true
+					var r_txt: String = "%d" % req
+					var r_w: float = 13.0 + font.get_string_size(r_txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 9).x + 7.0
+					if cx + r_w > max_cx:
+						_texte_ombre(canvas, font, Vector2(cx, wp.y + cy), "…", HORIZONTAL_ALIGNMENT_LEFT, 16.0, 9, ThemeFactory.COL_TEXT_DIM)
+						break
+					var r_ok: bool = p.get_resource(ri) >= float(req)
+					if composer != null:
+						var rtex: Texture2D = composer.get_resource_icon(ri)
+						if rtex != null:
+							canvas.draw_texture_rect(rtex, Rect2(cx, wp.y + cy - 9.0, 11.0, 11.0), false, Color.WHITE if r_ok else Color(1.0, 0.72, 0.72, 0.85))
+							cx += 13.0
+					var r_col: Color = Color(0.86, 0.88, 0.94) if r_ok else Color(1.0, 0.45, 0.42)
+					_texte_ombre(canvas, font, Vector2(cx, wp.y + cy), r_txt, HORIZONTAL_ALIGNMENT_LEFT, 48.0, 9, r_col)
+					cx += font.get_string_size(r_txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 9).x + 7.0
+				if not any_cost:
+					_texte_ombre(canvas, font, Vector2(cx, wp.y + cy), "Free" if en else "Gratuit", HORIZONTAL_ALIGNMENT_LEFT, 120.0, 9, Color(0.46, 0.88, 0.56))
+
+			# Right-edge action hint on hover when buildable
+			if is_hov and etat == 1:
+				var tag_r := Rect2(row_r.end.x - 46.0, row_r.position.y + 8.0, 40.0, 17.0)
+				_boite(canvas, tag_r, Color(0.32, 0.24, 0.10, 0.95), ThemeFactory.COL_GOLD, 3)
+				_texte_ombre(canvas, font, tag_r.position + Vector2(0.0, 12.0), "Build" if en else "Placer", HORIZONTAL_ALIGNMENT_CENTER, tag_r.size.x, 9, Color(1.0, 0.94, 0.72))
+
+		_draw_modern_scrollbar(canvas, wp, scroll_constructions, blist.size(), CONSTR_ROWS, _dragging_scrollbar_win == 8,
+			CONSTR_SCROLL_UP_RECT, CONSTR_SCROLL_TRACK_RECT, CONSTR_SCROLL_DOWN_RECT, _constr_hover_part)
+
+	# 5. Bottom footer: Demolish button + ready counter
+	var can_demolish: bool = ij != null and ij.etat_bouton_construire(-1) == 1
+	var dem_r := Rect2(wp + CONSTR_DEMOLISH_RECT.position, CONSTR_DEMOLISH_RECT.size)
+	var dem_hov: bool = _constr_hover_part == "demolish"
+	var dem_bg: Color = (Color(0.34, 0.13, 0.13, 0.96) if dem_hov else Color(0.24, 0.10, 0.10, 0.92)) if can_demolish else Color(0.08, 0.09, 0.13, 0.75)
+	var dem_bd: Color = (ThemeFactory.COL_GOLD if dem_hov else Color(0.86, 0.34, 0.30, 0.85)) if can_demolish else Color(0.24, 0.26, 0.34, 0.60)
+	var dem_fg: Color = (Color(1.0, 0.92, 0.86) if dem_hov else Color(0.98, 0.76, 0.72)) if can_demolish else Color(0.46, 0.48, 0.56, 0.78)
+	_boite(canvas, dem_r, dem_bg, dem_bd, 4)
+	_draw_cropped_build_icon(canvas, _tex_demolir, Rect2(dem_r.position + Vector2(6.0, 4.0), Vector2(18.0, 18.0)), Color.WHITE if can_demolish else Color(0.55, 0.55, 0.62, 0.42))
+	_texte_ombre(canvas, font, dem_r.position + Vector2(28.0, 17.0), "Demolish" if en else "Démolir maison", HORIZONTAL_ALIGNMENT_LEFT, dem_r.size.x - 32.0, 10, dem_fg)
+
+	var ready_txt: String = ("%d / %d ready" if en else "%d / %d dispo") % [buildable_total, GameDB.buildings_sorted.size()]
+	_texte_ombre(canvas, font, wp + Vector2(170.0, 347.0), ready_txt, HORIZONTAL_ALIGNMENT_RIGHT, 136.0, 10, ThemeFactory.COL_GOLD if buildable_total > 0 else ThemeFactory.COL_TEXT_DIM)
 
 
 ## Afficher_InfosObjectifs: line i at y = 96 + 24 * i; every line but the

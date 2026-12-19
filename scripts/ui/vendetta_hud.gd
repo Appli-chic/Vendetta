@@ -43,9 +43,7 @@ var _hud_tooltip: String = ""
 
 # Auto-hiding Left Bars slide fractions (0.0 = visible, 1.0 = tucked offscreen)
 var _depl_slide: float = 1.0
-var _build_slide: float = 1.0
 var _depl_hover_idx: int = -1
-var _build_hover_idx: int = -1
 var _info_hover_idx: int = -1
 var _bar_hover_idx: int = -1
 var _hotbar_hover_idx: int = -1
@@ -200,18 +198,20 @@ func _demander_sauvegarde_monde() -> void:
 ## Definir_Bouton*Position* of ClsInterface (screen coordinates of the
 ## element's top-left corner) and info_centre (centre of info button a).
 func _visible_info_ids() -> Array[int]:
-	var ids: Array[int] = [0, 1, 2, 3, 4, 6]
+	var ids: Array[int] = [InterfaceJoueur.BOUTON_INFO_CONSTRUCTIONS, 0, 1, 2, 3, 4, 6]
 	if ij != null and ij.afficher_objectifs:
 		ids.append(8)
 	return ids
 
 
 func _info_btn_pos(ii: int) -> Vector2:
-	var slot: int = ii
-	if ii > 5:
-		slot -= 1
-	if ii > 7:
-		slot -= 1
+	var slot: int = 0
+	if ii != InterfaceJoueur.BOUTON_INFO_CONSTRUCTIONS:
+		slot = ii + 1
+		if ii > 5:
+			slot -= 1
+		if ii > 7:
+			slot -= 1
 	var right_margin: float = 90.0 if InterfaceJoueur.afficher_fps else 10.0
 	var slot0_x: float = _vp_w() - right_margin - 4.0 - INFO_BTN_CELL
 	return Vector2(slot0_x - float(slot) * INFO_BTN_STRIDE, INFO_BTN_Y)
@@ -251,7 +251,9 @@ func position_element(nom: String, a: int, b: int) -> Vector2i:
 		"info_centre":
 			return Vector2i(_info_btn_pos(a) + Vector2(INFO_BTN_CELL * 0.5, INFO_BTN_CELL * 0.5))
 		"construire":
-			return Vector2i(int(_build_offset_x()) + (a % 3) * 28, 232 + (a / 3) * 28)
+			if windows != null and windows.is_window_visible(8):
+				return windows.position_element("construire", a, b)
+			return Vector2i(_info_btn_pos(InterfaceJoueur.BOUTON_INFO_CONSTRUCTIONS))
 	return windows.position_element(nom, a, b)
 
 
@@ -316,10 +318,6 @@ func _depl_offset_x(army_selected: bool) -> float:
 	return lerp(0.0, -52.0, 0.0 if army_selected else _depl_slide)
 
 
-func _build_offset_x() -> float:
-	return lerp(0.0, -80.0, _build_slide)
-
-
 ## The 24 px cursors of Curseurs/ArrowCursor, enlarged by the interface scale
 ## (the OS draws hardware cursors at screen pixels, not interface pixels)
 func _build_hw_cursors(echelle: float) -> void:
@@ -367,7 +365,6 @@ func _effacer_survol() -> void:
 	_hud_tooltip = ""
 	_world_tooltip = ""
 	_depl_hover_idx = -1
-	_build_hover_idx = -1
 	_info_hover_idx = -1
 	_bar_hover_idx = -1
 	_hotbar_hover_idx = -1
@@ -388,13 +385,10 @@ func _process(delta: float) -> void:
 	if ij != null and sim != null:
 		ij.verifier_armee()
 	var army_sel: bool = ij != null and ij.armee_selectionnee
-	# Deplacer_BoutonsDeplacement / Deplacer_BoutonsConstruire: out while the
-	# cursor is on one of the buttons (or the army is selected / a script forces it)
-	# MasquerAutoBoutons*: without it the buttons stay out (no slide)
+	# Deplacer_BoutonsDeplacement: out while the cursor is on one of the buttons
+	# (or the army is selected). MasquerAutoBoutonsDeplacement off keeps them out.
 	var want_depl: bool = army_sel or _depl_hover_idx >= 0 or not InterfaceJoueur.masquer_auto_boutons_deplacement
-	var want_build: bool = _build_hover_idx >= 0 or (ij != null and ij.forcer_curseur_sur_bouton_construire) or not InterfaceJoueur.masquer_auto_boutons_construire
 	_depl_slide = move_toward(_depl_slide, 0.0 if want_depl else 1.0, delta * 5.0)
-	_build_slide = move_toward(_build_slide, 0.0 if want_build else 1.0, delta * 5.0)
 	if entree_bloquee:
 		_effacer_survol()
 	else:
@@ -407,7 +401,6 @@ func _refresh_hover_state() -> void:
 	_hud_tooltip = ""
 	_world_tooltip = ""
 	_depl_hover_idx = -1
-	_build_hover_idx = -1
 	_info_hover_idx = -1
 	_bar_hover_idx = -1
 	_hotbar_hover_idx = -1
@@ -467,17 +460,6 @@ func _refresh_hover_state() -> void:
 		return
 
 	if not hud_hidden:
-		# Build Bar (left mid)
-		var bx_off: float = _build_offset_x()
-		for bi in range(_build_list.size() if ij.affiche("BoutonsConstruire") else 0):
-			var col: int = bi % 3
-			var row: int = bi / 3
-			var bp := Vector2(bx_off + float(col * 28), 232.0 + float(row * 28))
-			if Rect2(bp, Vector2(28, 28)).has_point(_mouse_pos):
-				_build_hover_idx = bi
-				_hud_tooltip = _get_build_tooltip(bi, p)
-				_cur_cursor = 0
-				return
 		# Deplacement Bar (left top)
 		var dx_off: float = _depl_offset_x(army_sel)
 		var depl_affiche: bool = ij.affiche("BoutonsDeplacement")
@@ -695,15 +677,6 @@ func _handle_hud_button_input(mb: InputEventMouseButton, ctrl: bool, shift: bool
 		if _info_dock_rect().has_point(mb.position):
 			return true
 
-	# Build buttons
-	var bx_off: float = _build_offset_x()
-	for bi in range(_build_list.size() if ij.affiche("BoutonsConstruire") else 0):
-		if Rect2(bx_off + float((bi % 3) * 28), 232.0 + float((bi / 3) * 28), 28.0, 28.0).has_point(mb.position):
-			if clic:
-				_spawn_click_fx(mb.position)
-				ij.bouton_construire(_build_list[bi], gauche, droit, ctrl)
-			return true
-
 	# Movement buttons (0 and 1 act when the left button is released on them)
 	var dx_off: float = _depl_offset_x(ij.armee_selectionnee)
 	var depl_affiche: bool = ij.affiche("BoutonsDeplacement")
@@ -777,6 +750,8 @@ func _is_depl_btn_visible(di: int, p: VendettaCharacter) -> bool:
 
 
 func _get_info_tooltip(ii: int) -> String:
+	if ii == InterfaceJoueur.BOUTON_INFO_CONSTRUCTIONS:
+		return "Constructions Window (C)" if GameDB.lang_idx == 1 else "Fenêtre Constructions (C)"
 	if ii >= 0 and ii < GameDB.infos_tooltips.size():
 		return GameDB.infos_tooltips[ii]
 	return ""
@@ -795,31 +770,9 @@ func _get_depl_tooltip(di: int, p: VendettaCharacter) -> String:
 func _get_build_tooltip(bi: int, p: VendettaCharacter) -> String:
 	if bi == 0:
 		return GameDB.tr_iface("BoutonDemolirEtiquette", "Démolir maison (Suppr)")
-	var b_type: int = _build_list[bi]
-	var bd: Dictionary = GameDB.buildings[b_type]
-	var lines: Array[String] = [str(bd.get("name", ""))]
-	var desc: String = str(bd.get("description", "")).strip_edges()
-	if not desc.is_empty(): lines.append(desc)
-	var f: Fief = sim.fiefs[p.fief_id] if p.fief_id >= 0 and p.fief_id < sim.fiefs.size() else null
-	var age_idx: int = f.age if f != null else 0
-	var req_age: int = int(bd.get("age", 1)) - 1
-	if req_age > age_idx and req_age < GameDB.fief_ages.size():
-		lines.append("&(%s)" % str(GameDB.fief_ages[req_age].get("name", "")))
-	var pg: int = int(bd.get("price_gold", 0))
-	if pg > 0:
-		var pref: String = "&" if p.gold < float(pg) else ""
-		lines.append("%s%d %s" % [pref, pg, GameDB.tr_ui("EtiquetteArgent", "argent")])
-	var pr: Dictionary = bd.get("price_resources", {})
-	for rk in pr.keys():
-		var ri: int = int(rk)
-		var req: int = int(pr[rk])
-		if req <= 0:
-			continue   # PrixRessources(i) = 0: nothing asked
-		var have: float = p.get_resource(ri)
-		var pref: String = "&" if have < float(req) else ""
-		lines.append("%s(%d %s)" % [pref, req, str(GameDB.resources[ri].get("name", "")).to_lower()])
-	lines.append_array(lignes_fabrication(b_type, p, age_idx))
-	return "\n".join(lines)
+	if bi < 0 or bi >= _build_list.size():
+		return ""
+	return windows.format_build_tooltip(_build_list[bi], p)
 
 
 ## What a building makes (not in VB's tooltip): each object with what it
@@ -884,8 +837,6 @@ func _draw() -> void:
 	_draw_hotbar_and_temp_effects(font, p)
 	if ij.affiche("BoutonsDeplacement"):
 		_draw_deplacement_bar(font, p, army_sel)
-	if ij.affiche("BoutonsConstruire"):
-		_draw_build_bar(p)
 	if InterfaceJoueur.afficher_message_mode_auto and p.is_ai:  # Afficher_ModeAuto
 		VendettaMessages.afficher_texte(self, font, _ancrer(InterfaceJoueur.mode_auto_position), GameDB.tr_iface("MessageModeAutoMessage", "Mode#Auto"), InterfaceJoueur.mode_auto_couleur)
 	_draw_info_buttons()
@@ -1663,20 +1614,6 @@ func _draw_deplacement_bar(font: Font, p: VendettaCharacter, army_sel: bool) -> 
 			draw_string(font, Vector2(56.0 + dx_off, 96.0), "Nb:%d" % p.soldiers_count, HORIZONTAL_ALIGNMENT_LEFT, 48, 10, Color.WHITE)
 
 
-func _draw_build_bar(p: VendettaCharacter) -> void:
-	var bx_off: float = _build_offset_x()
-	var f: Fief = sim.fiefs[p.fief_id] if p.fief_id >= 0 and p.fief_id < sim.fiefs.size() else null
-	var age_idx: int = f.age if f != null else 0
-	for bi in range(_build_list.size()):
-		var pos := Vector2(bx_off + float((bi % 3) * 28), 232.0 + float((bi / 3) * 28))
-		if bi == 0:
-			VendettaWindows._draw_sprite(self, _tex_demolir, pos, 0, ij.etat_bouton_construire(-1), 28, 28)
-		else:
-			var b_type: int = _build_list[bi]
-			var row: int = ij.etat_bouton_construire(b_type)
-			VendettaWindows._draw_sprite(self, composer.get_building_icon(b_type), pos, 0, row, 28, 28)
-
-
 func _draw_info_buttons() -> void:
 	if not ij.affiche("BoutonsInfos"):
 		return
@@ -1956,6 +1893,35 @@ static func _draw_info_icon(canvas: CanvasItem, ii: int, r: Rect2, hovered: bool
 			canvas.draw_line(c + Vector2(0.8 * s, -1.8 * s), c + Vector2(4.2 * s, -1.8 * s), ink_q, maxf(1.0, 1.1 * s), true)
 			canvas.draw_line(c + Vector2(-4.0 * s, 1.4 * s), c + Vector2(4.2 * s, 1.4 * s), ink_q, maxf(1.0, 1.1 * s), true)
 			canvas.draw_line(c + Vector2(-4.0 * s, 3.6 * s), c + Vector2(2.6 * s, 3.6 * s), ink_q, maxf(1.0, 1.1 * s), true)
+		9:  # Constructions: crossed mason's trowel & carpenter's hammer
+			# Trowel handle (bottom-left) + silver-cyan blade (top-right)
+			canvas.draw_line(c + Vector2(-7.2 * s, 7.2 * s), c + Vector2(-3.0 * s, 3.0 * s), Color(0.56, 0.28, 0.16), maxf(2.4, 2.8 * s), true)
+			canvas.draw_line(c + Vector2(-3.0 * s, 3.0 * s), c + Vector2(-1.2 * s, 1.2 * s), Color(0.96, 0.78, 0.30), maxf(1.3, 1.6 * s), true)
+			var trowel := PackedVector2Array([
+				c + Vector2(-2.2 * s, -0.4 * s), c + Vector2(0.4 * s, 2.2 * s),
+				c + Vector2(7.8 * s, -7.8 * s),
+			])
+			canvas.draw_colored_polygon(trowel, Color(0.62, 0.76, 0.86) if hi else Color(0.48, 0.62, 0.74))
+			canvas.draw_polyline(PackedVector2Array([trowel[0], trowel[1], trowel[2], trowel[0]]), fg, maxf(0.9, 1.05 * s), true)
+			canvas.draw_line(c + Vector2(-0.8 * s, 0.8 * s), c + Vector2(5.2 * s, -5.2 * s), Color(0.88, 0.96, 1.0, 0.7), maxf(0.8, 0.9 * s), true)
+			# Hammer handle (bottom-right to top-left)
+			var h_bot := c + Vector2(7.0 * s, 7.0 * s)
+			var h_top := c + Vector2(-3.2 * s, -3.2 * s)
+			canvas.draw_line(h_bot, h_top, Color(0.74, 0.50, 0.24), maxf(2.6, 3.0 * s), true)
+			canvas.draw_line(h_bot + Vector2(-0.6 * s, 0.4 * s), h_top + Vector2(-0.6 * s, 0.4 * s), Color(0.96, 0.78, 0.36, 0.7), maxf(0.8, 0.9 * s), true)
+			# Gold collar + beveled steel hammer head
+			var head := PackedVector2Array([
+				c + Vector2(-8.2 * s, -1.6 * s), c + Vector2(-1.6 * s, -8.2 * s),
+				c + Vector2(1.4 * s, -5.2 * s), c + Vector2(-5.2 * s, 1.4 * s),
+			])
+			var head_hi := PackedVector2Array([
+				c + Vector2(-8.2 * s, -1.6 * s), c + Vector2(-1.6 * s, -8.2 * s),
+				c + Vector2(-0.2 * s, -6.8 * s), c + Vector2(-6.8 * s, -0.2 * s),
+			])
+			canvas.draw_colored_polygon(head, Color(0.32, 0.37, 0.48) if hi else Color(0.24, 0.29, 0.40))
+			canvas.draw_colored_polygon(head_hi, Color(0.56, 0.62, 0.74))
+			canvas.draw_polyline(PackedVector2Array([head[0], head[1], head[2], head[3], head[0]]), fg, lw, true)
+			canvas.draw_line(c + Vector2(-3.8 * s, -1.2 * s), c + Vector2(-1.2 * s, -3.8 * s), Color(0.96, 0.78, 0.30), maxf(1.3, 1.6 * s), true)
 
 
 func _draw_radial_menu(p: VendettaCharacter) -> void:

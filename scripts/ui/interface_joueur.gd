@@ -15,9 +15,10 @@ signal sauvegarde_monde_demandee()
 signal capture_demandee()
 signal son_effet_demande(indice_effet: int)  # Son.Lire when an interface effect reaches step 1
 
-const NB_FENETRES: int = 8
+const NB_FENETRES: int = 9
 const BOUTON_INFO_PAUSE: int = 7
 const BOUTON_INFO_OBJECTIFS: int = 8
+const BOUTON_INFO_CONSTRUCTIONS: int = 9
 
 var sim: GameSimulation
 var no_joueur: int = 0
@@ -113,7 +114,7 @@ func _init(p_sim: GameSimulation = null) -> void:
 	sim = p_sim
 	fenetres_visibles.resize(NB_FENETRES)
 	fenetres_visibles.fill(false)
-	boutons_infos.resize(9)
+	boutons_infos.resize(10)
 	boutons_infos.fill(false)
 	_charger_touches()
 	for e in ELEMENTS_AFFICHAGE:
@@ -127,7 +128,7 @@ static func _charger_touches() -> void:
 		return
 	var ini := VendettaIni.load_file(GameDB.DONNEES_DIR + "Touches.ini")
 	for k in ["ToucheQuitter", "ToucheZoomNormal", "ToucheZoomPlus", "ToucheZoomMoins", "ToucheDialogue",
-			"ToucheFenetreBatiment", "ToucheFenetrePersonnage", "ToucheFenetreRessources", "ToucheFenetreCompetences",
+			"ToucheFenetreBatiment", "ToucheFenetreConstructions", "ToucheFenetrePersonnage", "ToucheFenetreRessources", "ToucheFenetreCompetences",
 			"ToucheFenetreInventaire", "ToucheFenetreBestiaire", "ToucheFenetreCarte", "ToucheFenetreObjectifs",
 			"ToucheFenetresFermer", "ToucheAction", "ToucheRetourChateau", "ToucheRetourMaison",
 			"ToucheTrouverRessource1", "ToucheTrouverRessource2", "ToucheTrouverRessource3", "ToucheTrouverRessource4",
@@ -144,6 +145,8 @@ static func _charger_touches() -> void:
 			"ToucheSoldatsTerrestres", "ToucheSoldatsVolants", "ToucheSoldatsDefensifs", "ToucheSoldatsOffensifs",
 			"ToucheSoldatsInverser", "ToucheSoldatsSupprimer"]:
 		touches[k] = ini.get_int("Touches", k, -1)
+	if int(touches.get("ToucheFenetreConstructions", -1)) == -1:
+		touches["ToucheFenetreConstructions"] = 46
 	nombre_touches_objets = ini.get_int("Touches", "NombreTouchesObjets", 9)
 	var tdi := VendettaIni.load_file(GameDB.DONNEES_DIR + "TouchesDialogue.ini")
 	for k in ["Valider1", "Valider2", "Annuler1", "Annuler2", "EffacerPrecedent", "EffacerSuivant",
@@ -292,13 +295,21 @@ func _dans_marche(p: VendettaCharacter) -> bool:
 	return p.in_own_castle or p.in_other_castle or (p.in_other_house and m != null and m.is_market)
 
 
+func _info_btn_for_window(i: int) -> int:
+	if i == 7:
+		return BOUTON_INFO_OBJECTIFS
+	if i == 8:
+		return BOUTON_INFO_CONSTRUCTIONS
+	return i
+
+
 # ================================================================ Actionner_Boutons_Infos
 ## 0 building, 1 resources, 2 character, 3 skills, 4 inventory, (5 bestiary removed),
-## 6 map, 7 = pause (menu buttons), 8 = objectives (Fenetres(7))
+## 6 map, 7 = pause (menu buttons), 8 = objectives (Fenetres(7)), 9 = constructions (Fenetres(8))
 func actionner_boutons_infos(index: int) -> void:
-	if index == 5:
+	if index == 5 or index < 0 or index >= boutons_infos.size():
 		return
-	if index <= NB_FENETRES - 2:
+	if index <= 6:
 		fenetres_visibles[index] = not boutons_infos[index]
 		if index == 6 and not fenetres_visibles[6]:
 			scrolling_auto = true
@@ -307,6 +318,8 @@ func actionner_boutons_infos(index: int) -> void:
 	elif index == BOUTON_INFO_OBJECTIFS:
 		fenetres_visibles[7] = not boutons_infos[8]
 		nouveaux_objectifs = false
+	elif index == BOUTON_INFO_CONSTRUCTIONS:
+		fenetres_visibles[8] = not boutons_infos[9]
 	boutons_infos[index] = not boutons_infos[index]
 
 
@@ -314,12 +327,12 @@ func actionner_boutons_infos(index: int) -> void:
 func fermer_toutes_les_fenetres() -> void:
 	for i in range(NB_FENETRES):
 		if fenetres_visibles[i]:
-			actionner_boutons_infos(BOUTON_INFO_OBJECTIFS if i == 7 else i)
+			actionner_boutons_infos(_info_btn_for_window(i))
 
 
 ## Close button of window i
 func fermer_fenetre(i: int) -> void:
-	actionner_boutons_infos(BOUTON_INFO_OBJECTIFS if i == 7 else i)
+	actionner_boutons_infos(_info_btn_for_window(i))
 
 
 # ================================================================ menu buttons
@@ -1525,6 +1538,8 @@ func presser_touche(key: int, ctrl: bool, shift: bool, alt: bool, curseur_sur_ob
 		return "zoom"
 	elif key == t["ToucheFenetreBatiment"]:
 		actionner_boutons_infos(0)
+	elif key == t["ToucheFenetreConstructions"]:
+		actionner_boutons_infos(BOUTON_INFO_CONSTRUCTIONS)
 	elif key == t["ToucheDialogue"]:
 		afficher_dialogue = true
 	elif key == t["ToucheFenetreRessources"]:
