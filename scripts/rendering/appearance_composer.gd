@@ -128,12 +128,16 @@ func draw_character(canvas: CanvasItem, c: VendettaCharacter, screen_pos: Vector
 			var fg_arr: Array = mo.get("appearance_fg", [])
 			var dx_arr: Array = mo.get("appearance_dx", [])
 			var dy_arr: Array = mo.get("appearance_dy", [])
-			if c.facing < fg_arr.size():
-				mount_fg = bool(fg_arr[c.facing])
-			if c.facing < dx_arr.size():
-				rider_dx = int(dx_arr[c.facing])
-			if c.facing < dy_arr.size():
-				rider_dy = int(dy_arr[c.facing])
+			# The direction of the sprite row: facing 0 (arrived) shows the "up"
+			# row, so the mount takes that row's offsets and plane too (slot 0
+			# is empty: the horse fell behind the rider, hidden by it)
+			var sens: int = row + 1
+			if sens < fg_arr.size():
+				mount_fg = bool(fg_arr[sens])
+			if sens < dx_arr.size():
+				rider_dx = int(dx_arr[sens])
+			if sens < dy_arr.size():
+				rider_dy = int(dy_arr[sens])
 
 	var draw_mount := func() -> void:
 		if mount_tex != null:

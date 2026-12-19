@@ -881,6 +881,8 @@ func _hover_win_building(lp: Vector2, p: VendettaCharacter) -> String:
 					for rk in pr.keys():
 						var ri: int = int(rk)
 						var req: float = float(pr[rk])
+						if req <= 0.0:
+							continue   # PrixRessources(i) = 0: nothing asked
 						var have: float = p.get_resource(ri)
 						var pref: String = "&(" if req > have else "("
 						tt += "\n%s%s%d %s)" % [pref, ("%d / " % int(have)) if req > have else "", int(req), str(GameDB.resources[ri].get("name", "")).to_lower()]
@@ -932,7 +934,7 @@ func _hover_win_resources(lp: Vector2, p: VendettaCharacter) -> String:
 		var ry: float = 88.0 + float(row * 24)
 		if bool(GameDB.resources[r_idx].get("edible", false)) and Rect2(32.0 + 152.0, ry - 6.0, 24.0, 24.0).has_point(lp):
 			var rd: Dictionary = GameDB.resources[r_idx]
-			return "%s (%s)\n+%d Vie +%d Énergie" % [str(rd.get("name", "")), GameDB.tr_ui("EtiquetteMangeable", "Manger"), int(rd.get("gain_hp", 0)), int(rd.get("gain_energy", 0))]
+			return "%s (%s)%s" % [str(rd.get("name", "")), GameDB.tr_ui("EtiquetteMangeable", "Manger"), gains_ressource(rd)]
 		for j in range(3):
 			if Rect2(32.0 + 184.0 + float(j * 24), ry - 6.0, 24.0, 24.0).has_point(lp):
 				return info_bulle_commerce(r_idx, j, false, p)
@@ -1014,10 +1016,10 @@ func format_object_tooltip(obj_idx: int, p: VendettaCharacter) -> String:
 	if int(o.get("bonus_magic", 0)) != 0: lines.append("%s : %+d" % [GameDB.tr_ui("EtiquetteMagie", "Magie"), int(o["bonus_magic"])])
 	if int(o.get("bonus_morale", 0)) != 0: lines.append("%s : %+d" % [GameDB.tr_ui("EtiquetteMoral", "Moral"), int(o["bonus_morale"])])
 	if int(o.get("bonus_range", 0)) > 0: lines.append("Portée : +%d" % int(o["bonus_range"]))
-	if float(o.get("gain_hp", 0.0)) > 0.0: lines.append("Gain Vie : +%d" % int(o["gain_hp"]))
-	if float(o.get("gain_energy", 0.0)) > 0.0: lines.append("Gain Énergie : +%d" % int(o["gain_energy"]))
-	if float(o.get("gain_magic", 0.0)) > 0.0: lines.append("Gain Magie : +%d" % int(o["gain_magic"]))
-	if float(o.get("gain_morale", 0.0)) > 0.0: lines.append("Gain Moral : +%d" % int(o["gain_morale"]))
+	if float(o.get("gain_hp", 0.0)) > 0.0: lines.append("Gain Vie : +%s" % nombre(float(o["gain_hp"])))
+	if float(o.get("gain_energy", 0.0)) > 0.0: lines.append("Gain Énergie : +%s" % nombre(float(o["gain_energy"])))
+	if float(o.get("gain_magic", 0.0)) > 0.0: lines.append("Gain Magie : +%s" % nombre(float(o["gain_magic"])))
+	if float(o.get("gain_morale", 0.0)) > 0.0: lines.append("Gain Moral : +%s" % nombre(float(o["gain_morale"])))
 	if p != null:
 		lines.append("%s : %d" % [GameDB.tr_ui("EtiquettePrix", "Prix"), int(o.get("sell_price", 10))])
 	var desc: String = str(o.get("description", "")).strip_edges()
@@ -1211,6 +1213,23 @@ func _draw_win_building(canvas: CanvasItem, font: Font, wp: Vector2, p: Vendetta
 					var dur: float = maxf(1.0, float(o.get("craft_duration", 100)))
 					canvas.draw_string(font, wp + Vector2(264.0, ry + 12.0), "%d%%" % clampi(int(p.craft_progress / dur * 100.0), 0, 100), HORIZONTAL_ALIGNMENT_LEFT, 36, 10, COL_INK)
 		_draw_scrollbar(canvas, wp, scroll_craft, maxi(0, co.size() - 8))
+
+
+## What eating a resource gives, without the zeros (herbs: +0.5 Vie, beer:
+## +2 Moral); "" when it gives nothing
+static func gains_ressource(rd: Dictionary) -> String:
+	var parts: Array[String] = []
+	for g in [["gain_hp", "EtiquetteVie", "Vie"], ["gain_energy", "EtiquetteEnergie", "Énergie"],
+			["gain_magic", "EtiquetteMagie", "Magie"], ["gain_morale", "EtiquetteMoral", "Moral"]]:
+		var v: float = float(rd.get(g[0], 0.0))
+		if not is_zero_approx(v):
+			parts.append("%s%s %s" % ["+" if v > 0.0 else "", nombre(v), GameDB.tr_ui(g[1], g[2])])
+	return ("\n" + " ".join(parts)) if not parts.is_empty() else ""
+
+
+## 5 or 0.5: whole numbers without decimals
+static func nombre(v: float) -> String:
+	return str(int(v)) if is_equal_approx(v, roundf(v)) else String.num(v, 2)
 
 
 func _can_afford_craft(p: VendettaCharacter, o: Dictionary) -> bool:

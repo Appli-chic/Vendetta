@@ -1495,6 +1495,12 @@ func _test_scenes_instantiation() -> void:
 		pj.max_resources_arr[1] += 3
 		_assert(pj.max_resources(1) == pj.max_resources(0) + 3.0, "Resources have their own maximum")
 		pj.max_resources_arr[1] -= 3
+		# Eating tooltips list only what a resource gives (no "+0 Énergie")
+		var g_herbes: String = VendettaWindows.gains_ressource({"gain_hp": 0.5, "gain_energy": 0.0})
+		var g_biere: String = VendettaWindows.gains_ressource({"gain_morale": 2.0})
+		_assert(g_herbes.contains("+0.5") and not g_herbes.contains("+0 "), "Herbs: +0.5 Vie, no zero gain (%s)" % g_herbes.strip_edges())
+		_assert(g_biere.contains("+2") and not g_biere.contains(GameDB.tr_ui("EtiquetteVie", "Vie")), "Beer: its Moral only (%s)" % g_biere.strip_edges())
+		_assert(VendettaWindows.gains_ressource({}) == "", "Nothing given: no line")
 		# Age change progress: a float, half way when half the time is gone
 		var fe: Fief = gw_inst.sim.fiefs[0]
 		var sauve_fe: Array = [fe.changing_age, fe.age_timer, fe.age_timer_max]

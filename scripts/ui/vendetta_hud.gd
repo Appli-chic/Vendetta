@@ -767,6 +767,8 @@ func _get_build_tooltip(bi: int, p: VendettaCharacter) -> String:
 	for rk in pr.keys():
 		var ri: int = int(rk)
 		var req: int = int(pr[rk])
+		if req <= 0:
+			continue   # PrixRessources(i) = 0: nothing asked
 		var have: float = p.get_resource(ri)
 		var pref: String = "&" if have < float(req) else ""
 		lines.append("%s(%d %s)" % [pref, req, str(GameDB.resources[ri].get("name", "")).to_lower()])
