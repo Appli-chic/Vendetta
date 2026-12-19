@@ -3319,6 +3319,56 @@ func _test_scenes_instantiation() -> void:
 		var lay_flip: Dictionary = vhud._tooltip_layout(tt_font, "Attaquer ses alliés (H)", flip_origin)
 		var r_flip: Rect2 = lay_flip["rect"]
 		_assert(r_flip.position.x >= 4.0 and r_flip.position.y >= 4.0 and r_flip.end.x <= vhud._vp_w() - 4.0 and r_flip.end.y <= vhud._vp_h() - 4.0 and r_flip.end.x < flip_origin.x - 24.0 and r_flip.end.y < flip_origin.y - 20.0, "Tooltip flips left and above cursor near viewport edge")
+		# Redesigned left Deplacement dock: Hotbar clearance, pull-tab hover, expanded tooltips/clicks, army sub-dock
+		_assert(VendettaHUD._depl_dock_rect(0.0).end.x <= VendettaHUD.HOTBAR_DOCK_RECT.position.x, "Deplacement dock clears Hotbar horizontally when expanded")
+		var dp_p: VendettaCharacter = gw_inst.sim.get_player()
+		var dp_saved_slide: float = vhud._depl_slide
+		var dp_saved_ai: bool = dp_p.is_ai
+		var dp_saved_choose_ai: bool = dp_p.choose_ai
+		var dp_saved_form: int = dp_p.formation
+		var dp_saved_soldiers: int = dp_p.soldiers_count
+		var dp_saved_army_sel: bool = vhud.ij.armee_selectionnee
+		var dp_saved_auto: bool = InterfaceJoueur.masquer_auto_boutons_deplacement
+		InterfaceJoueur.masquer_auto_boutons_deplacement = true
+		dp_p.choose_ai = true
+		vhud.ij.armee_selectionnee = false
+		vhud._depl_slide = 1.0
+		vhud._mouse_pos = VendettaHUD._depl_tab_rect(-54.0).get_center()
+		vhud._refresh_hover_state()
+		_assert(vhud._depl_dock_hovered, "Hovering tucked Deplacement pull-tab sets _depl_dock_hovered")
+		vhud._depl_slide = 0.0
+		vhud._mouse_pos = VendettaHUD._depl_btn_rect(2, 0.0).get_center()
+		vhud._refresh_hover_state()
+		_assert(vhud._depl_hover_idx == 2 and not vhud._hud_tooltip.is_empty(), "Hovering resource button 2 shows tooltip (%s)" % vhud._hud_tooltip)
+		var ev_d14 := InputEventMouseButton.new()
+		ev_d14.button_index = MOUSE_BUTTON_LEFT
+		ev_d14.position = VendettaHUD._depl_btn_rect(14, 0.0).get_center()
+		ev_d14.pressed = true
+		var before_ai: bool = dp_p.is_ai
+		_assert(vhud._handle_hud_button_input(ev_d14, false, false, false), "Clicking Auto AI button 14 consumed")
+		gw_inst.sim.lire_commandes()
+		_assert(dp_p.is_ai != before_ai, "Clicking button 14 toggled Auto AI")
+		var ev_d17 := InputEventMouseButton.new()
+		ev_d17.button_index = MOUSE_BUTTON_LEFT
+		ev_d17.position = VendettaHUD._depl_btn_rect(17, 0.0).get_center()
+		ev_d17.pressed = true
+		var before_form: int = dp_p.formation
+		_assert(vhud._handle_hud_button_input(ev_d17, false, false, false), "Clicking Formation button 17 consumed")
+		gw_inst.sim.lire_commandes()
+		_assert(dp_p.formation == (before_form + 1) % 5, "Clicking button 17 cycled formation (%d -> %d)" % [before_form, dp_p.formation])
+		dp_p.soldiers_count = 3
+		vhud.ij.armee_selectionnee = true
+		for oi in range(5):
+			vhud._mouse_pos = VendettaHUD._depl_army_btn_rect(oi, 0.0).get_center()
+			vhud._refresh_hover_state()
+			_assert(vhud._depl_hover_idx == 18 + oi and not vhud._hud_tooltip.is_empty(), "Hovering army order button %d sets hover and tooltip" % (18 + oi))
+		dp_p.is_ai = dp_saved_ai
+		dp_p.choose_ai = dp_saved_choose_ai
+		dp_p.formation = dp_saved_form
+		dp_p.soldiers_count = dp_saved_soldiers
+		vhud.ij.armee_selectionnee = dp_saved_army_sel
+		vhud._depl_slide = dp_saved_slide
+		InterfaceJoueur.masquer_auto_boutons_deplacement = dp_saved_auto
 		# Legacy top-right menu/pause arrow (info button 7) and Save/Quit dropdown are removed
 		var hud_saved_obj: bool = vhud.ij.afficher_objectifs
 		var hud_saved_infos: Array[bool] = vhud.ij.boutons_infos.duplicate()
