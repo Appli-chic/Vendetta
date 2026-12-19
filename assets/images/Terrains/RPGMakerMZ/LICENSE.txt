@@ -4,3 +4,7 @@ Outside_A1.png, Outside_A2.png, Outside_A4.png, World_A2.png, World_B.png
 Used under the RPG Maker MZ EULA by a registered owner of RPG Maker MZ.
 These files may only be redistributed as part of a game built by a licensed
 RPG Maker MZ owner; they must not be extracted or shared on their own.
+
+Not in the git repository: copy these files from your own RPG Maker MZ
+install (newdata/img/tilesets/) into this folder. Without them the game
+draws its classic terrain.
