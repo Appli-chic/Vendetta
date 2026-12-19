@@ -104,6 +104,8 @@ var _tex_vic_en: Texture2D
 var _tex_gold: Texture2D
 var _tex_action: Texture2D
 var _cursor_textures: Array[ImageTexture] = []
+## Half the hardware cursor on screen, in interface pixels (12 for VB's 24 px)
+static var demi_curseur: float = 12.0
 var _last_hw_cursor: int = -1
 
 var _build_list: Array[int] = []  # index 0 = -1 (Demolish), 1..N = building indices in GameDB.buildings_sorted
@@ -356,6 +358,22 @@ static func _depl_tab_rect(dx_off: float) -> Rect2:
 	return Rect2(dx_off + DEPL_DOCK_W, 96.0, 12.0, 52.0)
 
 
+## Where the tab answers the mouse: always its closed place (drawn, it slides
+## with the dock and could pass back under a still mouse)
+static func _depl_tab_rect_survol() -> Rect2:
+	return _depl_tab_rect(-54.0)
+
+
+## Where the dock answers the mouse: as drawn, stretched to the screen's left
+## edge. The closed tab reaches the edge but the open dock starts 1 px in, so
+## a mouse pushed against the edge opened the dock through the tab, was then
+## over neither, closed it, met the tab again...: it shook every frame
+static func _depl_dock_rect_survol(dx_off: float) -> Rect2:
+	var r: Rect2 = _depl_dock_rect(dx_off)
+	var gauche: float = minf(r.position.x, -16.0)
+	return Rect2(gauche, r.position.y, r.end.x - gauche, r.size.y)
+
+
 static func _depl_btn_rect(di: int, dx_off: float) -> Rect2:
 	var col: int = di % 2
 	var row: int = di / 2
@@ -405,6 +423,9 @@ func _build_hw_cursors(echelle: float) -> void:
 	if DisplayServer.get_name() != "headless":
 		ecran = maxf(1.0, DisplayServer.screen_get_scale(DisplayServer.window_get_current_screen()))
 	var cote: int = maxi(16, roundi(24.0 * echelle / ecran))
+	# Half the cursor as it shows, in interface pixels: buildings are centred
+	# on the cursor's middle (MoteurJeu: + AffSouris.Largeur / 2)
+	demi_curseur = float(cote) * ecran / (2.0 * maxf(1.0, echelle))
 	var interp: Image.Interpolation = Image.INTERPOLATE_LANCZOS if cell > 24 else Image.INTERPOLATE_NEAREST
 	for ci in range(n_cur):
 		var sub: Image = c_img.get_region(Rect2i(ci * cell, 0, cell, cell))
@@ -558,9 +579,9 @@ func _refresh_hover_state() -> void:
 					_cur_cursor = 0
 					return
 		if depl_affiche:
-			var over_tab: bool = InterfaceJoueur.masquer_auto_boutons_deplacement and not army_sel and _depl_slide > 0.15 and _depl_tab_rect(dx_off).has_point(_mouse_pos)
+			var over_tab: bool = InterfaceJoueur.masquer_auto_boutons_deplacement and not army_sel and _depl_slide > 0.15 and _depl_tab_rect_survol().has_point(_mouse_pos)
 			var over_army_dock: bool = p.soldiers_count > 0 and army_sel and _depl_army_dock_rect(dx_off).has_point(_mouse_pos)
-			if _depl_dock_rect(dx_off).has_point(_mouse_pos) or over_army_dock or over_tab:
+			if _depl_dock_rect_survol(dx_off).has_point(_mouse_pos) or over_army_dock or over_tab:
 				_depl_dock_hovered = true
 				_cur_cursor = 0
 				return
@@ -783,9 +804,9 @@ func _handle_hud_button_input(mb: InputEventMouseButton, ctrl: bool, shift: bool
 					ij.bouton_deplacement(18 + oi, gauche, droit, ctrl, shift, alt)
 				return true
 	if depl_affiche:
-		var hit_tab: bool = InterfaceJoueur.masquer_auto_boutons_deplacement and not ij.armee_selectionnee and _depl_slide > 0.15 and _depl_tab_rect(dx_off).has_point(mb.position)
+		var hit_tab: bool = InterfaceJoueur.masquer_auto_boutons_deplacement and not ij.armee_selectionnee and _depl_slide > 0.15 and _depl_tab_rect_survol().has_point(mb.position)
 		var hit_army_dock: bool = p.soldiers_count > 0 and ij.armee_selectionnee and _depl_army_dock_rect(dx_off).has_point(mb.position)
-		if _depl_dock_rect(dx_off).has_point(mb.position) or hit_army_dock or hit_tab:
+		if _depl_dock_rect_survol(dx_off).has_point(mb.position) or hit_army_dock or hit_tab:
 			return true
 
 	# Object hotkey bar (Alt / Shift pages)

@@ -41,7 +41,6 @@ var _ancre_zoom_active: bool = false
 var _ancre_zoom_ecran: Vector2 = Vector2.ZERO
 var _ancre_zoom_monde: Vector2 = Vector2.ZERO
 var _sauver_zoom_dans: float = -1.0
-const DEMI_CURSEUR: float = 12.0  # AffSouris.Largeur / 2 (24 px cursor)
 const RECT_SELECTION_MIN: float = 16.0  # RectangleSelectionMinX / Y
 
 var _terrain_chunks: Array[Dictionary] = []  # { "pos": Vector2, "tex": ImageTexture }
@@ -637,7 +636,8 @@ func annuler_pression() -> void:
 
 
 func demi_curseur_monde() -> float:
-	return DEMI_CURSEUR / maxf(0.1, zoom_level)
+	# the cursor's real half size (it depends on the screen), not VB's 12 px
+	return VendettaHUD.demi_curseur / maxf(0.1, zoom_level)
 
 
 func _relacher(gauche: bool, pos: Vector2, ctrl: bool, shift: bool, alt: bool) -> void:
