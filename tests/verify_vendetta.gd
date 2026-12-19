@@ -2308,7 +2308,7 @@ func _test_scenes_instantiation() -> void:
 		var map_saved_infos: Array[bool] = vhud.ij.boutons_infos.duplicate()
 		var map_saved_wp6: Vector2 = vhud.windows.win_pos[6]
 		var map_saved_flags: Array[bool] = [vhud.windows.map_expanded, vhud.windows.map_show_resources, vhud.windows.map_show_labels]
-		_assert(vhud.windows.map_expanded, "Map opens expanded by default")
+		_assert(not vhud.windows.map_expanded, "Map opens small by default")
 		var map_saved_follow: Array[bool] = [vhud.ij.scrolling_auto, gw_inst.renderer.follow_player]
 		var map_saved_move: Array = [pm_map.moving, pm_map.dir_x, pm_map.dir_y, pm_map.path_x.duplicate(), pm_map.path_y.duplicate(), pm_map.alive]
 

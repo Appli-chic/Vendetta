@@ -403,6 +403,12 @@ func _unhandled_input(event: InputEvent) -> void:
 			vendetta_hud.windows.cancel_confirmation()
 		return
 
+	# Constructions search field: while it has the keyboard, keys type text
+	# (with repeats) instead of acting as shortcuts
+	if vendetta_hud.windows.saisie_recherche_active():
+		vendetta_hud.windows.touche_recherche(kev)
+		return
+
 	if ij.afficher_dialogue:
 		var lettre: String = char(kev.unicode) if kev.unicode >= 32 and kev.unicode != 127 else ""
 		ij.touche_dialogue(key, ctrl, lettre)

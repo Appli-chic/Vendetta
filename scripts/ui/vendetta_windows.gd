@@ -75,13 +75,24 @@ const SKILLS_SCROLL_UP_RECT := Rect2(294.0, 96.0, 12.0, 16.0)
 const SKILLS_SCROLL_TRACK_RECT := Rect2(294.0, 114.0, 12.0, 224.0)
 const SKILLS_SCROLL_DOWN_RECT := Rect2(294.0, 340.0, 12.0, 16.0)
 
+## Constructions (window 8): a search field and a resource grid sit above the
+## list, so this window is CONSTR_DY taller than the others
+const CONSTR_DY: float = 80.0
+const CONSTR_WIN_H: float = WIN_H + CONSTR_DY
 const CONSTR_ROWS: int = 7
-const CONSTR_LIST_Y: float = 73.0
+const CONSTR_LIST_Y: float = 73.0 + CONSTR_DY
 const CONSTR_ROW_H: float = 35.0
-const CONSTR_SCROLL_UP_RECT := Rect2(294.0, 73.0, 12.0, 16.0)
-const CONSTR_SCROLL_TRACK_RECT := Rect2(294.0, 91.0, 12.0, 210.0)
-const CONSTR_SCROLL_DOWN_RECT := Rect2(294.0, 303.0, 12.0, 16.0)
-const CONSTR_DEMOLISH_RECT := Rect2(12.0, 330.0, 152.0, 26.0)
+const CONSTR_SCROLL_UP_RECT := Rect2(294.0, 73.0 + CONSTR_DY, 12.0, 16.0)
+const CONSTR_SCROLL_TRACK_RECT := Rect2(294.0, 91.0 + CONSTR_DY, 12.0, 210.0)
+const CONSTR_SCROLL_DOWN_RECT := Rect2(294.0, 303.0 + CONSTR_DY, 12.0, 16.0)
+const CONSTR_DEMOLISH_RECT := Rect2(12.0, 330.0 + CONSTR_DY, 152.0, 26.0)
+const CONSTR_SEARCH_RECT := Rect2(10.0, 43.0, 300.0, 22.0)
+const CONSTR_SEARCH_CLEAR_RECT := Rect2(290.0, 46.0, 16.0, 16.0)
+const CONSTR_RES_COLS: int = 13
+const CONSTR_RES_GRID_Y: float = 99.0
+const CONSTR_RES_CELL: float = 22.0
+const CONSTR_RES_STEP: float = 22.6
+const CONSTR_SEARCH_MAX: int = 32
 
 const COL_INK: Color = Color(0.06, 0.05, 0.04, 1.0)
 const COL_ORANGE: Color = Color(1.0, 0.5, 0.0, 1.0)
@@ -111,6 +122,9 @@ var _craft_batiment: int = 0   # the building scroll_craft belongs to (instance 
 var scroll_skills: int = 0
 var scroll_constructions: int = 0
 var constructions_filter: int = 0  # 0=All, 1=Buildable, 2=Prod./Shops, 3=Gear/Services
+var constructions_ressource: int = -1  # resource picked in the grid, -1 = none
+var constr_recherche: String = ""        # search field text
+var constr_recherche_active: bool = false  # the search field has the keyboard
 
 var skills_sort_mode: int:  # CompetencesTri: 0 = none, 1 = name, 2 = value
 	get:
@@ -148,7 +162,7 @@ var _tex_menu: Texture2D
 var _tex_gold: Texture2D
 var _tex_demolir: Texture2D
 var _map_terrain_tex: Texture2D
-var map_expanded: bool = true
+var map_expanded: bool = false  # the map window opens small; its button enlarges it
 var map_show_resources: bool = false
 var map_show_labels: bool = true
 var map_zoom: float = 1.0
@@ -190,6 +204,8 @@ func win_size(wi: int) -> Vector2:
 	if wi == 6 and map_expanded:
 		var vp: Vector2 = _vp_size()
 		return Vector2(minf(520.0, maxf(WIN_W, vp.x - 48.0)), minf(568.0, maxf(WIN_H, vp.y - TOP_HUD_SAFE_Y - 8.0)))
+	if wi == 8:
+		return Vector2(WIN_W, CONSTR_WIN_H)
 	return Vector2(WIN_W, WIN_H)
 
 
@@ -402,6 +418,9 @@ func bind(p_sim: GameSimulation, p_renderer: WorldRenderer, p_msgs: VendettaMess
 	_map_panning = false
 	scroll_constructions = 0
 	constructions_filter = 0
+	constructions_ressource = -1
+	constr_recherche = ""
+	constr_recherche_active = false
 	_build_map_texture()
 	var vp: Vector2 = _vp_size()
 	if win_pos.size() >= 9:
@@ -3234,7 +3253,94 @@ func _draw_win_map(canvas: CanvasItem, font: Font, wp: Vector2, p: VendettaChara
 
 
 static func _constr_filter_rect(idx: int) -> Rect2:
-	return Rect2(14.0 + float(idx) * 74.0, 46.0, 70.0, 20.0)
+	return Rect2(14.0 + float(idx) * 74.0, 72.0, 70.0, 20.0)
+
+
+## Cell of the i-th resource in the grid under the filter pills
+static func _constr_res_rect(i: int) -> Rect2:
+	@warning_ignore("integer_division")
+	var ligne: int = i / CONSTR_RES_COLS
+	var col: int = i % CONSTR_RES_COLS
+	return Rect2(13.0 + float(col) * CONSTR_RES_STEP, CONSTR_RES_GRID_Y + 2.0 + float(ligne) * (CONSTR_RES_CELL + 2.0), CONSTR_RES_CELL, CONSTR_RES_CELL)
+
+
+static func _constr_res_sous(lp: Vector2) -> int:
+	for i in range(mini(GameDB.resources.size(), CONSTR_RES_COLS * 2)):
+		if _constr_res_rect(i).has_point(lp):
+			return i
+	return -1
+
+
+## The building makes the resource, turns it into another one, or makes
+## objects that cost it or help gather it. Its own build price does not
+## count: wood is in nearly every price and would match everything
+static func batiment_lie_a_ressource(bd: Dictionary, ri: int) -> bool:
+	var cr: int = int(bd.get("crafted_resource", -1))
+	if cr == ri:
+		return true
+	if cr >= 0 and cr < GameDB.resources.size() and int(GameDB.resources[cr].get("raw_material", -1)) == ri:
+		return true
+	for o in bd.get("crafted_objects", []):
+		var oi: int = int(o)
+		if oi < 0 or oi >= GameDB.objects.size() or GameDB.objects[oi] == null:
+			continue
+		var od: Dictionary = GameDB.objects[oi]
+		if int((od.get("price_resources", {}) as Dictionary).get(ri, 0)) > 0:
+			return true
+		if int((od.get("bonus_resource_skills", {}) as Dictionary).get(ri, 0)) > 0:
+			return true
+	return false
+
+
+## Lower case without accents, so "ble" finds "Blé"
+static func _texte_cherche(t: String) -> String:
+	var avec: String = "àâäáãåçéèêëíìîïñóòôöõúùûüýÿ"
+	var sans: String = "aaaaaaceeeeiiiinooooouuuuyy"
+	var out: String = t.to_lower()
+	for i in range(avec.length()):
+		out = out.replace(avec[i], sans[i])
+	return out.replace("œ", "oe").replace("æ", "ae")
+
+
+## The building's name, what it makes and the objects it crafts
+static func batiment_correspond_recherche(bd: Dictionary, recherche: String) -> bool:
+	var q: String = _texte_cherche(recherche.strip_edges())
+	if q.is_empty():
+		return true
+	if _texte_cherche(str(bd.get("name", ""))).contains(q):
+		return true
+	var cr: int = int(bd.get("crafted_resource", -1))
+	if cr >= 0 and cr < GameDB.resources.size() and _texte_cherche(str(GameDB.resources[cr].get("name", ""))).contains(q):
+		return true
+	for o in bd.get("crafted_objects", []):
+		var oi: int = int(o)
+		if oi >= 0 and oi < GameDB.objects.size() and GameDB.objects[oi] != null \
+				and _texte_cherche(str(GameDB.objects[oi].get("name", ""))).contains(q):
+			return true
+	return false
+
+
+## The search field has the keyboard (and its window is open)
+func saisie_recherche_active() -> bool:
+	if constr_recherche_active and not is_window_visible(8):
+		constr_recherche_active = false
+	return constr_recherche_active
+
+
+## A key typed into the search field: Enter keeps the text, Escape clears it
+func touche_recherche(kev: InputEventKey) -> void:
+	match kev.keycode:
+		KEY_ESCAPE:
+			constr_recherche = ""
+			constr_recherche_active = false
+		KEY_ENTER, KEY_KP_ENTER:
+			constr_recherche_active = false
+		KEY_BACKSPACE:
+			constr_recherche = "" if kev.ctrl_pressed else constr_recherche.left(-1)
+		_:
+			if kev.unicode >= 32 and kev.unicode != 127 and constr_recherche.length() < CONSTR_SEARCH_MAX:
+				constr_recherche += char(kev.unicode)
+	scroll_constructions = 0
 
 
 func _constructions_list(p: VendettaCharacter) -> Array[int]:
@@ -3257,6 +3363,10 @@ func _constructions_list(p: VendettaCharacter) -> Array[int]:
 				var is_srv3: bool = int(bd.get("service", 0)) > 0
 				if not (is_fac3 or is_srv3):
 					continue
+		if constructions_ressource >= 0 and not batiment_lie_a_ressource(bd, constructions_ressource):
+			continue
+		if not constr_recherche.is_empty() and not batiment_correspond_recherche(bd, constr_recherche):
+			continue
 		out.append(bi)
 	return out
 
@@ -3292,7 +3402,20 @@ func format_build_tooltip(b_type: int, p: VendettaCharacter) -> String:
 
 
 func _click_win_constructions(lp: Vector2, btn: int, ctrl: bool, p: VendettaCharacter) -> void:
+	# a click anywhere but the field gives the keyboard back to the game
+	constr_recherche_active = btn == MOUSE_BUTTON_LEFT and CONSTR_SEARCH_RECT.has_point(lp)
 	if btn == MOUSE_BUTTON_LEFT:
+		if CONSTR_SEARCH_RECT.has_point(lp):
+			if not constr_recherche.is_empty() and CONSTR_SEARCH_CLEAR_RECT.has_point(lp):
+				constr_recherche = ""
+				scroll_constructions = 0
+			return
+		var res_clic: int = _constr_res_sous(lp)
+		if res_clic >= 0:
+			constructions_ressource = -1 if constructions_ressource == res_clic else res_clic
+			scroll_constructions = 0
+			sim.sfx_requested.emit(GameDB.get_click_sound())
+			return
 		for i in range(4):
 			if _constr_filter_rect(i).has_point(lp):
 				constructions_filter = i
@@ -3334,6 +3457,14 @@ func _click_win_constructions(lp: Vector2, btn: int, ctrl: bool, p: VendettaChar
 			_live_drag_win_idx = 8
 			_live_drag_offset = lp
 	elif btn == MOUSE_BUTTON_RIGHT:
+		if _constr_res_sous(lp) >= 0 or CONSTR_SEARCH_RECT.has_point(lp):
+			# right click on the grid or the field clears that filter
+			if CONSTR_SEARCH_RECT.has_point(lp):
+				constr_recherche = ""
+			else:
+				constructions_ressource = -1
+			scroll_constructions = 0
+			return
 		var blist_r: Array[int] = _constructions_list(p)
 		var max_sc_r: int = maxi(0, blist_r.size() - CONSTR_ROWS)
 		scroll_constructions = clampi(scroll_constructions, 0, max_sc_r)
@@ -3354,6 +3485,24 @@ func _click_win_constructions(lp: Vector2, btn: int, ctrl: bool, p: VendettaChar
 
 func _hover_win_constructions(lp: Vector2, p: VendettaCharacter) -> String:
 	var en: bool = GameDB.lang_idx == 1
+	if CONSTR_SEARCH_RECT.has_point(lp):
+		if not constr_recherche.is_empty() and CONSTR_SEARCH_CLEAR_RECT.has_point(lp):
+			_constr_hover_part = "search_clear"
+			return "Clear the search" if en else "Effacer la recherche"
+		_constr_hover_part = "search"
+		return "Search by building, resource or object made" if en else "Chercher par bâtiment, ressource ou objet fabriqué"
+	var res_sv: int = _constr_res_sous(lp)
+	if res_sv >= 0:
+		_constr_hover_part = "res"
+		_constr_hover_col = res_sv
+		var n_lies: int = 0
+		for bi in GameDB.buildings_sorted:
+			if bi >= 0 and bi < GameDB.buildings.size() and batiment_lie_a_ressource(GameDB.buildings[bi], res_sv):
+				n_lies += 1
+		var nom_r: String = str(GameDB.resources[res_sv].get("name", ""))
+		if en:
+			return "%s\n%d building%s make, use or need it for tools\n(click again or right click: all)" % [nom_r, n_lies, "" if n_lies == 1 else "s"]
+		return "%s\n%d bâtiment%s la produi%s, la transforme%s ou en font des objets\n(reclic ou clic droit : tous)" % [nom_r, n_lies, "" if n_lies == 1 else "s", "t" if n_lies == 1 else "sent", "" if n_lies == 1 else "nt"]
 	for i in range(4):
 		if _constr_filter_rect(i).has_point(lp):
 			_constr_hover_part = "filter"
@@ -3419,8 +3568,8 @@ func _draw_win_constructions(canvas: CanvasItem, font: Font, wp: Vector2, p: Ven
 			buildable_total += 1
 
 	# 1. Outer dark-slate & gold frame with soft drop shadow
-	_boite(canvas, Rect2(wp + Vector2(2.0, 3.0), Vector2(WIN_W, WIN_H)), Color(0.0, 0.0, 0.0, 0.35), Color.TRANSPARENT, 7)
-	_boite(canvas, Rect2(wp, Vector2(WIN_W, WIN_H)), Color(ThemeFactory.COL_PANEL, 0.94), ThemeFactory.COL_GOLD if is_live_drag else Color(ThemeFactory.COL_GOLD_DIM, 0.95), 6)
+	_boite(canvas, Rect2(wp + Vector2(2.0, 3.0), Vector2(WIN_W, CONSTR_WIN_H)), Color(0.0, 0.0, 0.0, 0.35), Color.TRANSPARENT, 7)
+	_boite(canvas, Rect2(wp, Vector2(WIN_W, CONSTR_WIN_H)), Color(ThemeFactory.COL_PANEL, 0.94), ThemeFactory.COL_GOLD if is_live_drag else Color(ThemeFactory.COL_GOLD_DIM, 0.95), 6)
 
 	# 2. Header band: title, count & close button (drag anywhere empty to move)
 	var header_bg: Color = Color(0.10, 0.11, 0.17, 0.92) if (is_live_drag or _constr_hover_part == "header") else Color(0.06, 0.07, 0.11, 0.85)
@@ -3430,8 +3579,33 @@ func _draw_win_constructions(canvas: CanvasItem, font: Font, wp: Vector2, p: Ven
 	_texte_ombre(canvas, font, wp + Vector2(220.0, 23.0), "%d" % blist.size(), HORIZONTAL_ALIGNMENT_RIGHT, 60.0, 10, ThemeFactory.COL_TEXT_DIM)
 	_draw_modern_close_btn(canvas, Rect2(wp + _btn_close_pos(8), Vector2(24.0, 24.0)), _constr_hover_part == "close")
 
-	# 3. Filter pill bar (y = 43..69)
-	_boite(canvas, Rect2(wp + Vector2(10.0, 43.0), Vector2(300.0, 26.0)), Color(0.06, 0.07, 0.11, 0.78), Color(ThemeFactory.COL_GOLD_DIM, 0.35), 4)
+	# 3a. Search field (y = 43..65)
+	var sr := Rect2(wp + CONSTR_SEARCH_RECT.position, CONSTR_SEARCH_RECT.size)
+	var s_hov: bool = _constr_hover_part == "search" or _constr_hover_part == "search_clear"
+	var s_bd: Color = ThemeFactory.COL_GOLD if constr_recherche_active else (Color(ThemeFactory.COL_GOLD_DIM, 0.85) if s_hov else Color(0.28, 0.30, 0.40, 0.78))
+	_boite(canvas, sr, Color(0.04, 0.05, 0.08, 0.92) if constr_recherche_active else Color(0.06, 0.07, 0.11, 0.85), s_bd, 4)
+	# magnifier
+	var loupe := sr.position + Vector2(11.0, 10.0)
+	var loupe_c: Color = Color(1.0, 0.94, 0.72) if constr_recherche_active else ThemeFactory.COL_TEXT_DIM
+	canvas.draw_arc(loupe, 4.5, 0.0, TAU, 16, loupe_c, 1.5, true)
+	canvas.draw_line(loupe + Vector2(3.2, 3.2), loupe + Vector2(7.0, 7.0), loupe_c, 2.0, true)
+	var tx0: float = sr.position.x + 22.0
+	if constr_recherche.is_empty() and not constr_recherche_active:
+		_texte_ombre(canvas, font, Vector2(tx0, sr.position.y + 15.0), "Search a building…" if en else "Rechercher un bâtiment…", HORIZONTAL_ALIGNMENT_LEFT, 260.0, 10, Color(0.55, 0.57, 0.66, 0.85))
+	else:
+		_texte_ombre(canvas, font, Vector2(tx0, sr.position.y + 15.0), constr_recherche, HORIZONTAL_ALIGNMENT_LEFT, 250.0, 10, ThemeFactory.COL_TEXT)
+		if constr_recherche_active and (Time.get_ticks_msec() / 530) % 2 == 0:
+			var cx_car: float = tx0 + minf(250.0, font.get_string_size(constr_recherche, HORIZONTAL_ALIGNMENT_LEFT, -1, 10).x) + 1.0
+			canvas.draw_line(Vector2(cx_car, sr.position.y + 5.0), Vector2(cx_car, sr.position.y + 17.0), Color(1.0, 0.94, 0.72), 1.0)
+	if not constr_recherche.is_empty():
+		var cr_r := Rect2(wp + CONSTR_SEARCH_CLEAR_RECT.position, CONSTR_SEARCH_CLEAR_RECT.size)
+		var cr_c: Color = Color(1.0, 0.94, 0.72) if _constr_hover_part == "search_clear" else ThemeFactory.COL_TEXT_DIM
+		var cc: Vector2 = cr_r.get_center()
+		canvas.draw_line(cc - Vector2(4.0, 4.0), cc + Vector2(4.0, 4.0), cr_c, 1.6, true)
+		canvas.draw_line(cc + Vector2(-4.0, 4.0), cc + Vector2(4.0, -4.0), cr_c, 1.6, true)
+
+	# 3b. Filter pill bar (y = 69..95)
+	_boite(canvas, Rect2(wp + Vector2(10.0, 69.0), Vector2(300.0, 26.0)), Color(0.06, 0.07, 0.11, 0.78), Color(ThemeFactory.COL_GOLD_DIM, 0.35), 4)
 	var f_lbls: Array[String] = [
 		"All" if en else "Tous",
 		"Ready" if en else "Dispo",
@@ -3449,12 +3623,32 @@ func _draw_win_constructions(canvas: CanvasItem, font: Font, wp: Vector2, p: Ven
 		_boite(canvas, fr, f_bg, f_bd, 3)
 		_texte_ombre(canvas, font, fr.position + Vector2(0.0, 14.0), f_lbls[i], HORIZONTAL_ALIGNMENT_CENTER, fr.size.x, 9, f_fg)
 
-	# 4. Recessed building list well (y = 71..323)
-	_boite(canvas, Rect2(wp + Vector2(10.0, 71.0), Vector2(300.0, 252.0)), Color(0.06, 0.07, 0.11, 0.72), Color(ThemeFactory.COL_GOLD_DIM, 0.35), 5)
+	# 3c. Resource grid (y = 99..149): a resource keeps the buildings that
+	# make it, transform it or make objects from it
+	_boite(canvas, Rect2(wp + Vector2(10.0, CONSTR_RES_GRID_Y), Vector2(300.0, 50.0)), Color(0.06, 0.07, 0.11, 0.78), Color(ThemeFactory.COL_GOLD_DIM, 0.35), 4)
+	for ri in range(mini(GameDB.resources.size(), CONSTR_RES_COLS * 2)):
+		var rr_rel: Rect2 = _constr_res_rect(ri)
+		var rr := Rect2(wp + rr_rel.position, rr_rel.size)
+		var r_on: bool = constructions_ressource == ri
+		var r_hov: bool = _constr_hover_part == "res" and _constr_hover_col == ri
+		if r_on or r_hov:
+			_boite(canvas, rr, Color(0.26, 0.20, 0.10, 0.96) if r_on else Color(0.16, 0.18, 0.26, 0.95), ThemeFactory.COL_GOLD if r_on else Color(ThemeFactory.COL_GOLD_DIM, 0.9), 3)
+		if composer != null:
+			var rtex_g: Texture2D = composer.get_resource_icon(ri)
+			if rtex_g != null:
+				var dim: bool = constructions_ressource >= 0 and not r_on and not r_hov
+				canvas.draw_texture_rect(rtex_g, Rect2(rr.position + Vector2(3.0, 3.0), Vector2(16.0, 16.0)), false, Color(1, 1, 1, 0.45) if dim else Color.WHITE)
+
+	# 4. Recessed building list well (y = 151..403)
+	_boite(canvas, Rect2(wp + Vector2(10.0, 71.0 + CONSTR_DY), Vector2(300.0, 252.0)), Color(0.06, 0.07, 0.11, 0.72), Color(ThemeFactory.COL_GOLD_DIM, 0.35), 5)
 	if blist.is_empty():
-		_texte_ombre(canvas, font, wp + Vector2(18.0, 188.0), "No buildable buildings" if en else "Aucun bâtiment constructible", HORIZONTAL_ALIGNMENT_CENTER, 284.0, 10, ThemeFactory.COL_TEXT_DIM)
-		if constructions_filter == 1:
-			_texte_ombre(canvas, font, wp + Vector2(18.0, 206.0), "Gather resources or switch filter" if en else "Récoltez des ressources ou changez le filtre", HORIZONTAL_ALIGNMENT_CENTER, 284.0, 9, Color(0.62, 0.64, 0.72, 0.78))
+		var cherche: bool = constructions_ressource >= 0 or not constr_recherche.is_empty()
+		var vide_txt: String = ("No matching building" if en else "Aucun bâtiment ne correspond") if cherche else ("No buildable buildings" if en else "Aucun bâtiment constructible")
+		_texte_ombre(canvas, font, wp + Vector2(18.0, 188.0 + CONSTR_DY), vide_txt, HORIZONTAL_ALIGNMENT_CENTER, 284.0, 10, ThemeFactory.COL_TEXT_DIM)
+		if cherche:
+			_texte_ombre(canvas, font, wp + Vector2(18.0, 206.0 + CONSTR_DY), "Clear the search or the resource" if en else "Effacez la recherche ou la ressource", HORIZONTAL_ALIGNMENT_CENTER, 284.0, 9, Color(0.62, 0.64, 0.72, 0.78))
+		elif constructions_filter == 1:
+			_texte_ombre(canvas, font, wp + Vector2(18.0, 206.0 + CONSTR_DY), "Gather resources or switch filter" if en else "Récoltez des ressources ou changez le filtre", HORIZONTAL_ALIGNMENT_CENTER, 284.0, 9, Color(0.62, 0.64, 0.72, 0.78))
 	else:
 		var f: Fief = sim.fiefs[p.fief_id] if sim != null and p.fief_id >= 0 and p.fief_id < sim.fiefs.size() else null
 		var age_idx: int = f.age if f != null else 0
@@ -3557,7 +3751,7 @@ func _draw_win_constructions(canvas: CanvasItem, font: Font, wp: Vector2, p: Ven
 	_texte_ombre(canvas, font, dem_r.position + Vector2(28.0, 17.0), "Demolish" if en else "Démolir maison", HORIZONTAL_ALIGNMENT_LEFT, dem_r.size.x - 32.0, 10, dem_fg)
 
 	var ready_txt: String = ("%d / %d ready" if en else "%d / %d dispo") % [buildable_total, GameDB.buildings_sorted.size()]
-	_texte_ombre(canvas, font, wp + Vector2(170.0, 347.0), ready_txt, HORIZONTAL_ALIGNMENT_RIGHT, 136.0, 10, ThemeFactory.COL_GOLD if buildable_total > 0 else ThemeFactory.COL_TEXT_DIM)
+	_texte_ombre(canvas, font, wp + Vector2(170.0, 347.0 + CONSTR_DY), ready_txt, HORIZONTAL_ALIGNMENT_RIGHT, 136.0, 10, ThemeFactory.COL_GOLD if buildable_total > 0 else ThemeFactory.COL_TEXT_DIM)
 
 
 ## Afficher_InfosObjectifs: line i at y = 96 + 24 * i; every line but the
