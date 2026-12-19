@@ -37,7 +37,7 @@ const BITS_COIN: Array = [[1, 4, 16], [1, 8, 32], [2, 4, 64], [2, 8, 128]]
 # snow, wall tops) keep grass around them.
 const TERRAINS: Dictionary = {
 	0: {"feuille": "Outside_A2", "bloc": Vector2i(0, 0)},        # Plain: meadow
-	1: {"feuille": "Outside_A2", "bloc": Vector2i(384, 0)},      # Herbs: bush
+	1: {"feuille": "Outside_A1", "bloc": Vector2i(288, 144)},    # Herbs: tall grass
 	2: {"feuille": "Outside_A2", "bloc": Vector2i(96, 0), "teinte": Color(0.78, 0.6, 0.45)},  # Ground: dirt
 	3: {"feuille": "Outside_A2", "bloc": Vector2i(96, 0)},       # Desert: sand
 	4: {"feuille": "Outside_A2", "bloc": Vector2i(96, 0), "teinte": Color(0.6, 0.5, 0.5)},  # Mountain: rocky foot under the peaks
@@ -48,16 +48,12 @@ const TERRAINS: Dictionary = {
 	9: {"feuille": "Outside_A4", "bloc": Vector2i(0, 240)},      # Wall4: red brick
 	10: {"feuille": "Outside_A2", "bloc": Vector2i(384, 432)},   # Snow: snow mound
 	11: {"feuille": "Outside_A1", "bloc": Vector2i(0, 0), "images": [0, 96, 192, 96]},  # Water
-	# Not a Vendetta terrain: darker grass patches laid on the plain by noise
-	PRAIRIE_SOMBRE: {"feuille": "Outside_A2", "bloc": Vector2i(672, 288), "opacite": 0.3},  # Moss
 }
-const PRAIRIE_SOMBRE: int = 100
 const FEUILLES: Array[String] = ["Outside_A1", "Outside_A2", "Outside_A4", "World_A2", "World_B"]
 const MONTAGNE: int = 4
 const SPRITE_MONTAGNE := Rect2i(480, 432, 96, 96)  # World_B: one big peak
 const ECHELLE_MONTAGNE: float = 0.5                # 96 px -> 3 cells wide
 
-const SEUIL_PRAIRIE_SOMBRE: float = 0.22  # noise above it: darker grass
 
 static var _materiau: ShaderMaterial
 
@@ -138,8 +134,6 @@ func _construire() -> void:
 			for col in range(_nb_formes):
 				var tuile: Image = prairie.duplicate()
 				var dessus: Image = _composer(feuille, bloc, cles[col], def.get("teinte"))
-				if def.has("opacite"):
-					_attenuer(dessus, float(def["opacite"]))
 				tuile.blend_rect(dessus, Rect2i(0, 0, T, T), Vector2i.ZERO)
 				_poser(atlas, tuile, col, int(_lignes[t]) + i)
 	atlas.generate_mipmaps()
@@ -189,14 +183,6 @@ func _composer(feuille: Image, bloc: Vector2i, cle: int, teinte: Variant) -> Ima
 	return tuile
 
 
-static func _attenuer(img: Image, f: float) -> void:
-	for y in range(img.get_height()):
-		for x in range(img.get_width()):
-			var p: Color = img.get_pixel(x, y)
-			p.a *= f
-			img.set_pixel(x, y, p)
-
-
 ## Copies a cell into the atlas with its edge pixels extruded by BORD
 func _poser(atlas: Image, tuile: Image, col: int, ligne: int) -> void:
 	var o := Vector2i(col * PAS + BORD, ligne * PAS + BORD)
@@ -225,23 +211,17 @@ func _nouvelle_couche(world: WorldMap, ts: TileSet) -> TileMapLayer:
 	return couche
 
 
-## The terrain as drawn: the world's types, with the darker grass patches
-## on the plain (purely visual, the simulation never sees them)
+## The terrain as drawn: the world's types, unknown ones shown as plain
 func _types_visuels(world: WorldMap) -> PackedInt32Array:
 	var w: int = world.width
 	var h: int = world.height
 	var vis := PackedInt32Array()
 	vis.resize(w * h)
-	var bruit := FastNoiseLite.new()
-	bruit.seed = w * 7919 + h
-	bruit.frequency = 0.045
 	for y in range(h):
 		for x in range(w):
 			var t: int = world.terrain_type[y * w + x]
 			if not _lignes.has(t):
 				t = 0
-			if t == 0 and bruit.get_noise_2d(x, y) > SEUIL_PRAIRIE_SOMBRE:
-				t = PRAIRIE_SOMBRE
 			vis[y * w + x] = t
 	return vis
 
