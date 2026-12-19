@@ -29,7 +29,8 @@ var settings: Dictionary = {
 ## VSync ones saved by earlier builds
 ## 3: complex pathfinding and the end-of-game statistics become the defaults
 ## (the options window saved every value, so the old defaults are stored)
-const SETTINGS_VERSION: int = 3
+## 4: do not open Doc_Stastistiques.html in the browser on exit by default
+const SETTINGS_VERSION: int = 4
 
 ## Options the window no longer shows: always the data files' value, whatever
 ## an earlier build saved (section|key, in any data file)
@@ -121,7 +122,8 @@ func load_settings() -> void:
 		if version < 3:
 			definir_option_ini("Jeu.ini", "Jeu", "Regle3", "2")
 			definir_option_ini("Documents.ini", "Documents", "EnregistrerStastistiques", "1")
-			definir_option_ini("Documents.ini", "Documents", "AfficherStastistiquesEnQuittant", "1")
+		if version < 4:
+			definir_option_ini("Documents.ini", "Documents", "AfficherStastistiquesEnQuittant", "0")
 		# no longer options: always on
 		settings["smooth_motion"] = true
 		settings["enhanced_fx"] = true

@@ -27,23 +27,26 @@ const DEFAULT_POS: Array[Vector2] = [
 ]
 
 const EQUIP_SLOTS_POS: Array[Vector2] = [
-	Vector2(38, 124),   # 0: Main1
-	Vector2(238, 124),  # 1: Main2
-	Vector2(137, 88),   # 2: Armure
-	Vector2(137, 39),   # 3: Tete
-	Vector2(137, 162),  # 4: Pieds
-	Vector2(187, 88),   # 5: Dos
-	Vector2(38, 162),   # 6: Anneau1
-	Vector2(238, 162),  # 7: Anneau2
-	Vector2(88, 104),   # 8: Bras
-	Vector2(38, 72),    # 9: Orbe
-	Vector2(187, 162),  # 10: Monture
+	Vector2(28, 100),   # 0: Main1
+	Vector2(260, 100),  # 1: Main2
+	Vector2(144, 100),  # 2: Armure
+	Vector2(144, 52),   # 3: Tete
+	Vector2(144, 148),  # 4: Pieds
+	Vector2(202, 100),  # 5: Dos
+	Vector2(28, 148),   # 6: Anneau1
+	Vector2(260, 148),  # 7: Anneau2
+	Vector2(86, 100),   # 8: Bras
+	Vector2(28, 52),    # 9: Orbe
+	Vector2(202, 148),  # 10: Monture
 ]
 
-const INV_GRID_POS: Vector2 = Vector2(32, 241)
+const INV_GRID_POS: Vector2 = Vector2(21.0, 220.0)
 const INV_CELL: float = 32.0
+const INV_GAP: float = 3.0
+const INV_STRIDE: float = INV_CELL + INV_GAP
 const INV_COLS: int = 8
-const HOUSE_INV_TOGGLE_POS: Vector2 = Vector2(288, 208)
+const INV_GOLD_RECT := Rect2(120.0, 7.0, 158.0, 24.0)
+const HOUSE_INV_TOGGLE_RECT := Rect2(208.0, 194.0, 98.0, 22.0)
 
 const COL_INK: Color = Color(0.06, 0.05, 0.04, 1.0)
 const COL_DARK_RED: Color = Color(0.55, 0.0, 0.0, 1.0)
@@ -58,7 +61,6 @@ const TITRE_DEFAUT := Rect2(16, 16, 232, 32)       # open parchment, left of the
 const TITRE_PERSO := Rect2(55, 29, 194, 24)
 const TITRE_COMPETENCES := Rect2(90, 34, 159, 21)
 const TITRE_CARTE := Rect2(113, 28, 68, 22)
-const TITRE_INVENTAIRE := Rect2(27, 29, 82, 22)
 const TAILLE_TITRE: int = 12
 
 var composer: AppearanceComposer
@@ -113,10 +115,6 @@ var dialogue_open: bool:
 var _tex_defaut: Texture2D
 var _tex_perso: Texture2D
 var _tex_comp: Texture2D
-var _tex_inv_h: Texture2D
-var _tex_inv_f: Texture2D
-var _tex_inv_hm: Texture2D
-var _tex_inv_fm: Texture2D
 var _tex_carte: Texture2D
 var _tex_confirm: Texture2D
 var _tex_action: Texture2D
@@ -125,11 +123,24 @@ var _tex_transfert: Texture2D
 var _tex_comp_btns: Texture2D
 var _tex_defilement: Texture2D
 var _tex_menu: Texture2D
+var _tex_gold: Texture2D
 var _fond_perso: Texture2D  # COL_FOND_CASES in the shape of _tex_perso's slots
 var _fond_comp: Texture2D
 var _map_terrain_tex: Texture2D
 var _dragging_scrollbar_win: int = -1
 var _dragging_map_cam: bool = false
+var _live_drag_win_idx: int = -1
+var _live_drag_offset: Vector2 = Vector2.ZERO
+var _inv_hover_part: String = ""
+var _boites: Dictionary = {}
+
+
+static func _btn_close_pos(wi: int) -> Vector2:
+	return Vector2(288.0, 7.0) if wi == 4 else Vector2(BTN_CLOSE_X, BTN_CLOSE_Y)
+
+
+static func _inv_grid_slot_pos(si: int) -> Vector2:
+	return Vector2(INV_GRID_POS.x + float(si % INV_COLS) * INV_STRIDE, INV_GRID_POS.y + float(si / INV_COLS) * INV_STRIDE)
 
 
 func init_assets(p_composer: AppearanceComposer) -> void:
@@ -140,10 +151,6 @@ func init_assets(p_composer: AppearanceComposer) -> void:
 	_tex_defaut = composer.get_tex("Fenetres/Fenetre-Defaut")
 	_tex_perso = composer.get_tex("Fenetres/Fenetre-Personnage")
 	_tex_comp = composer.get_tex("Fenetres/Fenetre-Competences")
-	_tex_inv_h = composer.get_tex("Fenetres/Fenetre-InventaireH")
-	_tex_inv_f = composer.get_tex("Fenetres/Fenetre-InventaireF")
-	_tex_inv_hm = composer.get_tex("Fenetres/Fenetre-InventaireHM")
-	_tex_inv_fm = composer.get_tex("Fenetres/Fenetre-InventaireFM")
 	_tex_carte = composer.get_tex("Fenetres/Fenetre-Carte")
 	_tex_confirm = composer.get_tex("Fenetres/Fenêtre-Confirmation")
 	_tex_action = composer.get_tex("Boutons/Action")
@@ -152,6 +159,7 @@ func init_assets(p_composer: AppearanceComposer) -> void:
 	_tex_comp_btns = composer.get_tex("Boutons/Competences")
 	_tex_defilement = composer.get_tex("Boutons/Defilement")
 	_tex_menu = composer.get_tex("Boutons/Menu")
+	_tex_gold = composer.get_tex("Ressources/Or")
 	_fond_perso = fond_des_cases(_tex_perso, COL_FOND_CASES)
 	_fond_comp = fond_des_cases(_tex_comp, COL_FOND_CASES)
 
@@ -282,6 +290,7 @@ func close_all() -> void:
 	if ij != null:
 		ij.fermer_toutes_les_fenetres()
 	dragging_win_idx = -1
+	_live_drag_win_idx = -1
 
 
 func is_window_visible(win_idx: int) -> bool:
@@ -349,6 +358,15 @@ func _visible_order() -> Array[int]:
 
 func handle_mouse_motion(mpos: Vector2) -> void:
 	dragging_mouse_pos = mpos
+	if _live_drag_win_idx >= 0:
+		if is_window_visible(_live_drag_win_idx):
+			var vp: Vector2 = _vp_size()
+			win_pos[_live_drag_win_idx] = Vector2(
+				clampf(mpos.x - _live_drag_offset.x, 0.0, maxf(0.0, vp.x - WIN_W)),
+				clampf(mpos.y - _live_drag_offset.y, 0.0, maxf(0.0, vp.y - WIN_H))
+			)
+		else:
+			_live_drag_win_idx = -1
 	if _dragging_map_cam and is_window_visible(6):
 		_pan_from_map_pos(mpos - win_pos[6])
 
@@ -403,6 +421,12 @@ func handle_mouse_button(mpos: Vector2, btn: int, pressed: bool, ctrl: bool, shi
 	if _dragging_scrollbar_win >= 0 and btn == MOUSE_BUTTON_LEFT and not pressed:
 		_dragging_scrollbar_win = -1
 		return {"consumed": true, "action": ""}
+	if _live_drag_win_idx >= 0:
+		if btn == MOUSE_BUTTON_LEFT and not pressed:
+			_live_drag_win_idx = -1
+			return {"consumed": true, "action": ""}
+		if pressed:
+			_live_drag_win_idx = -1
 
 	if confirm_visible:
 		var vp: Vector2 = _vp_size()
@@ -444,12 +468,12 @@ func handle_mouse_button(mpos: Vector2, btn: int, pressed: bool, ctrl: bool, shi
 		var lp: Vector2 = mpos - wp
 
 		# Common Close & Move buttons
-		if Rect2(BTN_CLOSE_X, BTN_CLOSE_Y, 24.0, 24.0).has_point(lp):
+		if Rect2(_btn_close_pos(wi), Vector2(24.0, 24.0)).has_point(lp):
 			if btn == MOUSE_BUTTON_LEFT:
 				toggle_info_button(8 if wi == 7 else wi)
 				sim.sfx_requested.emit(GameDB.get_click_sound())
 			return {"consumed": true, "action": ""}
-		if Rect2(BTN_MOVE_X, BTN_MOVE_Y, 24.0, 24.0).has_point(lp):
+		if wi != 4 and Rect2(BTN_MOVE_X, BTN_MOVE_Y, 24.0, 24.0).has_point(lp):
 			if btn == MOUSE_BUTTON_LEFT:
 				dragging_win_idx = wi
 			elif btn == MOUSE_BUTTON_RIGHT:
@@ -637,10 +661,10 @@ func _click_win_bestiary(lp: Vector2, btn: int, _p: VendettaCharacter) -> void:
 func _click_win_inventory(lp: Vector2, btn: int, ctrl: bool, p: VendettaCharacter) -> void:
 	var gauche: bool = btn == MOUSE_BUTTON_LEFT
 	var droit: bool = btn == MOUSE_BUTTON_RIGHT
-	if Rect2(32.0, 54.0, 100.0, 24.0).has_point(lp):
+	if INV_GOLD_RECT.has_point(lp):
 		ij.bouton_argent_prendre(gauche, droit)
 		return
-	if Rect2(HOUSE_INV_TOGGLE_POS, Vector2(24, 24)).has_point(lp):
+	if p.in_own_house and p.alive and HOUSE_INV_TOGGLE_RECT.has_point(lp):
 		if gauche or droit:
 			ij.bouton_inventaire_maison()
 		return
@@ -650,12 +674,16 @@ func _click_win_inventory(lp: Vector2, btn: int, ctrl: bool, p: VendettaCharacte
 			ij.bouton_inventaire(n_inv + es, gauche, droit, ctrl)
 			return
 	for si in range(mini(32, n_inv)):
-		var col: int = si % INV_COLS
-		var row: int = si / INV_COLS
-		var sp := Vector2(INV_GRID_POS.x + float(col) * INV_CELL, INV_GRID_POS.y + float(row) * INV_CELL)
+		var sp: Vector2 = _inv_grid_slot_pos(si)
 		if Rect2(sp, Vector2(INV_CELL, INV_CELL)).has_point(lp):
 			ij.bouton_inventaire(si, gauche, droit, ctrl)
 			return
+	if gauche:
+		_live_drag_win_idx = 4
+		_live_drag_offset = lp
+	elif droit and lp.y < 38.0:
+		win_pos[4] = DEFAULT_POS[4]
+		clamp_to_viewport()
 
 
 ## Screen position (top-left) of a window element, for the campaign scripts
@@ -681,7 +709,7 @@ func position_element(nom: String, a: int, b: int) -> Vector2i:
 			if a >= n_inv:
 				var e: int = a - n_inv
 				return Vector2i(win_pos[4] + (EQUIP_SLOTS_POS[e] if e < EQUIP_SLOTS_POS.size() else Vector2.ZERO))
-			return Vector2i(win_pos[4] + INV_GRID_POS + Vector2(float(a % INV_COLS) * INV_CELL, float(a / INV_COLS) * INV_CELL))
+			return Vector2i(win_pos[4] + _inv_grid_slot_pos(a))
 	return Vector2i.ZERO
 
 
@@ -722,7 +750,7 @@ func slot_inventaire_survole(mpos: Vector2) -> int:
 	if house_storage_mode:
 		return -1
 	for si in range(mini(32, n_inv)):
-		var sp := Vector2(INV_GRID_POS.x + float(si % INV_COLS) * INV_CELL, INV_GRID_POS.y + float(si / INV_COLS) * INV_CELL)
+		var sp: Vector2 = _inv_grid_slot_pos(si)
 		if Rect2(sp, Vector2(INV_CELL, INV_CELL)).has_point(lp):
 			return si
 	return -1
@@ -775,8 +803,11 @@ func update_hover(mpos: Vector2, alt: bool, shift: bool) -> String:
 	hovered_eq_slot = -1
 	hovered_house_slot = -1
 	confirm_hover = -1
+	_inv_hover_part = ""
 	current_tooltip = ""
 
+	if _live_drag_win_idx >= 0:
+		return ""
 	if confirm_visible:
 		var vp: Vector2 = _vp_size()
 		var cx: float = (vp.x - 320.0) * 0.5
@@ -802,10 +833,12 @@ func update_hover(mpos: Vector2, alt: bool, shift: bool) -> String:
 		if not Rect2(wp, Vector2(WIN_W, WIN_H)).has_point(mpos):
 			continue
 		var lp: Vector2 = mpos - wp
-		if Rect2(BTN_CLOSE_X, BTN_CLOSE_Y, 24.0, 24.0).has_point(lp):
+		if Rect2(_btn_close_pos(wi), Vector2(24.0, 24.0)).has_point(lp):
+			if wi == 4:
+				_inv_hover_part = "close"
 			current_tooltip = GameDB.tr_fen("BoutonFermerEtiquette", "Fermer (espace)")
 			return current_tooltip
-		if Rect2(BTN_MOVE_X, BTN_MOVE_Y, 24.0, 24.0).has_point(lp):
+		if wi != 4 and Rect2(BTN_MOVE_X, BTN_MOVE_Y, 24.0, 24.0).has_point(lp):
 			current_tooltip = GameDB.tr_fen("BoutonDeplacerEtiquette", "Déplacer fenêtre")
 			return current_tooltip
 		match wi:
@@ -973,9 +1006,11 @@ func _hover_win_skills(lp: Vector2) -> String:
 
 
 func _hover_win_inventory(lp: Vector2, p: VendettaCharacter, _alt: bool, _shift: bool) -> String:
-	if Rect2(32.0, 54.0, 100.0, 24.0).has_point(lp):
+	if INV_GOLD_RECT.has_point(lp):
+		_inv_hover_part = "gold"
 		return GameDB.tr_fen("ArgentBoutonsPrendreEtiquette", "Prendre Argent")
-	if p.in_own_house and Rect2(HOUSE_INV_TOGGLE_POS, Vector2(24, 24)).has_point(lp):
+	if p.in_own_house and p.alive and HOUSE_INV_TOGGLE_RECT.has_point(lp):
+		_inv_hover_part = "toggle"
 		return GameDB.tr_fen("InventaireMaisonMessageMaison" if house_storage_mode else "InventaireMaisonMessagePerso", "Basculer")
 	for es in range(EQUIP_SLOTS_POS.size()):
 		if Rect2(EQUIP_SLOTS_POS[es], Vector2(INV_CELL, INV_CELL)).has_point(lp):
@@ -983,10 +1018,10 @@ func _hover_win_inventory(lp: Vector2, p: VendettaCharacter, _alt: bool, _shift:
 			if p.equipped[es] >= 0:
 				return format_object_tooltip(p.equipped[es], p)
 			return ""
-	var use_house: bool = house_storage_mode and p.in_own_house
+	var use_house: bool = house_storage_mode and p.in_own_house and p.alive
 	var h: VendettaBuilding = sim.get_house(p.id) if use_house else null
 	for si in range(32):
-		var sp := Vector2(INV_GRID_POS.x + float(si % INV_COLS) * INV_CELL, INV_GRID_POS.y + float(si / INV_COLS) * INV_CELL)
+		var sp: Vector2 = _inv_grid_slot_pos(si)
 		if Rect2(sp, Vector2(INV_CELL, INV_CELL)).has_point(lp):
 			if use_house and h != null:
 				hovered_house_slot = si
@@ -999,6 +1034,8 @@ func _hover_win_inventory(lp: Vector2, p: VendettaCharacter, _alt: bool, _shift:
 				if oi >= 0:
 					return format_object_tooltip(oi, p, true)
 			return ""
+	if lp.y < 38.0:
+		_inv_hover_part = "header"
 	return ""
 
 
@@ -1433,59 +1470,275 @@ func _draw_win_skills(canvas: CanvasItem, font: Font, wp: Vector2, _p: VendettaC
 		_draw_scrollbar(canvas, wp, scroll_skills, rows.size() - 1 - COMPETENCES_LIGNES)
 
 
+func _boite(canvas: CanvasItem, r: Rect2, fond: Color, bord: Color, rayon: int, bord_w: int = 1) -> void:
+	var cle: String = "%s|%s|%d|%d" % [fond.to_html(), bord.to_html(), rayon, bord_w]
+	var sb: StyleBoxFlat = _boites.get(cle)
+	if sb == null:
+		sb = StyleBoxFlat.new()
+		sb.bg_color = fond
+		sb.set_corner_radius_all(rayon)
+		sb.anti_aliasing = true
+		if bord.a > 0.0 and bord_w > 0:
+			sb.border_color = bord
+			sb.set_border_width_all(bord_w)
+		if _boites.size() > 256:
+			_boites.clear()
+		_boites[cle] = sb
+	canvas.draw_style_box(sb, r)
+
+
+func _texte_ombre(canvas: CanvasItem, font: Font, pos: Vector2, t: String, al: HorizontalAlignment, w: float, taille: int, col: Color) -> void:
+	canvas.draw_string(font, pos + Vector2(1.0, 1.0), t, al, w, taille, Color(0.0, 0.0, 0.0, 0.78))
+	canvas.draw_string(font, pos, t, al, w, taille, col)
+
+
+func _draw_inv_item_icon(canvas: CanvasItem, tex: Texture2D, box: Rect2, mod: Color = Color.WHITE) -> void:
+	if tex == null:
+		return
+	var ts: Vector2 = tex.get_size()
+	var k: float = minf(box.size.x / maxf(1.0, ts.x), box.size.y / maxf(1.0, ts.y))
+	var sz: Vector2 = ts * k
+	canvas.draw_texture_rect(tex, Rect2(box.position + (box.size - sz) * 0.5, sz), false, mod)
+
+
+func _draw_inv_close_btn(canvas: CanvasItem, r: Rect2, hovered: bool) -> void:
+	var bg: Color = Color(0.24, 0.14, 0.14, 0.96) if hovered else Color(0.11, 0.12, 0.18, 0.92)
+	var border: Color = Color(0.95, 0.45, 0.38, 0.95) if hovered else Color(ThemeFactory.COL_GOLD_DIM, 0.65)
+	_boite(canvas, r, bg, border, 4)
+	var c: Vector2 = r.get_center()
+	var fg: Color = Color(1.0, 0.85, 0.82) if hovered else ThemeFactory.COL_TEXT
+	canvas.draw_line(c + Vector2(-4.5, -4.5), c + Vector2(4.5, 4.5), fg, 1.6, true)
+	canvas.draw_line(c + Vector2(4.5, -4.5), c + Vector2(-4.5, 4.5), fg, 1.6, true)
+
+
+func _draw_inv_silhouette(canvas: CanvasItem, wp: Vector2, female: bool) -> void:
+	var fill := Color(0.84, 0.69, 0.30, 0.08)
+	var line := Color(0.84, 0.69, 0.30, 0.17)
+	var cx: float = wp.x + 160.0
+	# Subtle guide connectors behind Arms/Torso/Back and Head/Torso/Boots
+	canvas.draw_line(Vector2(wp.x + 118.0, wp.y + 116.0), Vector2(wp.x + 144.0, wp.y + 116.0), line, 1.0, true)
+	canvas.draw_line(Vector2(wp.x + 176.0, wp.y + 116.0), Vector2(wp.x + 202.0, wp.y + 116.0), line, 1.0, true)
+	canvas.draw_line(Vector2(cx, wp.y + 84.0), Vector2(cx, wp.y + 148.0), line, 1.0, true)
+	# Head
+	canvas.draw_circle(Vector2(cx, wp.y + 68.0), 12.5, fill)
+	canvas.draw_arc(Vector2(cx, wp.y + 68.0), 12.5, 0.0, TAU, 24, line, 1.0, true)
+	# Torso / tunic
+	var sh_w: float = 20.0 if female else 24.0
+	var waist_w: float = 12.0 if female else 16.0
+	var hem_w: float = 22.0 if female else 17.0
+	var body := PackedVector2Array([
+		Vector2(cx - sh_w, wp.y + 92.0),
+		Vector2(cx + sh_w, wp.y + 92.0),
+		Vector2(cx + waist_w, wp.y + 126.0),
+		Vector2(cx + hem_w, wp.y + 150.0),
+		Vector2(cx - hem_w, wp.y + 150.0),
+		Vector2(cx - waist_w, wp.y + 126.0),
+	])
+	canvas.draw_polygon(body, PackedColorArray([fill, fill, fill, fill, fill, fill]))
+	var body_closed := body.duplicate()
+	body_closed.append(body[0])
+	canvas.draw_polyline(body_closed, line, 1.0, true)
+	# Legs
+	var leg_l := PackedVector2Array([
+		Vector2(cx - 13.0, wp.y + 150.0),
+		Vector2(cx - 3.0, wp.y + 150.0),
+		Vector2(cx - 4.0, wp.y + 181.0),
+		Vector2(cx - 12.0, wp.y + 181.0),
+	])
+	var leg_r := PackedVector2Array([
+		Vector2(cx + 3.0, wp.y + 150.0),
+		Vector2(cx + 13.0, wp.y + 150.0),
+		Vector2(cx + 12.0, wp.y + 181.0),
+		Vector2(cx + 4.0, wp.y + 181.0),
+	])
+	canvas.draw_polygon(leg_l, PackedColorArray([fill, fill, fill, fill]))
+	canvas.draw_polygon(leg_r, PackedColorArray([fill, fill, fill, fill]))
+
+
+func _draw_equip_slot_hint(canvas: CanvasItem, sp: Vector2, es: int) -> void:
+	var c: Vector2 = sp + Vector2(16.0, 16.0)
+	var col := Color(0.76, 0.72, 0.62, 0.30)
+	match es:
+		0, 1:  # Hand / weapon
+			canvas.draw_line(c + Vector2(-6.0, 6.0), c + Vector2(5.0, -5.0), col, 2.0, true)
+			canvas.draw_line(c + Vector2(-4.0, 0.0), c + Vector2(1.0, 5.0), col, 1.5, true)
+			canvas.draw_circle(c + Vector2(-6.5, 6.5), 1.6, col)
+		2:  # Armor
+			var pts := PackedVector2Array([
+				c + Vector2(-7.0, -6.0), c + Vector2(-3.0, -8.0), c + Vector2(3.0, -8.0),
+				c + Vector2(7.0, -6.0), c + Vector2(5.0, 7.0), c + Vector2(-5.0, 7.0),
+				c + Vector2(-7.0, -6.0),
+			])
+			canvas.draw_polyline(pts, col, 1.3, true)
+		3:  # Head / helm
+			canvas.draw_arc(c + Vector2(0.0, 1.0), 6.5, PI, TAU, 16, col, 1.4, true)
+			canvas.draw_line(c + Vector2(-6.5, 1.0), c + Vector2(-6.5, 6.0), col, 1.3, true)
+			canvas.draw_line(c + Vector2(6.5, 1.0), c + Vector2(6.5, 6.0), col, 1.3, true)
+			canvas.draw_line(c + Vector2(0.0, -5.5), c + Vector2(0.0, 6.0), col, 1.2, true)
+		4:  # Boots
+			var b := PackedVector2Array([
+				c + Vector2(-5.0, -6.0), c + Vector2(0.0, -6.0), c + Vector2(0.0, 2.0),
+				c + Vector2(6.0, 4.0), c + Vector2(6.0, 7.0), c + Vector2(-5.0, 7.0),
+				c + Vector2(-5.0, -6.0),
+			])
+			canvas.draw_polyline(b, col, 1.3, true)
+		5:  # Back / pack
+			canvas.draw_rect(Rect2(c + Vector2(-5.5, -5.0), Vector2(11.0, 12.0)), col, false, 1.3)
+			canvas.draw_arc(c + Vector2(0.0, -5.0), 3.0, PI, TAU, 12, col, 1.2, true)
+			canvas.draw_line(c + Vector2(-5.5, -1.0), c + Vector2(5.5, -1.0), col, 1.1, true)
+		6, 7:  # Ring
+			canvas.draw_arc(c + Vector2(0.0, 1.0), 5.0, 0.0, TAU, 18, col, 1.5, true)
+			canvas.draw_circle(c + Vector2(0.0, -4.5), 1.8, col)
+		8:  # Arms / gauntlet
+			var g := PackedVector2Array([
+				c + Vector2(-5.0, 6.0), c + Vector2(-5.0, -3.0), c + Vector2(-2.0, -6.0),
+				c + Vector2(4.0, -6.0), c + Vector2(5.0, -1.0), c + Vector2(3.0, 6.0),
+				c + Vector2(-5.0, 6.0),
+			])
+			canvas.draw_polyline(g, col, 1.3, true)
+		9:  # Orb / amulet
+			canvas.draw_arc(c + Vector2(0.0, -2.5), 5.0, PI * 0.9, TAU + PI * 0.1, 14, col, 1.2, true)
+			canvas.draw_circle(c + Vector2(0.0, 3.5), 4.0, Color(col.r, col.g, col.b, 0.18))
+			canvas.draw_arc(c + Vector2(0.0, 3.5), 4.0, 0.0, TAU, 16, col, 1.3, true)
+		10:  # Mount
+			var hpts := PackedVector2Array([
+				c + Vector2(-6.0, 6.0), c + Vector2(-5.0, -2.0), c + Vector2(-2.0, -7.0),
+				c + Vector2(0.0, -4.5), c + Vector2(6.0, 1.0), c + Vector2(4.5, 4.0),
+				c + Vector2(1.0, 2.5), c + Vector2(1.0, 6.0),
+			])
+			canvas.draw_polyline(hpts, col, 1.3, true)
+
+
 func _draw_win_inventory(canvas: CanvasItem, font: Font, wp: Vector2, p: VendettaCharacter) -> void:
 	var use_house: bool = house_storage_mode and p.in_own_house and p.alive
-	var bg: Texture2D = (_tex_inv_fm if p.female else _tex_inv_hm) if use_house else (_tex_inv_f if p.female else _tex_inv_h)
-	if bg != null: canvas.draw_texture(bg, wp)
-	_draw_chrome(canvas, font, wp, GameDB.tr_iface("TitreFenetreInventaire", "Inventaire"), TITRE_INVENTAIRE)
-	canvas.draw_string(font, wp + Vector2(32.0, 64.0), "%s : %d" % [GameDB.tr_ui("EtiquetteArgent", "Argent"), int(floor(p.gold))], HORIZONTAL_ALIGNMENT_LEFT, 140, 11, COL_INK)
+
+	# 1. Outer dark-slate & gold frame with soft drop shadow
+	var is_live_drag: bool = _live_drag_win_idx == 4
+	_boite(canvas, Rect2(wp + Vector2(2.0, 3.0), Vector2(WIN_W, WIN_H)), Color(0.0, 0.0, 0.0, 0.35), Color.TRANSPARENT, 7)
+	_boite(canvas, Rect2(wp, Vector2(WIN_W, WIN_H)), Color(ThemeFactory.COL_PANEL, 0.94), ThemeFactory.COL_GOLD if is_live_drag else Color(ThemeFactory.COL_GOLD_DIM, 0.95), 6)
+
+	# 2. Header band: title, gold pill & close button (drag anywhere empty to move)
+	var header_bg: Color = Color(0.10, 0.11, 0.17, 0.92) if (is_live_drag or _inv_hover_part == "header") else Color(0.06, 0.07, 0.11, 0.85)
+	_boite(canvas, Rect2(wp + Vector2(1.0, 1.0), Vector2(WIN_W - 2.0, 37.0)), header_bg, Color.TRANSPARENT, 5)
+	canvas.draw_line(wp + Vector2(8.0, 38.0), wp + Vector2(WIN_W - 8.0, 38.0), Color(ThemeFactory.COL_GOLD_DIM, 0.55), 1.0)
+	_texte_ombre(canvas, font, wp + Vector2(12.0, 24.0), GameDB.tr_iface("TitreFenetreInventaire", "Inventaire"), HORIZONTAL_ALIGNMENT_LEFT, 100.0, 13, ThemeFactory.COL_GOLD)
+
+	var gold_rect := Rect2(wp + INV_GOLD_RECT.position, INV_GOLD_RECT.size)
+	var gold_hov: bool = _inv_hover_part == "gold"
+	_boite(canvas, gold_rect, Color(0.04, 0.05, 0.08, 0.92), ThemeFactory.COL_GOLD if gold_hov else Color(ThemeFactory.COL_GOLD_DIM, 0.6), 4)
+	if _tex_gold != null:
+		_draw_inv_item_icon(canvas, _tex_gold, Rect2(gold_rect.position + Vector2(6.0, 5.0), Vector2(14.0, 14.0)))
+	_texte_ombre(canvas, font, gold_rect.position + Vector2(24.0, 16.0), "%s : %d" % [GameDB.tr_ui("EtiquetteArgent", "Argent"), int(floor(p.gold))], HORIZONTAL_ALIGNMENT_LEFT, 128.0, 11, Color(1.0, 0.94, 0.72) if gold_hov else Color(0.96, 0.86, 0.56))
+
+	_draw_inv_close_btn(canvas, Rect2(wp + _btn_close_pos(4), Vector2(24.0, 24.0)), _inv_hover_part == "close")
+
+	# 3. Equipment stage with subtle silhouette
+	_boite(canvas, Rect2(wp + Vector2(14.0, 44.0), Vector2(292.0, 146.0)), Color(0.06, 0.07, 0.11, 0.72), Color(ThemeFactory.COL_GOLD_DIM, 0.35), 5)
+	_draw_inv_silhouette(canvas, wp, p.female)
 
 	# Determine item being hovered/carried for orange equip slot highlight
 	var highlight_oi: int = p.selected_obj_idx
 	if highlight_oi < 0 and hovered_inv_slot >= 0 and hovered_inv_slot < p.inventory.size():
 		highlight_oi = int(p.inventory[hovered_inv_slot]["obj_idx"])
 
+	var two_hand_ghost: bool = p.equipped[0] >= 0 and int(GameDB.objects[p.equipped[0]].get("category", 0)) == 1
 	# 11 Equipment slots
 	for es in range(EQUIP_SLOTS_POS.size()):
 		var sp: Vector2 = wp + EQUIP_SLOTS_POS[es]
-		if highlight_oi >= 0 and p.is_valid_slot_for_object(highlight_oi, es):
-			canvas.draw_rect(Rect2(sp - Vector2(2, 2), Vector2(36, 36)), COL_ORANGE, false, 2.0)
 		var oi: int = p.equipped[es]
+		var is_valid: bool = highlight_oi >= 0 and p.is_valid_slot_for_object(highlight_oi, es)
+		var is_hov: bool = hovered_eq_slot == es
+		var cell_bg: Color = Color(0.04, 0.05, 0.08, 0.92)
+		var cell_border: Color = Color(0.28, 0.30, 0.38, 0.75)
+		if is_valid:
+			cell_bg = Color(0.22, 0.13, 0.06, 0.94)
+			cell_border = COL_ORANGE
+		elif is_hov:
+			cell_bg = Color(0.14, 0.12, 0.09, 0.95)
+			cell_border = ThemeFactory.COL_GOLD
+		elif oi >= 0:
+			cell_border = Color(ThemeFactory.COL_GOLD_DIM, 0.85)
+		_boite(canvas, Rect2(sp - Vector2(1.0, 1.0), Vector2(34.0, 34.0)), cell_bg, cell_border, 4, 2 if is_valid else 1)
 		if oi >= 0:
 			var itex: Texture2D = composer.get_item_icon(oi)
-			if itex != null:
-				canvas.draw_texture_rect(itex, Rect2(sp, Vector2(32, 32)), false)
-				if es == 0 and int(GameDB.objects[oi].get("category", 0)) == 1:
-					canvas.draw_texture_rect(itex, Rect2(wp + EQUIP_SLOTS_POS[1], Vector2(32, 32)), false, Color(1, 1, 1, 0.45))
+			_draw_inv_item_icon(canvas, itex, Rect2(sp, Vector2(32.0, 32.0)))
+			if es == 0 and two_hand_ghost:
+				_draw_inv_item_icon(canvas, itex, Rect2(wp + EQUIP_SLOTS_POS[1], Vector2(32.0, 32.0)), Color(1.0, 1.0, 1.0, 0.45))
 			var hk: int = int(p.obj_hotkeys.get(oi, 0))
 			if hk > 0:
 				var h_lbl: String = "(%d)" % hk if hk <= 9 else "(+)"
-				canvas.draw_string(font, sp + Vector2(2, 11), h_lbl, HORIZONTAL_ALIGNMENT_LEFT, 28, 9, Color.WHITE)
+				_texte_ombre(canvas, font, sp + Vector2(2.0, 10.0), h_lbl, HORIZONTAL_ALIGNMENT_LEFT, 28.0, 9, Color(1.0, 0.96, 0.82))
+		elif not (es == 1 and two_hand_ghost):
+			_draw_equip_slot_hint(canvas, sp, es)
 
-	# 32 Bottom grid slots
+	# 4. Grid section header & house storage toggle
 	var h: VendettaBuilding = sim.get_house(p.id) if use_house else null
+	var used_slots: int = 0
 	for si in range(32):
-		var sp: Vector2 = wp + Vector2(INV_GRID_POS.x + float(si % INV_COLS) * INV_CELL, INV_GRID_POS.y + float(si / INV_COLS) * INV_CELL)
-		var oi: int = h.house_inventory[si] if (use_house and h != null) else int(p.inventory[si]["obj_idx"])
-		var cnt: int = (1 if h.house_inventory[si] >= 0 else 0) if (use_house and h != null) else int(p.inventory[si]["count"])
+		if use_house and h != null:
+			if si < h.house_inventory.size() and h.house_inventory[si] >= 0:
+				used_slots += 1
+		elif si < p.inventory.size() and int(p.inventory[si]["obj_idx"]) >= 0:
+			used_slots += 1
+
+	var en: bool = GameDB.lang_idx == 1
+	if _tex_action != null:
+		var src_y: float = 2.0 if use_house else 26.0
+		canvas.draw_texture_rect_region(_tex_action, Rect2(wp + Vector2(16.0, 198.0), Vector2(14.0, 14.0)), Rect2(170.0, src_y, 20.0, 20.0))
+	var sec_label: String = ("House storage" if en else "Stock maison") if use_house else ("Bag" if en else "Sac")
+	var sec_col: Color = Color(0.96, 0.80, 0.42) if use_house else ThemeFactory.COL_TEXT
+	_texte_ombre(canvas, font, wp + Vector2(34.0, 209.0), sec_label, HORIZONTAL_ALIGNMENT_LEFT, 120.0, 11, sec_col)
+	var lw: float = font.get_string_size(sec_label, HORIZONTAL_ALIGNMENT_LEFT, -1, 11).x
+	_texte_ombre(canvas, font, wp + Vector2(34.0 + lw + 7.0, 209.0), "%d/32" % used_slots, HORIZONTAL_ALIGNMENT_LEFT, 48.0, 10, ThemeFactory.COL_TEXT_DIM)
+
+	if p.in_own_house and p.alive:
+		var tog_r := Rect2(wp + HOUSE_INV_TOGGLE_RECT.position, HOUSE_INV_TOGGLE_RECT.size)
+		var tog_lit: bool = _inv_hover_part == "toggle" or p.selected_obj_idx >= 0
+		var tog_bg: Color = Color(0.24, 0.20, 0.12, 0.96) if tog_lit else Color(0.12, 0.13, 0.20, 0.94)
+		var tog_border: Color = ThemeFactory.COL_GOLD if tog_lit else Color(ThemeFactory.COL_GOLD_DIM, 0.8)
+		_boite(canvas, tog_r, tog_bg, tog_border, 4)
+		if _tex_action != null:
+			var t_src_y: float = 26.0 if use_house else 2.0
+			canvas.draw_texture_rect_region(_tex_action, Rect2(tog_r.position + Vector2(5.0, 3.5), Vector2(15.0, 15.0)), Rect2(170.0, t_src_y, 20.0, 20.0))
+		var t_lbl: String = ("Bag" if en else "Sac") if use_house else ("House" if en else "Maison")
+		_texte_ombre(canvas, font, tog_r.position + Vector2(24.0, 15.0), t_lbl, HORIZONTAL_ALIGNMENT_LEFT, 68.0, 10, Color(1.0, 0.94, 0.72) if tog_lit else ThemeFactory.COL_TEXT)
+
+	# 5. 32-Slot Grid container & recessed cells
+	var grid_well_bg: Color = Color(0.16, 0.12, 0.07, 0.82) if use_house else Color(0.06, 0.07, 0.11, 0.72)
+	var grid_well_border: Color = Color(0.84, 0.66, 0.28, 0.65) if use_house else Color(ThemeFactory.COL_GOLD_DIM, 0.35)
+	_boite(canvas, Rect2(wp + Vector2(14.0, 214.0), Vector2(292.0, 149.0)), grid_well_bg, grid_well_border, 5)
+
+	var cell_idle_bg: Color = Color(0.10, 0.08, 0.05, 0.92) if use_house else Color(0.04, 0.05, 0.08, 0.92)
+	var cell_idle_border: Color = Color(0.46, 0.36, 0.20, 0.75) if use_house else Color(0.24, 0.26, 0.34, 0.75)
+	for si in range(32):
+		var sp: Vector2 = wp + _inv_grid_slot_pos(si)
+		var is_hov: bool = (hovered_house_slot == si) if use_house else (hovered_inv_slot == si)
+		var oi: int = -1
+		var cnt: int = 0
+		if use_house and h != null:
+			if si < h.house_inventory.size():
+				oi = h.house_inventory[si]
+				cnt = 1 if oi >= 0 else 0
+		elif si < p.inventory.size():
+			oi = int(p.inventory[si]["obj_idx"])
+			cnt = int(p.inventory[si]["count"])
+		var c_bg: Color = (Color(0.22, 0.17, 0.10, 0.96) if use_house else Color(0.12, 0.13, 0.18, 0.96)) if is_hov else cell_idle_bg
+		var c_border: Color = ThemeFactory.COL_GOLD if is_hov else (Color(ThemeFactory.COL_GOLD_DIM, 0.8) if oi >= 0 else cell_idle_border)
+		_boite(canvas, Rect2(sp, Vector2(INV_CELL, INV_CELL)), c_bg, c_border, 3)
 		if oi >= 0:
 			var itex: Texture2D = composer.get_item_icon(oi)
-			if itex != null:
-				canvas.draw_texture_rect(itex, Rect2(sp, Vector2(32, 32)), false)
+			_draw_inv_item_icon(canvas, itex, Rect2(sp + Vector2(1.0, 1.0), Vector2(30.0, 30.0)))
 			if not use_house:
 				var hk: int = int(p.obj_hotkeys.get(oi, 0))
 				if hk > 0:
 					var h_lbl: String = "(%d)" % hk if hk <= 9 else "(+)"
-					canvas.draw_string(font, sp + Vector2(2, 11), h_lbl, HORIZONTAL_ALIGNMENT_LEFT, 28, 9, Color.WHITE)
+					_texte_ombre(canvas, font, sp + Vector2(2.0, 10.0), h_lbl, HORIZONTAL_ALIGNMENT_LEFT, 28.0, 9, Color(1.0, 0.96, 0.82))
 				var cd: int = p.cooldown_remaining(oi)
 				if cd > 0:
-					canvas.draw_rect(Rect2(sp, Vector2(32, 32)), Color(0, 0, 0, 0.5), true)
-					canvas.draw_string(font, sp + Vector2(4, 20), "%ds" % cd, HORIZONTAL_ALIGNMENT_LEFT, 28, 10, Color.YELLOW)
+					canvas.draw_rect(Rect2(sp + Vector2(1.0, 1.0), Vector2(30.0, 30.0)), Color(0.0, 0.0, 0.0, 0.58), true)
+					_texte_ombre(canvas, font, sp + Vector2(0.0, 20.0), "%ds" % cd, HORIZONTAL_ALIGNMENT_CENTER, 32.0, 10, Color(1.0, 0.92, 0.30))
 			if cnt > 1:
-				canvas.draw_string(font, sp + Vector2(4, 30), "x%d" % cnt, HORIZONTAL_ALIGNMENT_LEFT, 28, 9, Color.WHITE)
-
-	if p.in_own_house and p.alive:
-		_draw_sprite(canvas, _tex_action, wp + HOUSE_INV_TOGGLE_POS, 7, 1 if use_house else 0, 24, 24)
+				_texte_ombre(canvas, font, sp + Vector2(1.0, 29.0), "x%d" % cnt, HORIZONTAL_ALIGNMENT_RIGHT, 29.0, 9, Color.WHITE)
 
 
 const BESTIAIRE_LIGNES: int = 15   # BestiaireNombreLignes (rows 0..15)

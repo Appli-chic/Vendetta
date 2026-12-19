@@ -929,6 +929,9 @@ func _test_options_et_stastistiques() -> void:
 	var sauve_settings: Dictionary = SaveManager.settings.duplicate(true)
 	var sauve_ini: Dictionary = SaveManager.options_ini.duplicate(true)
 	var sauve_degats: int = SaveManager.afficher_degats_session
+	SaveManager.options_ini.clear()
+	_assert(not DocumentsStastistiques.afficher_stastistiques_en_quittant(), "Doc_Stastistiques does not open on exit by default")
+	SaveManager.options_ini = sauve_ini.duplicate(true)
 	var v: Dictionary = OptionsJeu.charger()
 	for champ in OptionsJeu.CHAMPS.keys():
 		_assert(v.has(champ), "Form_Load fills %s" % champ)
@@ -1912,21 +1915,118 @@ func _test_scenes_instantiation() -> void:
 		_assert(pj.max_resources(1) == pj.max_resources(0) + 3.0, "Resources have their own maximum")
 		pj.max_resources_arr[1] -= 3
 		# The inventory window draws a bag holding objects (it read a "hotkey"
-		# key that inventory slots don't have, and crashed)
+		# key that inventory slots don't have, and crashed), plus all redesigned states
 		var pi: VendettaCharacter = gw_inst.sim.get_player()
+		var hi: VendettaBuilding = gw_inst.sim.get_house(pi.id)
 		var sauve_slot: Dictionary = pi.inventory[0].duplicate()
+		var sauve_eq0: int = pi.equipped[0]
+		var sauve_sel: int = pi.selected_obj_idx
+		var sauve_hk: Dictionary = pi.obj_hotkeys.duplicate()
+		var sauve_cd: Array = pi.cooldowns.duplicate(true)
+		var sauve_fem: bool = pi.female
+		var sauve_inh: bool = pi.in_own_house
+		var sauve_alive: bool = pi.alive
+		var sauve_basc: int = vhud.ij.bascule
+		var sauve_infos: Array[bool] = vhud.ij.boutons_infos.duplicate()
+		var sauve_hinv0: int = hi.house_inventory[0] if hi != null and not hi.house_inventory.is_empty() else -1
+		var sauve_wp4: Vector2 = vhud.windows.win_pos[4]
+
+		var two_hand_oi: int = -1
+		for k in GameDB.objects.size():
+			if not GameDB.objects[k].is_empty() and int(GameDB.objects[k].get("category", 0)) == 1:
+				two_hand_oi = k
+				break
 		pi.inventory[0] = {"obj_idx": 0, "count": 2}
-		var dessine := [false]
+		pi.obj_hotkeys[0] = 3
+		pi.add_cooldown(0, 50)
+		if two_hand_oi >= 0:
+			pi.equipped[0] = two_hand_oi
+			pi.selected_obj_idx = two_hand_oi
+		pi.alive = true
+		pi.in_own_house = true
+		if hi != null and not hi.house_inventory.is_empty():
+			hi.house_inventory[0] = 0
+
+		var dessine := [0]
 		var dessiner_inv := func() -> void:
+			pi.female = false
+			vhud.ij.bascule = 0
 			vhud.windows._draw_win_inventory(vhud, ThemeDB.fallback_font, Vector2.ZERO, pi)
-			dessine[0] = true
+			pi.female = true
+			vhud.windows._draw_win_inventory(vhud, ThemeDB.fallback_font, Vector2.ZERO, pi)
+			vhud.ij.bascule = 1
+			vhud.windows._draw_win_inventory(vhud, ThemeDB.fallback_font, Vector2.ZERO, pi)
+			dessine[0] += 1
 		vhud.draw.connect(dessiner_inv)
 		vhud.queue_redraw()
 		await get_tree().process_frame
 		await get_tree().process_frame
 		vhud.draw.disconnect(dessiner_inv)
-		_assert(dessine[0], "The inventory window draws a bag holding objects")
+		_assert(dessine[0] > 0, "The inventory window draws bag (M/F, stacks, hotkeys, cooldown, 2H ghost) and house storage")
+
+		# Hit testing, campaign position_element, and hover tooltips on window 4
+		for bi in range(vhud.ij.boutons_infos.size()):
+			vhud.ij.boutons_infos[bi] = (bi == 4)
+		vhud.ij.bascule = 0
+		vhud.windows.win_pos[4] = Vector2(120.0, 40.0)
+		var wp4: Vector2 = vhud.windows.win_pos[4]
+		var n_inv: int = pi.inventory.size()
+		for es in range(VendettaWindows.EQUIP_SLOTS_POS.size()):
+			var ec: Vector2 = wp4 + VendettaWindows.EQUIP_SLOTS_POS[es] + Vector2(16.0, 16.0)
+			_assert(vhud.windows.slot_inventaire_survole(ec) == n_inv + es, "Equipment slot %d hit-test matches" % es)
+			_assert(vhud.windows.position_element("inventaire", n_inv + es, 0) == Vector2i(wp4 + VendettaWindows.EQUIP_SLOTS_POS[es]), "position_element matches equipment slot %d" % es)
+		var g0_pos: Vector2 = VendettaWindows._inv_grid_slot_pos(0)
+		var g31_pos: Vector2 = VendettaWindows._inv_grid_slot_pos(31)
+		_assert(vhud.windows.slot_inventaire_survole(wp4 + g0_pos + Vector2(16.0, 16.0)) == 0, "Bag slot 0 hit-test matches")
+		_assert(vhud.windows.slot_inventaire_survole(wp4 + g31_pos + Vector2(16.0, 16.0)) == 31, "Bag slot 31 hit-test matches")
+		_assert(vhud.windows.position_element("inventaire", 0, 0) == Vector2i(wp4 + g0_pos), "position_element matches bag slot 0")
+		_assert(vhud.windows.position_element("inventaire", 31, 0) == Vector2i(wp4 + g31_pos), "position_element matches bag slot 31")
+		vhud.ij.bascule = 1
+		_assert(vhud.windows.slot_inventaire_survole(wp4 + g0_pos + Vector2(16.0, 16.0)) == -1, "House storage mode returns -1 for bag slot hit-test")
+		vhud.ij.bascule = 0
+		# Tooltips: gold pill, house toggle (only when in_own_house), move, close
+		var tt_gold: String = vhud.windows.update_hover(wp4 + VendettaWindows.INV_GOLD_RECT.get_center(), false, false)
+		_assert(tt_gold == GameDB.tr_fen("ArgentBoutonsPrendreEtiquette", "Prendre Argent"), "Inventory gold pill tooltip matches (%s)" % tt_gold)
+		var tt_tog_in: String = vhud.windows.update_hover(wp4 + VendettaWindows.HOUSE_INV_TOGGLE_RECT.get_center(), false, false)
+		_assert(tt_tog_in == GameDB.tr_fen("InventaireMaisonMessagePerso", "Basculer"), "House toggle tooltip shows in own house (%s)" % tt_tog_in)
+		pi.in_own_house = false
+		var tt_tog_out: String = vhud.windows.update_hover(wp4 + VendettaWindows.HOUSE_INV_TOGGLE_RECT.get_center(), false, false)
+		_assert(tt_tog_out.is_empty(), "House toggle tooltip hidden outside own house")
+		var tt_close: String = vhud.windows.update_hover(wp4 + VendettaWindows._btn_close_pos(4) + Vector2(12.0, 12.0), false, false)
+		_assert(tt_close == GameDB.tr_fen("BoutonFermerEtiquette", "Fermer (espace)"), "Inventory close button tooltip matches (%s)" % tt_close)
+		# Continuous drag without a grip button
+		var drag_start: Vector2 = wp4 + Vector2(40.0, 18.0)
+		vhud.windows.handle_mouse_button(drag_start, MOUSE_BUTTON_LEFT, true, false, false)
+		_assert(vhud.windows._live_drag_win_idx == 4, "LMB on inventory header starts live drag")
+		vhud.windows.handle_mouse_motion(drag_start + Vector2(35.0, 22.0))
+		_assert(vhud.windows.win_pos[4].is_equal_approx(wp4 + Vector2(35.0, 22.0)), "Mouse motion continuously moves inventory window")
+		_assert(vhud.windows.update_hover(drag_start + Vector2(35.0, 22.0), false, false).is_empty(), "Hover tooltips suppressed while live-dragging inventory")
+		vhud.windows.handle_mouse_button(drag_start + Vector2(35.0, 22.0), MOUSE_BUTTON_LEFT, false, false, false)
+		_assert(vhud.windows._live_drag_win_idx == -1, "LMB release ends live drag")
+		var settled_wp4: Vector2 = vhud.windows.win_pos[4]
+		vhud.windows.handle_mouse_motion(drag_start + Vector2(90.0, 60.0))
+		_assert(vhud.windows.win_pos[4].is_equal_approx(settled_wp4), "Mouse motion after release leaves inventory window in place")
+		vhud.windows.handle_mouse_button(settled_wp4 + Vector2(40.0, 18.0), MOUSE_BUTTON_RIGHT, true, false, false)
+		var vp_inv: Vector2 = vhud.windows._vp_size()
+		var expected_reset := Vector2(clampf(VendettaWindows.DEFAULT_POS[4].x, 0.0, maxf(0.0, vp_inv.x - VendettaWindows.WIN_W)), clampf(VendettaWindows.DEFAULT_POS[4].y, 0.0, maxf(0.0, vp_inv.y - VendettaWindows.WIN_H)))
+		_assert(vhud.windows.win_pos[4].is_equal_approx(expected_reset), "RMB on inventory header resets position to DEFAULT_POS[4]")
+		vhud.windows.handle_mouse_button(vhud.windows.win_pos[4] + g0_pos + Vector2(16.0, 16.0), MOUSE_BUTTON_LEFT, true, false, false)
+		_assert(vhud.windows._live_drag_win_idx == -1, "LMB on bag slot does not start live drag")
+		vhud.windows._live_drag_win_idx = -1
+
 		pi.inventory[0] = sauve_slot
+		pi.equipped[0] = sauve_eq0
+		pi.selected_obj_idx = sauve_sel
+		pi.obj_hotkeys = sauve_hk
+		pi.cooldowns = sauve_cd
+		pi.female = sauve_fem
+		pi.in_own_house = sauve_inh
+		pi.alive = sauve_alive
+		vhud.ij.bascule = sauve_basc
+		vhud.ij.boutons_infos = sauve_infos
+		if hi != null and not hi.house_inventory.is_empty():
+			hi.house_inventory[0] = sauve_hinv0
+		vhud.windows.win_pos[4] = sauve_wp4
 		# Bag objects say how to sell them in a castle (EtiquetteObjetVendre)
 		var arc: int = -1
 		for k in GameDB.objects.size():
