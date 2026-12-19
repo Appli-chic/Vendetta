@@ -67,7 +67,6 @@ const COL_FOND_CASES: Color = Color(0.75, 0.72, 0.66)
 const TITRE_DEFAUT := Rect2(16, 16, 232, 32)       # open parchment, left of the button box
 const TITRE_PERSO := Rect2(55, 29, 194, 24)
 const TITRE_COMPETENCES := Rect2(90, 34, 159, 21)
-const TITRE_CARTE := Rect2(113, 28, 68, 22)
 const TAILLE_TITRE: int = 12
 
 var composer: AppearanceComposer
@@ -122,7 +121,6 @@ var dialogue_open: bool:
 var _tex_defaut: Texture2D
 var _tex_perso: Texture2D
 var _tex_comp: Texture2D
-var _tex_carte: Texture2D
 var _tex_confirm: Texture2D
 var _tex_action: Texture2D
 var _tex_commerce: Texture2D
@@ -134,6 +132,9 @@ var _tex_gold: Texture2D
 var _fond_perso: Texture2D  # COL_FOND_CASES in the shape of _tex_perso's slots
 var _fond_comp: Texture2D
 var _map_terrain_tex: Texture2D
+var map_expanded: bool = true
+var map_show_resources: bool = false
+var map_show_labels: bool = true
 var _dragging_scrollbar_win: int = -1
 var _dragging_map_cam: bool = false
 var _live_drag_win_idx: int = -1
@@ -142,15 +143,37 @@ var _inv_hover_part: String = ""
 var _res_hover_part: String = ""
 var _res_hover_row: int = -1
 var _res_hover_col: int = -1
+var _map_hover_part: String = ""
+var _map_hover_col: int = -1
 var _boites: Dictionary = {}
 
 
 static func _is_modern_window(wi: int) -> bool:
-	return wi == 1 or wi == 4
+	return wi == 1 or wi == 4 or wi == 6
 
 
-static func _btn_close_pos(wi: int) -> Vector2:
-	return Vector2(288.0, 7.0) if _is_modern_window(wi) else Vector2(BTN_CLOSE_X, BTN_CLOSE_Y)
+func win_size(wi: int) -> Vector2:
+	if wi == 6 and map_expanded:
+		var vp: Vector2 = _vp_size()
+		return Vector2(minf(520.0, maxf(WIN_W, vp.x - 48.0)), minf(568.0, maxf(WIN_H, vp.y - 48.0)))
+	return Vector2(WIN_W, WIN_H)
+
+
+static func _btn_close_pos(wi: int, win_w: float = WIN_W) -> Vector2:
+	return Vector2(win_w - 32.0, 7.0) if _is_modern_window(wi) else Vector2(BTN_CLOSE_X, BTN_CLOSE_Y)
+
+
+static func _map_header_btn_rect(idx: int, win_w: float) -> Rect2:
+	match idx:
+		0: return Rect2(win_w - 116.0, 7.0, 24.0, 24.0)
+		1: return Rect2(win_w - 88.0, 7.0, 24.0, 24.0)
+		_: return Rect2(win_w - 60.0, 7.0, 24.0, 24.0)
+
+
+static func _map_filter_rect(idx: int, win_h: float) -> Rect2:
+	match idx:
+		0: return Rect2(12.0, win_h - 28.0, 78.0, 20.0)
+		_: return Rect2(94.0, win_h - 28.0, 58.0, 20.0)
 
 
 static func _res_bulk_rect(j: int) -> Rect2:
@@ -189,7 +212,6 @@ func init_assets(p_composer: AppearanceComposer) -> void:
 	_tex_defaut = composer.get_tex("Fenetres/Fenetre-Defaut")
 	_tex_perso = composer.get_tex("Fenetres/Fenetre-Personnage")
 	_tex_comp = composer.get_tex("Fenetres/Fenetre-Competences")
-	_tex_carte = composer.get_tex("Fenetres/Fenetre-Carte")
 	_tex_confirm = composer.get_tex("Fenetres/Fenêtre-Confirmation")
 	_tex_action = composer.get_tex("Boutons/Action")
 	_tex_commerce = composer.get_tex("Boutons/Commerce")
@@ -262,9 +284,10 @@ func _vp_size() -> Vector2:
 func clamp_to_viewport() -> void:
 	var vp: Vector2 = _vp_size()
 	for i in range(win_pos.size()):
+		var ws: Vector2 = win_size(i)
 		win_pos[i] = Vector2(
-			clampf(win_pos[i].x, 0.0, maxf(0.0, vp.x - WIN_W)),
-			clampf(win_pos[i].y, 0.0, maxf(0.0, vp.y - WIN_H))
+			clampf(win_pos[i].x, 0.0, maxf(0.0, vp.x - ws.x)),
+			clampf(win_pos[i].y, 0.0, maxf(0.0, vp.y - ws.y))
 		)
 
 
@@ -400,9 +423,10 @@ func handle_mouse_motion(mpos: Vector2) -> void:
 	if _live_drag_win_idx >= 0:
 		if is_window_visible(_live_drag_win_idx):
 			var vp: Vector2 = _vp_size()
+			var ws: Vector2 = win_size(_live_drag_win_idx)
 			win_pos[_live_drag_win_idx] = Vector2(
-				clampf(mpos.x - _live_drag_offset.x, 0.0, maxf(0.0, vp.x - WIN_W)),
-				clampf(mpos.y - _live_drag_offset.y, 0.0, maxf(0.0, vp.y - WIN_H))
+				clampf(mpos.x - _live_drag_offset.x, 0.0, maxf(0.0, vp.x - ws.x)),
+				clampf(mpos.y - _live_drag_offset.y, 0.0, maxf(0.0, vp.y - ws.y))
 			)
 		else:
 			_live_drag_win_idx = -1
@@ -507,14 +531,15 @@ func handle_mouse_button(mpos: Vector2, btn: int, pressed: bool, ctrl: bool, shi
 	for idx in range(vis.size() - 1, -1, -1):
 		var wi: int = vis[idx]
 		var wp: Vector2 = win_pos[wi]
-		if not Rect2(wp, Vector2(WIN_W, WIN_H)).has_point(mpos):
+		var ws: Vector2 = win_size(wi)
+		if not Rect2(wp, ws).has_point(mpos):
 			continue
 		if not pressed:
 			return {"consumed": true, "action": ""}
 		var lp: Vector2 = mpos - wp
 
 		# Common Close & Move buttons
-		if Rect2(_btn_close_pos(wi), Vector2(24.0, 24.0)).has_point(lp):
+		if Rect2(_btn_close_pos(wi, ws.x), Vector2(24.0, 24.0)).has_point(lp):
 			if btn == MOUSE_BUTTON_LEFT:
 				toggle_info_button(8 if wi == 7 else wi)
 				sim.sfx_requested.emit(GameDB.get_click_sound())
@@ -825,36 +850,73 @@ func slot_inventaire_survole(mpos: Vector2) -> int:
 
 
 func _map_fit_rect() -> Rect2:
+	var ws: Vector2 = win_size(6)
+	var ox0: float = 14.0
+	var oy0: float = 47.0
+	var avail_w: float = maxf(64.0, ws.x - 28.0)
+	var avail_h: float = maxf(64.0, ws.y - 85.0)
 	if sim == null or sim.world == null:
-		return Rect2(16, 54, 288, 288)
+		var sq: float = minf(avail_w, avail_h)
+		return Rect2(ox0 + (avail_w - sq) * 0.5, oy0 + (avail_h - sq) * 0.5, sq, sq)
 	var ww: float = float(maxi(1, sim.world.width))
 	var wh: float = float(maxi(1, sim.world.height))
-	var mw: float = 288.0
-	var mh: float = 288.0
-	var ox: float = 16.0
-	var oy: float = 54.0
-	if ww > wh:
-		mh = 288.0 * wh / ww
-		oy = 54.0 + (288.0 - mh) * 0.5
-	else:
-		mw = 288.0 * ww / wh
-		ox = 16.0 + (288.0 - mw) * 0.5
-	return Rect2(ox, oy, mw, mh)
+	var scale: float = minf(avail_w / ww, avail_h / wh)
+	var mw: float = ww * scale
+	var mh: float = wh * scale
+	return Rect2(ox0 + (avail_w - mw) * 0.5, oy0 + (avail_h - mh) * 0.5, mw, mh)
 
 
-## Window 6: right button held centres the view (ScrollingAuto off), left
-## click orders a move or an attack on the enemy under the point
-func _click_win_map(lp: Vector2, btn: int, pressed: bool, _p: VendettaCharacter) -> void:
+## Window 6: header buttons, layer toggles, right-drag camera pan, left-click
+## move/attack order, and live window drag from header or frame margins.
+func _click_win_map(lp: Vector2, btn: int, pressed: bool, p: VendettaCharacter) -> void:
+	var ws: Vector2 = win_size(6)
+	for i in range(3):
+		if _map_header_btn_rect(i, ws.x).has_point(lp):
+			if btn == MOUSE_BUTTON_LEFT and pressed:
+				match i:
+					0:
+						if ij != null:
+							ij.scrolling_auto = true
+						if renderer != null:
+							renderer.follow_player = true
+							renderer.center_on_player()
+					1:
+						if renderer != null:
+							var h: VendettaBuilding = sim.get_house(p.id)
+							if h != null and h.is_visible():
+								renderer.pan_camera_to(Vector2(float(h.x) + float(h.width) * 0.5, float(h.y) + float(h.height) * 0.5))
+							else:
+								var cs: VendettaBuilding = sim.get_castle(p.fief_id)
+								if cs != null and cs.is_visible():
+									renderer.pan_camera_to(Vector2(float(cs.x) + float(cs.width) * 0.5, float(cs.y) + float(cs.height) * 0.5))
+					2:
+						map_expanded = not map_expanded
+						clamp_to_viewport()
+			return
+	for i in range(2):
+		if _map_filter_rect(i, ws.y).has_point(lp):
+			if btn == MOUSE_BUTTON_LEFT and pressed:
+				match i:
+					0: map_show_resources = not map_show_resources
+					_: map_show_labels = not map_show_labels
+			return
 	var mr: Rect2 = _map_fit_rect()
-	if not mr.has_point(lp):
+	if mr.has_point(lp):
+		if btn == MOUSE_BUTTON_RIGHT and pressed:
+			_dragging_map_cam = true
+			_pan_from_map_pos(lp)
+		elif btn == MOUSE_BUTTON_LEFT and pressed:
+			var wx: float = ((lp.x - mr.position.x) / mr.size.x) * float(sim.world.pixel_w)
+			var wy: float = ((lp.y - mr.position.y) / mr.size.y) * float(sim.world.pixel_h)
+			ij.clic_carte(wx, wy, true, false)
 		return
-	if btn == MOUSE_BUTTON_RIGHT and pressed:
-		_dragging_map_cam = true
-		_pan_from_map_pos(lp)
-	elif btn == MOUSE_BUTTON_LEFT and pressed:
-		var wx: float = ((lp.x - mr.position.x) / mr.size.x) * float(sim.world.pixel_w)
-		var wy: float = ((lp.y - mr.position.y) / mr.size.y) * float(sim.world.pixel_h)
-		ij.clic_carte(wx, wy, true, false)
+	if pressed:
+		if btn == MOUSE_BUTTON_LEFT:
+			_live_drag_win_idx = 6
+			_live_drag_offset = lp
+		elif btn == MOUSE_BUTTON_RIGHT and lp.y < 38.0:
+			win_pos[6] = DEFAULT_POS[6]
+			clamp_to_viewport()
 
 
 func _pan_from_map_pos(lp: Vector2) -> void:
@@ -875,6 +937,8 @@ func update_hover(mpos: Vector2, alt: bool, shift: bool) -> String:
 	_res_hover_part = ""
 	_res_hover_row = -1
 	_res_hover_col = -1
+	_map_hover_part = ""
+	_map_hover_col = -1
 	current_tooltip = ""
 
 	if _live_drag_win_idx >= 0:
@@ -901,14 +965,17 @@ func update_hover(mpos: Vector2, alt: bool, shift: bool) -> String:
 	for idx in range(vis.size() - 1, -1, -1):
 		var wi: int = vis[idx]
 		var wp: Vector2 = win_pos[wi]
-		if not Rect2(wp, Vector2(WIN_W, WIN_H)).has_point(mpos):
+		var ws: Vector2 = win_size(wi)
+		if not Rect2(wp, ws).has_point(mpos):
 			continue
 		var lp: Vector2 = mpos - wp
-		if Rect2(_btn_close_pos(wi), Vector2(24.0, 24.0)).has_point(lp):
+		if Rect2(_btn_close_pos(wi, ws.x), Vector2(24.0, 24.0)).has_point(lp):
 			if wi == 4:
 				_inv_hover_part = "close"
 			elif wi == 1:
 				_res_hover_part = "close"
+			elif wi == 6:
+				_map_hover_part = "close"
 			current_tooltip = GameDB.tr_fen("BoutonFermerEtiquette", "Fermer (espace)")
 			return current_tooltip
 		if not _is_modern_window(wi) and Rect2(BTN_MOVE_X, BTN_MOVE_Y, 24.0, 24.0).has_point(lp):
@@ -1137,14 +1204,101 @@ func _hover_win_inventory(lp: Vector2, p: VendettaCharacter, _alt: bool, _shift:
 
 
 func _hover_win_map(lp: Vector2, p: VendettaCharacter) -> String:
+	var ws: Vector2 = win_size(6)
+	var en: bool = GameDB.lang_idx == 1
+	for i in range(3):
+		if _map_header_btn_rect(i, ws.x).has_point(lp):
+			_map_hover_part = "hdr_btn"
+			_map_hover_col = i
+			match i:
+				0: return "Center on hero" if en else "Centrer sur le héros"
+				1:
+					var h_own: VendettaBuilding = sim.get_house(p.id)
+					if h_own != null and h_own.is_visible():
+						return "View my house" if en else "Voir ma maison"
+					return "View my castle" if en else "Voir mon château"
+				_:
+					return ("Compact map" if en else "Réduire la carte") if map_expanded else ("Expand map" if en else "Agrandir la carte")
+	for i in range(2):
+		if _map_filter_rect(i, ws.y).has_point(lp):
+			_map_hover_part = "filter"
+			_map_hover_col = i
+			match i:
+				0: return "Toggle resources" if en else "Afficher les ressources"
+				_: return "Toggle fief names" if en else "Afficher les noms des fiefs"
 	var mr: Rect2 = _map_fit_rect()
 	if not mr.has_point(lp) or sim == null:
+		if lp.y < 38.0:
+			_map_hover_part = "header"
 		return ""
-	var wx: float = ((lp.x - mr.position.x) / mr.size.x) * float(sim.world.pixel_w)
-	var wy: float = ((lp.y - mr.position.y) / mr.size.y) * float(sim.world.pixel_h)
+	_map_hover_part = "map"
+	var pw: float = float(maxi(1, sim.world.pixel_w))
+	var ph: float = float(maxi(1, sim.world.pixel_h))
+	var wx: float = ((lp.x - mr.position.x) / mr.size.x) * pw
+	var wy: float = ((lp.y - mr.position.y) / mr.size.y) * ph
+	# Keep exact enemy priority first
 	if sim.ai.obstacle_ennemi(p, VB.clng(wx), VB.clng(wy), p.width, p.height):
 		return "&" + sim.characters[sim.ai.indice_obstacle].name + " "
-	return ""
+
+	# Nearest castle within 8 px
+	var best_d: float = 8.0 * 8.0
+	var best_tt: String = ""
+	for cs in sim.castles:
+		if not cs.is_visible(): continue
+		var cp: Vector2 = mr.position + Vector2((float(cs.x) + float(cs.width) * 0.5) / pw * mr.size.x, (float(cs.y) + float(cs.height) * 0.5) / ph * mr.size.y)
+		var d2: float = cp.distance_squared_to(lp)
+		if d2 <= best_d:
+			best_d = d2
+			var fief: Fief = sim.fiefs[cs.fief_id]
+			best_tt = ("&" if fief.team_id != p.team_id else "") + fief.name
+	if not best_tt.is_empty():
+		return best_tt
+
+	# Nearest house within 6 px
+	best_d = 6.0 * 6.0
+	for h in sim.houses:
+		if not h.is_visible(): continue
+		var hp_pt: Vector2 = mr.position + Vector2((float(h.x) + float(h.width) * 0.5) / pw * mr.size.x, (float(h.y) + float(h.height) * 0.5) / ph * mr.size.y)
+		var d2: float = hp_pt.distance_squared_to(lp)
+		if d2 <= best_d:
+			best_d = d2
+			var h_name: String = str(VB.bat(h.building_type).get("name", ""))
+			if h.owner_id == p.id:
+				best_tt = h_name + (" (you)" if en else " (vous)")
+			elif h.id >= 0 and h.id < sim.characters.size() and sim.characters[h.id].team_id != p.team_id:
+				best_tt = "&" + h_name
+			else:
+				best_tt = h_name
+	if not best_tt.is_empty():
+		return best_tt
+
+	# Nearest character within 5 px
+	best_d = 5.0 * 5.0
+	for c in sim.characters:
+		if not c.is_visible() or c.is_projectile: continue
+		var cp2: Vector2 = mr.position + Vector2(c.x / pw * mr.size.x, c.y / ph * mr.size.y)
+		var d2: float = cp2.distance_squared_to(lp)
+		if d2 <= best_d:
+			best_d = d2
+			var cname: String = c.name if not c.name.is_empty() else GameDB.get_race_name(c.race_idx, c.female)
+			best_tt = ("&" if c.team_id != p.team_id else "") + cname
+	if not best_tt.is_empty():
+		return best_tt
+
+	# Nearest resource node within 4.5 px (when layer enabled)
+	if map_show_resources:
+		best_d = 4.5 * 4.5
+		for rn in sim.resources:
+			if rn.qty <= 0.0: continue
+			var rp: Vector2 = mr.position + Vector2(float(rn.x) / pw * mr.size.x, float(rn.y) / ph * mr.size.y)
+			var d2: float = rp.distance_squared_to(lp)
+			if d2 <= best_d:
+				best_d = d2
+				var rname: String = rn.name
+				if rname.is_empty() and rn.resource_type >= 0 and rn.resource_type < GameDB.resources.size():
+					rname = str(GameDB.resources[rn.resource_type].get("name", ""))
+				best_tt = rname
+	return best_tt
 
 
 ## en_sac: an object of the bag (Definir_InfoBulle_Objet's Inventaire), which
@@ -1997,38 +2151,234 @@ func _max_defilement_bestiaire() -> int:
 	return GameDB.races.size() - 1 - BESTIAIRE_LIGNES
 
 
+static func _map_resource_color(res_type: int) -> Color:
+	match res_type:
+		0: return Color(0.45, 0.88, 0.42)  # Herbs
+		1: return Color(0.92, 0.36, 0.32)  # Apples
+		2: return Color(0.56, 0.38, 0.20)  # Wood
+		12: return Color(0.76, 0.76, 0.80) # Stone
+		14: return Color(0.56, 0.62, 0.74) # Iron
+		17: return Color(0.42, 0.86, 0.96) # Crystal
+		23: return Color(0.98, 0.84, 0.28) # Gold
+		25: return Color(0.95, 0.72, 0.18) # Sulfur
+		_: return Color(0.78, 0.86, 0.64)
+
+
+func _draw_map_header_btn(canvas: CanvasItem, r: Rect2, idx: int, hovered: bool, active: bool) -> void:
+	var bg: Color = Color(0.24, 0.20, 0.12, 0.96) if (hovered or active) else Color(0.11, 0.12, 0.18, 0.92)
+	var border: Color = ThemeFactory.COL_GOLD if (hovered or active) else Color(ThemeFactory.COL_GOLD_DIM, 0.65)
+	_boite(canvas, r, bg, border, 4)
+	var c: Vector2 = r.get_center()
+	var fg: Color = Color(1.0, 0.94, 0.72) if (hovered or active) else ThemeFactory.COL_TEXT
+	match idx:
+		0:  # Crosshair: center & follow hero
+			canvas.draw_arc(c, 5.0, 0.0, TAU, 20, fg, 1.3, true)
+			canvas.draw_line(c + Vector2(-7.5, 0.0), c + Vector2(-3.0, 0.0), fg, 1.3, true)
+			canvas.draw_line(c + Vector2(3.0, 0.0), c + Vector2(7.5, 0.0), fg, 1.3, true)
+			canvas.draw_line(c + Vector2(0.0, -7.5), c + Vector2(0.0, -3.0), fg, 1.3, true)
+			canvas.draw_line(c + Vector2(0.0, 3.0), c + Vector2(0.0, 7.5), fg, 1.3, true)
+			canvas.draw_circle(c, 1.4, fg)
+		1:  # Home: house / castle silhouette
+			var roof := PackedVector2Array([c + Vector2(-6.5, -0.5), c + Vector2(0.0, -6.5), c + Vector2(6.5, -0.5)])
+			canvas.draw_polyline(roof, fg, 1.4, true)
+			canvas.draw_rect(Rect2(c + Vector2(-4.5, -0.5), Vector2(9.0, 6.5)), fg, false, 1.3)
+			canvas.draw_rect(Rect2(c + Vector2(-1.5, 2.5), Vector2(3.0, 3.5)), fg, true)
+		_:  # Expand / compact arrows
+			if map_expanded:
+				canvas.draw_line(c + Vector2(-6.5, -6.5), c + Vector2(-2.0, -2.0), fg, 1.3, true)
+				canvas.draw_polyline(PackedVector2Array([c + Vector2(-5.5, -2.0), c + Vector2(-2.0, -2.0), c + Vector2(-2.0, -5.5)]), fg, 1.3, true)
+				canvas.draw_line(c + Vector2(6.5, 6.5), c + Vector2(2.0, 2.0), fg, 1.3, true)
+				canvas.draw_polyline(PackedVector2Array([c + Vector2(5.5, 2.0), c + Vector2(2.0, 2.0), c + Vector2(2.0, 5.5)]), fg, 1.3, true)
+			else:
+				canvas.draw_line(c + Vector2(-2.0, -2.0), c + Vector2(-6.5, -6.5), fg, 1.3, true)
+				canvas.draw_polyline(PackedVector2Array([c + Vector2(-6.5, -3.0), c + Vector2(-6.5, -6.5), c + Vector2(-3.0, -6.5)]), fg, 1.3, true)
+				canvas.draw_line(c + Vector2(2.0, 2.0), c + Vector2(6.5, 6.5), fg, 1.3, true)
+				canvas.draw_polyline(PackedVector2Array([c + Vector2(6.5, 3.0), c + Vector2(6.5, 6.5), c + Vector2(3.0, 6.5)]), fg, 1.3, true)
+
+
 func _draw_win_map(canvas: CanvasItem, font: Font, wp: Vector2, p: VendettaCharacter) -> void:
-	if _tex_carte != null: canvas.draw_texture(_tex_carte, wp)
-	_draw_chrome(canvas, font, wp, GameDB.tr_iface("TitreFenetreCarte", "Carte"), TITRE_CARTE)
+	var ws: Vector2 = win_size(6)
+	var en: bool = GameDB.lang_idx == 1
+	var is_live_drag: bool = _live_drag_win_idx == 6
+	var t_s: float = float(Time.get_ticks_msec()) / 1000.0
+
+	# 1. Outer dark-slate & gold frame with soft drop shadow
+	_boite(canvas, Rect2(wp + Vector2(2.0, 3.0), ws), Color(0.0, 0.0, 0.0, 0.35), Color.TRANSPARENT, 7)
+	_boite(canvas, Rect2(wp, ws), Color(ThemeFactory.COL_PANEL, 0.94), ThemeFactory.COL_GOLD if is_live_drag else Color(ThemeFactory.COL_GOLD_DIM, 0.95), 6)
+
+	# 2. Header band: title, 3 tactical buttons & close button
+	var header_bg: Color = Color(0.10, 0.11, 0.17, 0.92) if (is_live_drag or _map_hover_part == "header") else Color(0.06, 0.07, 0.11, 0.85)
+	_boite(canvas, Rect2(wp + Vector2(1.0, 1.0), Vector2(ws.x - 2.0, 37.0)), header_bg, Color.TRANSPARENT, 5)
+	canvas.draw_line(wp + Vector2(8.0, 38.0), wp + Vector2(ws.x - 8.0, 38.0), Color(ThemeFactory.COL_GOLD_DIM, 0.55), 1.0)
+	_texte_ombre(canvas, font, wp + Vector2(12.0, 24.0), GameDB.tr_iface("TitreFenetreCarte", "Carte"), HORIZONTAL_ALIGNMENT_LEFT, ws.x - 134.0, 13, ThemeFactory.COL_GOLD)
+
+	var follow_on: bool = renderer != null and renderer.follow_player
+	for i in range(3):
+		var hb_rel: Rect2 = _map_header_btn_rect(i, ws.x)
+		var hb := Rect2(wp + hb_rel.position, hb_rel.size)
+		var hb_active: bool = (i == 0 and follow_on) or (i == 2 and map_expanded)
+		_draw_map_header_btn(canvas, hb, i, _map_hover_part == "hdr_btn" and _map_hover_col == i, hb_active)
+	_draw_modern_close_btn(canvas, Rect2(wp + _btn_close_pos(6, ws.x), Vector2(24.0, 24.0)), _map_hover_part == "close")
+
+	# 3. Recessed map canvas well
+	_boite(canvas, Rect2(wp + Vector2(10.0, 43.0), Vector2(ws.x - 20.0, ws.y - 77.0)), Color(0.05, 0.06, 0.09, 0.90), Color(ThemeFactory.COL_GOLD_DIM, 0.40), 5)
 	var mr: Rect2 = _map_fit_rect()
 	var abs_mr := Rect2(wp + mr.position, mr.size)
 	if _map_terrain_tex != null:
 		canvas.draw_texture_rect(_map_terrain_tex, abs_mr, false)
 	else:
-		canvas.draw_rect(abs_mr, Color(0.75, 1.0, 0.75), true)
+		canvas.draw_rect(abs_mr, Color(0.22, 0.36, 0.22), true)
+	canvas.draw_rect(abs_mr.grow(1.0), Color(ThemeFactory.COL_GOLD_DIM, 0.55), false, 1.0)
 
 	var pw: float = float(maxi(1, sim.world.pixel_w))
 	var ph: float = float(maxi(1, sim.world.pixel_h))
-	for cs in sim.castles:
-		if not cs.is_visible(): continue
-		var cpos: Vector2 = abs_mr.position + Vector2((float(cs.x) + float(cs.width) * 0.25) / pw * mr.size.x, (float(cs.y) + float(cs.height) * 0.25) / ph * mr.size.y)
-		var ccol: Color = Color(0.88, 0.88, 0.88) if sim.fiefs[cs.fief_id].team_id == p.team_id else Color(0.25, 0.25, 0.25)
-		canvas.draw_rect(Rect2(cpos - Vector2(4, 4), Vector2(8, 8)), ccol, true)
+
+	# Layer 1: Resources (toggleable)
+	if map_show_resources:
+		for rn in sim.resources:
+			if rn.qty <= 0.0: continue
+			var rpos: Vector2 = abs_mr.position + Vector2(float(rn.x) / pw * mr.size.x, float(rn.y) / ph * mr.size.y)
+			if abs_mr.has_point(rpos):
+				canvas.draw_rect(Rect2(rpos - Vector2(1.25, 1.25), Vector2(2.5, 2.5)), _map_resource_color(rn.resource_type), true)
+
+	# Layer 2: Buildings / houses
 	for h in sim.houses:
 		if not h.is_visible(): continue
-		var hpos: Vector2 = abs_mr.position + Vector2(float(h.x) / pw * mr.size.x, float(h.y) / ph * mr.size.y)
-		var hcol: Color = Color(0.0, 0.5, 0.0) if h.owner_id == p.id else (Color(0.5, 0.6, 1.0) if sim.characters[h.id].team_id == p.team_id else Color(1.0, 0.45, 0.45))
-		canvas.draw_rect(Rect2(hpos - Vector2(2.5, 2.5), Vector2(5, 5)), hcol, true)
+		var hpos: Vector2 = abs_mr.position + Vector2((float(h.x) + float(h.width) * 0.5) / pw * mr.size.x, (float(h.y) + float(h.height) * 0.5) / ph * mr.size.y)
+		if h.owner_id == p.id:
+			canvas.draw_rect(Rect2(hpos - Vector2(3.5, 3.5), Vector2(7.0, 7.0)), Color(0.96, 0.82, 0.30), true)
+			canvas.draw_rect(Rect2(hpos - Vector2(2.5, 2.5), Vector2(5.0, 5.0)), Color(0.18, 0.80, 0.32), true)
+		elif h.is_market:
+			canvas.draw_rect(Rect2(hpos - Vector2(3.5, 3.5), Vector2(7.0, 7.0)), Color(0.08, 0.06, 0.02, 0.9), true)
+			canvas.draw_rect(Rect2(hpos - Vector2(2.5, 2.5), Vector2(5.0, 5.0)), Color(0.96, 0.78, 0.24), true)
+		else:
+			var h_ally: bool = h.id >= 0 and h.id < sim.characters.size() and sim.characters[h.id].team_id == p.team_id
+			var hcol: Color = Color(0.45, 0.72, 1.0) if h_ally else Color(1.0, 0.42, 0.38)
+			canvas.draw_rect(Rect2(hpos - Vector2(3.0, 3.0), Vector2(6.0, 6.0)), Color(0.05, 0.05, 0.08, 0.8), true)
+			canvas.draw_rect(Rect2(hpos - Vector2(2.0, 2.0), Vector2(4.0, 4.0)), hcol, true)
+
+	# Layer 4: Castles
+	for cs in sim.castles:
+		if not cs.is_visible(): continue
+		var cpos: Vector2 = abs_mr.position + Vector2((float(cs.x) + float(cs.width) * 0.5) / pw * mr.size.x, (float(cs.y) + float(cs.height) * 0.5) / ph * mr.size.y)
+		var fief: Fief = sim.fiefs[cs.fief_id]
+		if cs.fief_id == p.fief_id:
+			canvas.draw_rect(Rect2(cpos - Vector2(5.5, 5.5), Vector2(11.0, 11.0)), Color(0.08, 0.06, 0.02, 0.95), true)
+			canvas.draw_rect(Rect2(cpos - Vector2(4.5, 4.5), Vector2(9.0, 9.0)), Color(0.96, 0.88, 0.58), true)
+			canvas.draw_rect(Rect2(cpos - Vector2(2.0, 2.0), Vector2(4.0, 4.0)), Color(0.68, 0.50, 0.14), true)
+		elif fief.team_id == p.team_id:
+			canvas.draw_rect(Rect2(cpos - Vector2(5.0, 5.0), Vector2(10.0, 10.0)), Color(0.06, 0.08, 0.12, 0.9), true)
+			canvas.draw_rect(Rect2(cpos - Vector2(4.0, 4.0), Vector2(8.0, 8.0)), Color(0.76, 0.86, 0.98), true)
+		else:
+			canvas.draw_rect(Rect2(cpos - Vector2(5.0, 5.0), Vector2(10.0, 10.0)), Color(0.92, 0.25, 0.22, 0.95), true)
+			canvas.draw_rect(Rect2(cpos - Vector2(3.5, 3.5), Vector2(7.0, 7.0)), Color(0.24, 0.14, 0.14), true)
+
+	# Layer 5: Hero waypoint path
+	if p.alive and p.moving:
+		var prev_pt: Vector2 = abs_mr.position + Vector2(p.x / pw * mr.size.x, p.y / ph * mr.size.y)
+		var pts: Array[Vector2] = [prev_pt]
+		if not p.path_x.is_empty() and p.path_x.size() == p.path_y.size():
+			for k in range(p.path_x.size()):
+				pts.append(abs_mr.position + Vector2(float(p.path_x[k]) / pw * mr.size.x, float(p.path_y[k]) / ph * mr.size.y))
+		else:
+			pts.append(abs_mr.position + Vector2(float(p.dir_x) / pw * mr.size.x, float(p.dir_y) / ph * mr.size.y))
+		var path_col := Color(0.98, 0.86, 0.36, 0.78)
+		for k in range(pts.size() - 1):
+			if abs_mr.has_point(pts[k]) or abs_mr.has_point(pts[k + 1]):
+				canvas.draw_line(pts[k], pts[k + 1], path_col, 1.2, true)
+		var dest: Vector2 = pts[pts.size() - 1]
+		if abs_mr.has_point(dest):
+			canvas.draw_line(dest + Vector2(-2.5, -2.5), dest + Vector2(2.5, 2.5), path_col, 1.2, true)
+			canvas.draw_line(dest + Vector2(2.5, -2.5), dest + Vector2(-2.5, 2.5), path_col, 1.2, true)
+
+	# Layer 6: Characters & combat pings
+	var ping_phase: float = fmod(t_s * 1.4, 1.0)
+	var army_sel: bool = ij != null and ij.armee_selectionnee
 	for c in sim.characters:
-		if not c.is_visible() or c.is_projectile: continue
+		if c.id == p.id or not c.is_visible() or c.is_projectile: continue
 		var ppos: Vector2 = abs_mr.position + Vector2(c.x / pw * mr.size.x, c.y / ph * mr.size.y)
-		var pcol: Color = Color(0.0, 0.6, 0.0) if c.id == p.id else (Color(0.0, 0.2, 0.8) if c.team_id == p.team_id else Color(0.85, 0.0, 0.0))
-		canvas.draw_rect(Rect2(ppos - Vector2(1.5, 1.5), Vector2(3, 3)), pcol, true)
+		if not abs_mr.has_point(ppos): continue
+		if c.alive and c.is_in_combat():
+			canvas.draw_arc(ppos, 3.0 + ping_phase * 5.0, 0.0, TAU, 14, Color(1.0, 0.22, 0.18, (1.0 - ping_phase) * 0.85), 1.3, true)
+		if army_sel and ij.soldats_selectionnes.has(c.id):
+			canvas.draw_rect(Rect2(ppos - Vector2(2.0, 2.0), Vector2(4.0, 4.0)), Color(0.20, 0.92, 1.0), true)
+		else:
+			var pcol: Color = Color(0.26, 0.58, 1.0) if c.team_id == p.team_id else Color(0.95, 0.18, 0.16)
+			canvas.draw_rect(Rect2(ppos - Vector2(2.0, 2.0), Vector2(4.0, 4.0)), Color(0.04, 0.04, 0.06, 0.75), true)
+			canvas.draw_rect(Rect2(ppos - Vector2(1.5, 1.5), Vector2(3.0, 3.0)), pcol, true)
+
+	# Hero beacon always drawn on top (even inside a building while alive)
+	if p.alive:
+		var hero_pt: Vector2 = abs_mr.position + Vector2(p.x / pw * mr.size.x, p.y / ph * mr.size.y)
+		if abs_mr.has_point(hero_pt):
+			var h_pulse: float = fmod(t_s * 0.9, 1.0)
+			if p.is_in_combat():
+				canvas.draw_arc(hero_pt, 4.0 + ping_phase * 6.0, 0.0, TAU, 16, Color(1.0, 0.22, 0.18, (1.0 - ping_phase) * 0.95), 1.5, true)
+			canvas.draw_arc(hero_pt, 3.5 + h_pulse * 4.5, 0.0, TAU, 16, Color(0.45, 1.0, 0.58, (1.0 - h_pulse) * 0.75), 1.2, true)
+			canvas.draw_rect(Rect2(hero_pt - Vector2(3.0, 3.0), Vector2(6.0, 6.0)), Color(0.04, 0.06, 0.04, 0.95), true)
+			canvas.draw_rect(Rect2(hero_pt - Vector2(2.0, 2.0), Vector2(4.0, 4.0)), Color(0.42, 1.0, 0.54), true)
+
+	# Layer 7: Fief / castle labels (toggleable)
+	if map_show_labels:
+		for cs in sim.castles:
+			if not cs.is_visible(): continue
+			var fief_l: Fief = sim.fiefs[cs.fief_id]
+			var fname: String = fief_l.name
+			if fname.is_empty(): continue
+			var cpos_l: Vector2 = abs_mr.position + Vector2((float(cs.x) + float(cs.width) * 0.5) / pw * mr.size.x, (float(cs.y) + float(cs.height) * 0.5) / ph * mr.size.y)
+			var tw_f: float = font.get_string_size(fname, HORIZONTAL_ALIGNMENT_LEFT, -1, 9).x
+			var lx: float = clampf(cpos_l.x - tw_f * 0.5, abs_mr.position.x + 2.0, maxf(abs_mr.position.x + 2.0, abs_mr.end.x - tw_f - 2.0))
+			var ly: float = clampf(cpos_l.y + 14.0, abs_mr.position.y + 10.0, abs_mr.end.y - 3.0)
+			var lcol: Color = Color(1.0, 0.92, 0.60) if cs.fief_id == p.fief_id else (Color(0.84, 0.92, 1.0) if fief_l.team_id == p.team_id else Color(1.0, 0.66, 0.62))
+			_texte_ombre(canvas, font, Vector2(lx, ly), fname, HORIZONTAL_ALIGNMENT_LEFT, tw_f + 4.0, 9, lcol)
+
+	# Layer 8: Camera viewport box
 	if renderer != null:
 		var vr: Rect2 = renderer.get_view_world_rect()
 		var rpos: Vector2 = abs_mr.position + Vector2(vr.position.x / pw * mr.size.x, vr.position.y / ph * mr.size.y)
 		var rsz := Vector2(vr.size.x / pw * mr.size.x, vr.size.y / ph * mr.size.y)
-		canvas.draw_rect(Rect2(rpos, rsz).intersection(abs_mr), Color.WHITE, false, 1.0)
+		var vrect: Rect2 = Rect2(rpos, rsz).intersection(abs_mr)
+		if vrect.size.x > 0.0 and vrect.size.y > 0.0:
+			canvas.draw_rect(vrect.grow(0.5), Color(0.0, 0.0, 0.0, 0.55), false, 2.0)
+			canvas.draw_rect(vrect, Color(1.0, 0.98, 0.90, 0.95), false, 1.2)
+
+	# 4. Bottom layer filter pills & compact legend
+	var f_labels: Array[String] = ["Resources" if en else "Ressources", "Names" if en else "Noms"]
+	var f_states: Array[bool] = [map_show_resources, map_show_labels]
+	var f_dots: Array[Color] = [Color(0.55, 0.88, 0.45), Color(0.96, 0.88, 0.58)]
+	for i in range(2):
+		var fr_rel: Rect2 = _map_filter_rect(i, ws.y)
+		var fr := Rect2(wp + fr_rel.position, fr_rel.size)
+		var f_on: bool = f_states[i]
+		var f_hov: bool = _map_hover_part == "filter" and _map_hover_col == i
+		var f_bg: Color = (Color(0.24, 0.19, 0.10, 0.96) if f_on else Color(0.14, 0.16, 0.22, 0.95)) if f_hov else (Color(0.16, 0.13, 0.07, 0.92) if f_on else Color(0.08, 0.09, 0.14, 0.90))
+		var f_border: Color = ThemeFactory.COL_GOLD if (f_hov or f_on) else Color(0.28, 0.30, 0.40, 0.80)
+		var f_fg: Color = Color(1.0, 0.94, 0.72) if (f_on or f_hov) else ThemeFactory.COL_TEXT_DIM
+		_boite(canvas, fr, f_bg, f_border, 3)
+		var dot_c := Vector2(fr.position.x + 8.0, fr.get_center().y)
+		canvas.draw_circle(dot_c, 2.8, f_dots[i] if f_on else Color(f_dots[i].r, f_dots[i].g, f_dots[i].b, 0.28))
+		_texte_ombre(canvas, font, fr.position + Vector2(14.0, 14.0), f_labels[i], HORIZONTAL_ALIGNMENT_LEFT, fr.size.x - 16.0, 9, f_fg)
+
+	# Compact legend on the right side
+	var leg_y: float = wp.y + ws.y - 18.0
+	if map_expanded and ws.x >= 440.0:
+		var leg_items: Array = [
+			[Color(0.42, 1.0, 0.54), "Hero" if en else "Héros"],
+			[Color(0.26, 0.58, 1.0), "Ally" if en else "Allié"],
+			[Color(0.95, 0.18, 0.16), "Enemy" if en else "Ennemi"],
+			[Color(0.96, 0.78, 0.24), "Market" if en else "Marché"],
+		]
+		var lx_leg: float = wp.x + 236.0
+		for item in leg_items:
+			canvas.draw_circle(Vector2(lx_leg, leg_y), 3.0, item[0])
+			var lt: String = str(item[1])
+			_texte_ombre(canvas, font, Vector2(lx_leg + 6.0, leg_y + 3.5), lt, HORIZONTAL_ALIGNMENT_LEFT, 56.0, 9, ThemeFactory.COL_TEXT_DIM)
+			lx_leg += font.get_string_size(lt, HORIZONTAL_ALIGNMENT_LEFT, -1, 9).x + 18.0
+	else:
+		var lx_c: float = wp.x + ws.x - 56.0
+		for col in [Color(0.42, 1.0, 0.54), Color(0.26, 0.58, 1.0), Color(0.95, 0.18, 0.16), Color(0.96, 0.78, 0.24)]:
+			canvas.draw_circle(Vector2(lx_c, leg_y), 3.0, col)
+			lx_c += 12.0
 
 
 ## Afficher_InfosObjectifs: line i at y = 96 + 24 * i; every line but the

@@ -515,7 +515,7 @@ func _refresh_hover_state() -> void:
 
 func _is_point_in_any_window(pt: Vector2) -> bool:
 	for wi in windows._visible_order():
-		if Rect2(windows.win_pos[wi], Vector2(VendettaWindows.WIN_W, VendettaWindows.WIN_H)).has_point(pt):
+		if Rect2(windows.win_pos[wi], windows.win_size(wi)).has_point(pt):
 			return true
 	return false
 
@@ -524,7 +524,8 @@ func _is_point_in_map_rect(pt: Vector2) -> bool:
 	if not windows.is_window_visible(6):
 		return false
 	var wp: Vector2 = windows.win_pos[6]
-	return Rect2(wp + Vector2(16, 54), Vector2(288, 288)).has_point(pt)
+	var mr: Rect2 = windows._map_fit_rect()
+	return Rect2(wp + mr.position, mr.size).has_point(pt)
 
 
 func _gui_input(event: InputEvent) -> void:

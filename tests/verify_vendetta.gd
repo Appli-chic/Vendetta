@@ -2182,6 +2182,117 @@ func _test_scenes_instantiation() -> void:
 		vhud.windows.scroll_castle_res = rs_saved_sc[1]
 		vhud.windows._live_drag_win_idx = -1
 		vhud.windows._dragging_scrollbar_win = -1
+
+		# Map window (win_idx = 6): compact/expanded rendering, toggles, snap buttons, tooltips & live drag
+		var pm_map: VendettaCharacter = gw_inst.sim.get_player()
+		var map_saved_infos: Array[bool] = vhud.ij.boutons_infos.duplicate()
+		var map_saved_wp6: Vector2 = vhud.windows.win_pos[6]
+		var map_saved_flags: Array[bool] = [vhud.windows.map_expanded, vhud.windows.map_show_resources, vhud.windows.map_show_labels]
+		_assert(vhud.windows.map_expanded, "Map opens expanded by default")
+		var map_saved_follow: Array[bool] = [vhud.ij.scrolling_auto, gw_inst.renderer.follow_player]
+		var map_saved_move: Array = [pm_map.moving, pm_map.dir_x, pm_map.dir_y, pm_map.path_x.duplicate(), pm_map.path_y.duplicate(), pm_map.alive]
+
+		pm_map.alive = true
+		pm_map.moving = true
+		pm_map.dir_x = int(pm_map.x) + 120
+		pm_map.dir_y = int(pm_map.y) + 80
+		pm_map.path_x = [int(pm_map.x) + 60, int(pm_map.x) + 120] as Array[int]
+		pm_map.path_y = [int(pm_map.y) + 40, int(pm_map.y) + 80] as Array[int]
+		vhud.windows.map_show_resources = true
+		vhud.windows.map_show_labels = true
+		var map_dessine := [0]
+		var dessiner_map := func() -> void:
+			vhud.windows.map_expanded = false
+			vhud.windows._draw_win_map(vhud, ThemeDB.fallback_font, Vector2.ZERO, pm_map)
+			vhud.windows.map_expanded = true
+			vhud.windows._draw_win_map(vhud, ThemeDB.fallback_font, Vector2.ZERO, pm_map)
+			map_dessine[0] += 1
+		vhud.draw.connect(dessiner_map)
+		vhud.queue_redraw()
+		await get_tree().process_frame
+		await get_tree().process_frame
+		vhud.draw.disconnect(dessiner_map)
+		_assert(map_dessine[0] > 0, "The map window draws both compact and expanded views with all layers")
+
+		for bi in range(vhud.ij.boutons_infos.size()):
+			vhud.ij.boutons_infos[bi] = (bi == 6)
+		vhud.windows.map_expanded = false
+		vhud.windows.map_show_resources = false
+		vhud.windows.map_show_labels = true
+		vhud.windows.win_pos[6] = Vector2(100.0, 40.0)
+		var wp6: Vector2 = vhud.windows.win_pos[6]
+		var ws6_compact: Vector2 = vhud.windows.win_size(6)
+		_assert(ws6_compact == Vector2(VendettaWindows.WIN_W, VendettaWindows.WIN_H), "Compact map uses standard 320x368 size")
+
+		# Expand/compact toggle button
+		vhud.windows.handle_mouse_button(wp6 + VendettaWindows._map_header_btn_rect(2, ws6_compact.x).get_center(), MOUSE_BUTTON_LEFT, true, false, false)
+		_assert(vhud.windows.map_expanded and vhud.windows.win_size(6).x > ws6_compact.x, "Map expand button enlarges window 6")
+		var ws6_exp: Vector2 = vhud.windows.win_size(6)
+		vhud.windows.handle_mouse_button(vhud.windows.win_pos[6] + VendettaWindows._map_header_btn_rect(2, ws6_exp.x).get_center(), MOUSE_BUTTON_LEFT, true, false, false)
+		_assert(not vhud.windows.map_expanded and vhud.windows.win_size(6) == ws6_compact, "Map compact button restores 320x368 size")
+
+		# Bottom layer filter pills
+		vhud.windows.win_pos[6] = wp6
+		vhud.windows.handle_mouse_button(wp6 + VendettaWindows._map_filter_rect(0, ws6_compact.y).get_center(), MOUSE_BUTTON_LEFT, true, false, false)
+		_assert(vhud.windows.map_show_resources, "Resources filter pill toggles map_show_resources")
+		vhud.windows.handle_mouse_button(wp6 + VendettaWindows._map_filter_rect(1, ws6_compact.y).get_center(), MOUSE_BUTTON_LEFT, true, false, false)
+		_assert(not vhud.windows.map_show_labels, "Names filter pill toggles map_show_labels")
+
+		# Center & follow hero header button
+		vhud.ij.scrolling_auto = false
+		gw_inst.renderer.follow_player = false
+		vhud.windows.handle_mouse_button(wp6 + VendettaWindows._map_header_btn_rect(0, ws6_compact.x).get_center(), MOUSE_BUTTON_LEFT, true, false, false)
+		_assert(vhud.ij.scrolling_auto and gw_inst.renderer.follow_player, "Map center button re-enables hero follow")
+
+		# Header, filter & close tooltips + rich castle tooltip
+		_assert(not vhud.windows.update_hover(wp6 + VendettaWindows._map_header_btn_rect(0, ws6_compact.x).get_center(), false, false).is_empty(), "Map center button has tooltip")
+		_assert(not vhud.windows.update_hover(wp6 + VendettaWindows._map_header_btn_rect(1, ws6_compact.x).get_center(), false, false).is_empty(), "Map home button has tooltip")
+		_assert(not vhud.windows.update_hover(wp6 + VendettaWindows._map_header_btn_rect(2, ws6_compact.x).get_center(), false, false).is_empty(), "Map expand button has tooltip")
+		_assert(not vhud.windows.update_hover(wp6 + VendettaWindows._map_filter_rect(0, ws6_compact.y).get_center(), false, false).is_empty(), "Map resources filter has tooltip")
+		_assert(vhud.windows.update_hover(wp6 + VendettaWindows._btn_close_pos(6, ws6_compact.x) + Vector2(12.0, 12.0), false, false) == GameDB.tr_fen("BoutonFermerEtiquette", "Fermer (espace)"), "Map close button tooltip matches")
+		var mr6: Rect2 = vhud.windows._map_fit_rect()
+		var cs_own: VendettaBuilding = gw_inst.sim.get_castle(pm_map.fief_id)
+		if cs_own != null and cs_own.is_visible():
+			var c_pt: Vector2 = wp6 + mr6.position + Vector2((float(cs_own.x) + float(cs_own.width) * 0.5) / float(maxi(1, gw_inst.sim.world.pixel_w)) * mr6.size.x, (float(cs_own.y) + float(cs_own.height) * 0.5) / float(maxi(1, gw_inst.sim.world.pixel_h)) * mr6.size.y)
+			var tt_cs: String = vhud.windows.update_hover(c_pt, false, false)
+			_assert(tt_cs.contains(gw_inst.sim.fiefs[cs_own.fief_id].name), "Hovering own castle on map shows fief name (%s)" % tt_cs)
+		# Verify VendettaHUD._is_point_in_map_rect matches expanded map rect
+		vhud.windows.map_expanded = true
+		vhud.windows.win_pos[6] = Vector2(20.0, 20.0)
+		var mr_exp: Rect2 = vhud.windows._map_fit_rect()
+		_assert(vhud._is_point_in_map_rect(vhud.windows.win_pos[6] + mr_exp.end - Vector2(2.0, 2.0)), "VendettaHUD._is_point_in_map_rect covers expanded map")
+		vhud.windows.map_expanded = false
+		vhud.windows.win_pos[6] = wp6
+
+		# Continuous live drag & RMB reset on map header
+		var mdrag_start: Vector2 = wp6 + Vector2(40.0, 18.0)
+		vhud.windows.handle_mouse_button(mdrag_start, MOUSE_BUTTON_LEFT, true, false, false)
+		_assert(vhud.windows._live_drag_win_idx == 6, "LMB on map header starts live drag")
+		vhud.windows.handle_mouse_motion(mdrag_start + Vector2(28.0, 16.0))
+		_assert(vhud.windows.win_pos[6].is_equal_approx(wp6 + Vector2(28.0, 16.0)), "Mouse motion continuously moves map window")
+		_assert(vhud.windows.update_hover(mdrag_start + Vector2(28.0, 16.0), false, false).is_empty(), "Hover tooltips suppressed while live-dragging map")
+		vhud.windows.handle_mouse_button(mdrag_start + Vector2(28.0, 16.0), MOUSE_BUTTON_LEFT, false, false, false)
+		_assert(vhud.windows._live_drag_win_idx == -1, "LMB release ends map live drag")
+		vhud.windows.handle_mouse_button(vhud.windows.win_pos[6] + Vector2(40.0, 18.0), MOUSE_BUTTON_RIGHT, true, false, false)
+		var vp_m: Vector2 = vhud.windows._vp_size()
+		var expected_m_reset := Vector2(clampf(VendettaWindows.DEFAULT_POS[6].x, 0.0, maxf(0.0, vp_m.x - VendettaWindows.WIN_W)), clampf(VendettaWindows.DEFAULT_POS[6].y, 0.0, maxf(0.0, vp_m.y - VendettaWindows.WIN_H)))
+		_assert(vhud.windows.win_pos[6].is_equal_approx(expected_m_reset), "RMB on map header resets position to DEFAULT_POS[6]")
+
+		# Restore map test state
+		pm_map.alive = bool(map_saved_move[5])
+		pm_map.moving = bool(map_saved_move[0])
+		pm_map.dir_x = int(map_saved_move[1])
+		pm_map.dir_y = int(map_saved_move[2])
+		pm_map.path_x = map_saved_move[3]
+		pm_map.path_y = map_saved_move[4]
+		vhud.windows.map_expanded = map_saved_flags[0]
+		vhud.windows.map_show_resources = map_saved_flags[1]
+		vhud.windows.map_show_labels = map_saved_flags[2]
+		vhud.ij.scrolling_auto = map_saved_follow[0]
+		gw_inst.renderer.follow_player = map_saved_follow[1]
+		vhud.ij.boutons_infos = map_saved_infos
+		vhud.windows.win_pos[6] = map_saved_wp6
+		vhud.windows._live_drag_win_idx = -1
 		# Bag objects say how to sell them in a castle (EtiquetteObjetVendre)
 		var arc: int = -1
 		for k in GameDB.objects.size():
