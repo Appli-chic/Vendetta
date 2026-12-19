@@ -100,6 +100,7 @@ func rejoindre(adresse: String, heros: Dictionary, p_port: int = PORT_DEFAUT) ->
 
 
 func fermer() -> void:
+	sauver_heros_local()
 	if peer != null:
 		peer.close()
 	api.multiplayer_peer = OfflineMultiplayerPeer.new()
@@ -205,14 +206,19 @@ func commencer(sim: GameSimulation) -> void:
 
 func _envoyer_monde(id: int) -> void:
 	var sim: GameSimulation = hote.sim
-	var perso: int = _trouver_heros(sim, str(joueurs[id]["nom"]))
+	var nom: String = str(joueurs[id]["nom"])
+	var perso: int = _trouver_heros(sim, nom)
+	if perso < 0:
+		# not in this world (a loaded one they were not in, or joining late):
+		# their hero takes a free place in the host's team
+		perso = placer_heros(sim, joueurs[id]["heros"])
 	joueurs[id]["perso"] = perso
 	if perso < 0:
-		# no character of that name in the host's world (a loaded world they
-		# were not in, or no room in the team)
-		_refuser.rpc_id(id, "Pas de place pour %s dans la partie de l'hôte" % str(joueurs[id]["nom"]))
+		_refuser.rpc_id(id, "Pas de place pour %s dans la partie de l'hôte" % nom)
 		return
 	sim.characters[perso].is_ai = false   # back from "mode auto"
+	if not sim.heros_distants.has(nom):
+		sim.heros_distants.append(nom)
 	# complet() resets the deltas: every client gets the same stream again
 	var monde: PackedByteArray = _compresser(hote.complet())
 	for autre in _ids_ordonnes():
@@ -229,6 +235,23 @@ static func _trouver_heros(sim: GameSimulation, nom: String) -> int:
 	for c in sim.characters:
 		if c.name == nom and c.id != sim.no_perso:
 			return c.id
+	return -1
+
+
+## A friend's hero file in the host's team, in place of one of its AI
+## characters (as _charger_heros places selected heroes); -1 when the team is full
+static func placer_heros(sim: GameSimulation, heros: Dictionary) -> int:
+	var hote_perso: VendettaCharacter = sim.get_player()
+	var equipe: int = hote_perso.team_id if hote_perso != null else 1
+	for p in sim.characters:
+		if p.joueur == 0 and p.team_id == equipe and not p.is_projectile and p.master_id < 0 and p.id != sim.no_perso:
+			p.joueur = GameSimulation.PLAYER_ID
+			p.init_carac()
+			sim.charger_sauvegarde_perso(heros, p)
+			sim.charger_sauvegarde_tresor(heros, p)
+			p.team_id = equipe
+			p.actualiser_bonus()
+			return p.id
 	return -1
 
 
@@ -308,7 +331,25 @@ func _recevoir_delta(octets: PackedByteArray) -> void:
 		apres_delta.emit()
 
 
+## Client: this player's hero file, from the replica (their progress is kept
+## on their own computer, as the periodic hero save does in a solo game)
+func sauver_heros_local() -> void:
+	if client == null or not est_client():
+		return
+	var p: VendettaCharacter = client.sim.get_player()
+	if p != null and p.name == str(heros_local.get("name", "")) and SaveManager.has_character(p.name):
+		SaveManager.save_character(p.to_persistent_dict())
+
+
+var _temps_sauvegarde: float = 0.0
+
+
 func _process(delta: float) -> void:
+	if est_client() and client != null and GameSimulation.cfg_sav_periodique:
+		_temps_sauvegarde += delta
+		if _temps_sauvegarde > GameSimulation.cfg_periode_sav:
+			_temps_sauvegarde = 0.0
+			sauver_heros_local()
 	if est_client() and not _a_envoyer.is_empty() and peer != null \
 			and peer.get_connection_status() == MultiplayerPeer.CONNECTION_CONNECTED:
 		# one batch per frame: paired orders stay together

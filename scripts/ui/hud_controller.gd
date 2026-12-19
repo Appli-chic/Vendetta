@@ -142,7 +142,7 @@ func ouvrir_menu_pause() -> void:
 	if sim == null or menu_pause.visible:
 		return
 	_pause_avant_menu = sim.paused
-	if sim.mode_reseau != GameSimulation.RESEAU_CLIENT:   # a client's world is the host's
+	if not Reseau.actif:   # solo only: a network game goes on for the others
 		sim.paused = true
 	vendetta_hud.radial_open = false
 	vendetta_hud.entree_bloquee = true
@@ -151,7 +151,7 @@ func ouvrir_menu_pause() -> void:
 
 func _fermer_menu_pause() -> void:
 	vendetta_hud.entree_bloquee = false
-	if sim != null and sim.mode_reseau != GameSimulation.RESEAU_CLIENT:
+	if sim != null and not Reseau.actif:
 		sim.paused = _pause_avant_menu
 
 

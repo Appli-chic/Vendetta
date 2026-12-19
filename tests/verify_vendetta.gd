@@ -638,6 +638,27 @@ func _test_session_reseau() -> void:
 		# orders for someone else's character are refused
 		var autre: int = hs.no_perso
 		_assert(not SessionReseau.commandes_permises(hs, perso_ami, [{"c": GameSimulation.C_DEPLACER, "i": autre, "v1": 0, "v2": 0}]), "A friend cannot order the host's hero")
+		# the friend's hero file, saved on their side from the replica, is the host's
+		var p_hote: Dictionary = hs.characters[perso_ami].to_persistent_dict()
+		var p_ami: Dictionary = cs.characters[perso_ami].to_persistent_dict()
+		var ecarts_p: Array[String] = []
+		for k in p_hote:
+			if str(p_hote[k]) != str(p_ami.get(k)):
+				ecarts_p.append(k)
+		_assert(ecarts_p.is_empty(), "The friend's hero file from the replica matches the host's (%s)" % ", ".join(ecarts_p))
+		# a co-op save names the friends; loaded without them, their heroes play as AI
+		_assert(hs.heros_distants.has("AmiReseauTest"), "The host's world lists the friend's hero")
+		var sim_charge := GameSimulation.new()
+		sim_charge.from_save_dict(hs.to_save_dict(), false)
+		_assert(sim_charge.characters[perso_ami].name == "AmiReseauTest" and sim_charge.characters[perso_ami].is_ai, "A co-op save loaded alone: the friend's hero plays as AI")
+		VB.sim = hs
+		# a friend not in the world takes a free place in the host's team
+		var tard := VendettaCharacter.new()
+		tard.init(0)
+		tard.changer_race_personnage(0)
+		tard.name = "AmiTardifTest"
+		var place: int = SessionReseau.placer_heros(hs, tard.to_persistent_dict())
+		_assert(place >= 0 and hs.characters[place].name == "AmiTardifTest" and hs.characters[place].team_id == hs.get_player().team_id, "A late friend's hero takes a place in the host's team")
 	# the friend leaves: their hero plays on by itself
 	sc.fermer()
 	for _i in range(120):
@@ -1883,6 +1904,13 @@ func _test_scenes_instantiation() -> void:
 		gw_inst._unhandled_input(echap)
 		_assert(not mp.visible and not gw_inst.sim.paused, "Escape again closes the menu and resumes")
 		_assert(not vhud.entree_bloquee, "The game has the mouse back after the menu")
+		# a network game goes on under the menu (Escape pauses only in solo)
+		Reseau.actif = true
+		gw_inst.ouvrir_menu_pause()
+		_assert(mp.visible and not gw_inst.sim.paused, "In a network game Escape opens the menu without pausing")
+		gw_inst._fermer_menu_pause()
+		mp.hide()
+		Reseau.actif = false
 		gw_inst.sim.paused = true   # the pause button (F10) was down
 		gw_inst.ouvrir_menu_pause()
 		mp.fermer()

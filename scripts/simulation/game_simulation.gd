@@ -29,6 +29,9 @@ const RESEAU_CLIENT: int = 2
 var mode_reseau: int = RESEAU_LOCAL
 ## Host: what the clients replay this tick (effects, floating texts, signals)
 var evenements_reseau: Array = []
+## The friends' heroes in this world (names), kept in the world save: loaded
+## without them, those heroes play as AI until their player joins
+var heros_distants: Array[String] = []
 
 const RANGEES: int = 20
 const NIVEAU_IA: float = 1.0        # ModIA.NiveauIA
@@ -2188,6 +2191,7 @@ func to_save_dict() -> Dictionary:
 		"resources": resources.map(func(r): return r.to_dict()),
 		"treasures": treasures.map(func(t): return t.to_dict()),
 		"decors": decors.map(func(d): return d.to_dict()),
+		"heros_distants": heros_distants.duplicate(),
 	}
 
 
@@ -2229,6 +2233,10 @@ func from_save_dict(d: Dictionary, heros_local: bool = true) -> bool:
 	nopersos = [no_perso]
 	for c in characters:
 		c.is_player = c.id == no_perso
+	heros_distants.assign(d.get("heros_distants", []))
+	for c in characters:
+		if c.id != no_perso and heros_distants.has(c.name):
+			c.is_ai = true   # their player is not here (yet)
 	# The look changed in the menu since the save
 	var pj: VendettaCharacter = _at(characters, no_perso)
 	if heros_local and pj != null and pj.name != "":
