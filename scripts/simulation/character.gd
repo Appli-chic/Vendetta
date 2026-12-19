@@ -4011,6 +4011,8 @@ func get_action_status_text(sim) -> String:
 	if action == 6 and maison != null and maison.get_vie() < maison.max_hp:
 		return "%s : %d%%" % [msg, VB.vint(maison.get_vie() / maison.max_hp * 100.0)]
 	if (action == 2 or action == 102) and current_resource >= 0:
+		if action == 102 and in_own_house and maison != null and maison.max_stock > 0.0 and get_ressource(current_resource) >= get_max_ressources(current_resource):
+			return "%s (%s) : %d / %d" % [str(VB.res(current_resource).get("skill_name", "")), GameDB.tr_ui("EtiquetteStock", "Stock"), VB.vint(maison.get_stock()), VB.vint(maison.max_stock)]
 		return "%s : %d / %d" % [str(VB.res(current_resource).get("skill_name", "")), VB.vint(get_ressource(current_resource)), int(get_max_ressources(current_resource))]
 	match action:
 		3:

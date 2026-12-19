@@ -65,6 +65,7 @@ var _tex_demolir: Texture2D
 var _tex_vic_fr: Texture2D
 var _tex_vic_en: Texture2D
 var _tex_gold: Texture2D
+var _tex_action: Texture2D
 var _cursor_textures: Array[ImageTexture] = []
 var _last_hw_cursor: int = -1
 
@@ -125,6 +126,7 @@ func _load_assets() -> void:
 	_tex_vic_fr = composer.get_tex("Fenetres/VictoireDefaiteFR")
 	_tex_vic_en = composer.get_tex("Fenetres/VictoireDefaiteEN")
 	_tex_gold = composer.get_tex("Ressources/Or")
+	_tex_action = composer.get_tex("Boutons/Action")
 
 	_build_hw_cursors(SaveManager.ui_scale())
 
@@ -824,6 +826,9 @@ func _draw() -> void:
 	var font: Font = ThemeDB.fallback_font
 	var army_sel: bool = ij != null and ij.armee_selectionnee
 
+	# 0. Floating work / recipe card above the working player or building
+	_draw_work_card(font, p)
+
 	# 1. Floating messages (ClsJeuMessages)
 	messages.draw(self, font)
 
@@ -931,6 +936,487 @@ func _draw_status_bars_and_action(font: Font, p: VendettaCharacter) -> void:
 			var lg: float = font.get_string_size(act, HORIZONTAL_ALIGNMENT_LEFT, -1, 12).x
 			_boite(Rect2(152.0, _vp_h() - 25.0, lg + 14.0, 19.0), Color(ThemeFactory.COL_PANEL, 0.72), Color(ThemeFactory.COL_GOLD_DIM, 0.7), 5)
 			_texte_ombre(font, Vector2(159.0, _vp_h() - 11.0), act, HORIZONTAL_ALIGNMENT_LEFT, 480, 12, Color.WHITE)
+
+
+## Pure state snapshot for the floating recipe / storage card above the player
+## or occupied building. Returns {} when nothing should be displayed.
+static func etat_travail_carte(p_sim: GameSimulation, p: VendettaCharacter) -> Dictionary:
+	if p_sim == null or p == null or not p.alive:
+		return {}
+
+	if p.action == 2 and p.current_resource >= 0:
+		var r_ext: int = p.current_resource
+		return {
+			"mode": "gather",
+			"anchor_kind": "player",
+			"inputs": [],
+			"output": {
+				"kind": "resource",
+				"idx": r_ext,
+				"cur": p.get_ressource(r_ext),
+				"max": p.get_max_ressources(r_ext),
+				"active": true,
+				"full": false,
+			},
+			"stock": null,
+			"storing": false,
+			"shop_res_idx": -1,
+		}
+
+	var h: VendettaBuilding = p_sim.houses[p.id] if p.id >= 0 and p.id < p_sim.houses.size() else null
+	if h == null or not h.is_visible():
+		return {}
+
+	if not p.moving and p.action == 102 and p.current_resource >= 0:
+		var r: int = p.current_resource
+		var rd: Dictionary = VB.res(r)
+		var mp: int = int(rd.get("raw_material", -1))
+		var qmp: float = float(rd.get("raw_qty", 1.0))
+		var carry_cur: float = p.get_ressource(r)
+		var carry_max: float = p.get_max_ressources(r)
+		var carry_full: bool = carry_cur >= carry_max
+		var storing: bool = p.in_own_house and h.max_stock > 0.0 and carry_full and h.get_stock() < h.max_stock
+		var inputs: Array = []
+		if mp >= 0:
+			var mp_cur: float = p.get_ressource(mp)
+			var mp_max: float = p.get_max_ressources(mp)
+			inputs.append({
+				"res_idx": mp,
+				"cur": mp_cur,
+				"max": mp_max,
+				"need": qmp,
+				"discrete": false,
+				"low": mp_cur < maxf(qmp * 3.0, mp_max * 0.2),
+			})
+		var output: Dictionary = {
+			"kind": "resource",
+			"idx": r,
+			"cur": carry_cur,
+			"max": carry_max,
+			"active": not storing,
+			"full": carry_full,
+		}
+		var stock = null
+		if p.in_own_house and h.max_stock > 0.0 and (storing or h.get_stock() >= 0.01):
+			stock = {
+				"cur": h.get_stock(),
+				"max": h.max_stock,
+				"active": storing,
+			}
+		return {
+			"mode": "produce",
+			"anchor_kind": "house",
+			"house": h,
+			"inputs": inputs,
+			"output": output,
+			"stock": stock,
+			"storing": storing,
+			"shop_res_idx": r,
+		}
+
+	if not p.moving and p.action == 500:
+		var co: Array = VB.bat(h.building_type).get("crafted_objects", [])
+		var oi: int = int(co[p.craft_idx]) if p.craft_idx >= 0 and p.craft_idx < co.size() else -1
+		var dur: float = maxf(1.0, float(VB.of(oi, "craft_duration", 1)))
+		var pr: Dictionary = VB.of(oi, "price_resources", {})
+		var res_keys: Array[int] = []
+		for rk in pr.keys():
+			var ri: int = int(rk)
+			if int(pr[rk]) > 0:
+				res_keys.append(ri)
+		res_keys.sort()
+		var inputs: Array = []
+		for ri in res_keys:
+			var req: int = int(pr.get(ri, pr.get(str(ri), 0)))
+			var cur_r: float = p.get_ressource(ri)
+			inputs.append({
+				"res_idx": ri,
+				"cur": cur_r,
+				"max": p.get_max_ressources(ri),
+				"need": float(req),
+				"discrete": true,
+				"low": cur_r < float(req) * 2.0,
+			})
+		var stock = null
+		if p.in_own_house and h.max_stock > 0.0 and h.get_stock() >= 0.01:
+			stock = {
+				"cur": h.get_stock(),
+				"max": h.max_stock,
+				"active": false,
+			}
+		return {
+			"mode": "craft",
+			"anchor_kind": "house",
+			"house": h,
+			"inputs": inputs,
+			"output": {
+				"kind": "item",
+				"idx": oi,
+				"cur": p.craft_progress,
+				"max": dur,
+				"pct": clampi(int(p.craft_progress / dur * 100.0), 0, 100),
+				"active": true,
+				"full": false,
+			},
+			"stock": stock,
+			"storing": false,
+			"shop_res_idx": -1,
+		}
+
+	if not p.moving and p.action == 600 and p.in_own_house and h.max_stock > 0.0:
+		var sd: Dictionary = VB.srv(h.service_type)
+		var mp_s: int = int(sd.get("raw_material", -1))
+		var qmp_s: float = float(sd.get("raw_qty", 1.0))
+		var inputs: Array = []
+		if mp_s >= 0:
+			var mp_cur_s: float = p.get_ressource(mp_s)
+			var mp_max_s: float = p.get_max_ressources(mp_s)
+			inputs.append({
+				"res_idx": mp_s,
+				"cur": mp_cur_s,
+				"max": mp_max_s,
+				"need": qmp_s,
+				"discrete": false,
+				"low": mp_cur_s < maxf(qmp_s * 3.0, mp_max_s * 0.2),
+			})
+		return {
+			"mode": "service",
+			"anchor_kind": "house",
+			"house": h,
+			"inputs": inputs,
+			"output": null,
+			"stock": {
+				"cur": h.get_stock(),
+				"max": h.max_stock,
+				"active": true,
+			},
+			"storing": true,
+			"shop_res_idx": -1,
+		}
+
+	if p.in_own_house and h.max_stock > 0.0 and h.get_stock() >= 0.01:
+		var rf: int = int(VB.bat(h.building_type).get("crafted_resource", -1))
+		return {
+			"mode": "idle_stock",
+			"anchor_kind": "house",
+			"house": h,
+			"inputs": [],
+			"output": null,
+			"stock": {
+				"cur": h.get_stock(),
+				"max": h.max_stock,
+				"active": false,
+			},
+			"storing": false,
+			"shop_res_idx": rf,
+		}
+
+	return {}
+
+
+## Floating recipe card (input -> output -> stock) drawn in UI space above
+## the working building or gathering character.
+func _draw_work_card(font: Font, p: VendettaCharacter) -> void:
+	if renderer == null:
+		return
+	var etat: Dictionary = etat_travail_carte(sim, p)
+	if etat.is_empty():
+		return
+
+	var anchor_top_w: Vector2
+	var anchor_bot_w: Vector2
+	if str(etat["anchor_kind"]) == "player":
+		var pp: Vector2 = renderer.position_affichee(p)
+		var cx: float = pp.x + float(p.width) * 0.5
+		anchor_top_w = Vector2(cx, pp.y)
+		anchor_bot_w = Vector2(cx, pp.y + float(p.height))
+	else:
+		var h: VendettaBuilding = etat["house"]
+		var cx: float = float(h.x) + float(h.width) * 0.5
+		anchor_top_w = Vector2(cx, float(h.y))
+		anchor_bot_w = Vector2(cx, float(h.y + h.height))
+
+	var anchor_top: Vector2 = renderer.world_to_screen(anchor_top_w)
+	var anchor_bot: Vector2 = renderer.world_to_screen(anchor_bot_w)
+	var vw: float = _vp_w()
+	var vh: float = _vp_h()
+	if anchor_top.x < -140.0 or anchor_top.x > vw + 140.0 or anchor_top.y < -100.0 or anchor_top.y > vh + 140.0:
+		return
+
+	const PAD_X: float = 7.0
+	const CARD_H: float = 34.0
+	const INNER_H: float = 26.0
+	const GAP: float = 6.0
+
+	var inputs: Array = etat["inputs"]
+	var output = etat["output"]
+	var stock = etat["stock"]
+	var storing: bool = bool(etat["storing"])
+	var mode: String = str(etat["mode"])
+	var stock_label: String = GameDB.tr_ui("EtiquetteStock", "Stock")
+	var t_s: float = float(Time.get_ticks_msec()) / 1000.0
+
+	# Measure input chips
+	var input_layouts: Array = []
+	var inputs_w: float = 0.0
+	for i in range(inputs.size()):
+		var inp: Dictionary = inputs[i]
+		var discrete: bool = bool(inp["discrete"])
+		var ic_sz: float = 16.0 if discrete else 18.0
+		var ic_gap: float = 3.0 if discrete else 4.0
+		var txt: String = ("%d/%d" % [VB.vint(float(inp["cur"])), int(inp["need"])]) if discrete else ("%d" % VB.vint(float(inp["cur"])))
+		var tw: float = font.get_string_size(txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 10).x
+		var col_w: float = maxf(34.0, tw + 2.0)
+		var w: float = ic_sz + ic_gap + col_w
+		input_layouts.append({"inp": inp, "ic_sz": ic_sz, "ic_gap": ic_gap, "txt": txt, "col_w": col_w, "w": w})
+		if i > 0:
+			inputs_w += GAP
+		inputs_w += w
+
+	# Measure output section
+	var out_w: float = 0.0
+	var out_col_w: float = 0.0
+	var out_txt: String = ""
+	var out_font_sz: int = 11
+	if output != null:
+		var out_d: Dictionary = output
+		if str(out_d["kind"]) == "item":
+			out_txt = "%d%%" % int(out_d["pct"])
+			out_col_w = 68.0
+		elif bool(out_d["active"]):
+			out_txt = "%d / %d" % [VB.vint(float(out_d["cur"])), int(out_d["max"])]
+			var tw_o: float = font.get_string_size(out_txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 11).x
+			out_col_w = maxf(68.0, tw_o + 4.0)
+		else:
+			out_font_sz = 10
+			out_txt = "%d/%d" % [VB.vint(float(out_d["cur"])), int(out_d["max"])]
+			var tw_o2: float = font.get_string_size(out_txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 10).x
+			out_col_w = maxf(44.0, tw_o2 + 4.0)
+		out_w = 20.0 + 4.0 + out_col_w
+
+	# Measure stock section
+	var stock_w: float = 0.0
+	var stock_col_w: float = 0.0
+	var stock_txt: String = ""
+	var stock_active: bool = false
+	var show_stock_prod_icon: bool = false
+	var stock_prod_idx: int = int(etat["shop_res_idx"])
+	if stock != null:
+		var st_d: Dictionary = stock
+		stock_active = bool(st_d["active"])
+		stock_txt = "%d / %d" % [VB.vint(float(st_d["cur"])), int(st_d["max"])]
+		var tw_sv: float = font.get_string_size(stock_txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 10).x
+		if stock_active:
+			var tw_sl: float = font.get_string_size(stock_label, HORIZONTAL_ALIGNMENT_LEFT, -1, 10).x
+			stock_col_w = maxf(86.0, tw_sl + 6.0 + tw_sv + 6.0)
+			stock_w = 5.0 + 18.0 + 4.0 + stock_col_w + 5.0
+		elif mode == "idle_stock":
+			show_stock_prod_icon = stock_prod_idx >= 0
+			var tw_sl2: float = font.get_string_size(stock_label, HORIZONTAL_ALIGNMENT_LEFT, -1, 10).x
+			stock_col_w = maxf(82.0, tw_sl2 + 6.0 + tw_sv + 6.0)
+			stock_w = 16.0 + (4.0 + 16.0 if show_stock_prod_icon else 0.0) + 4.0 + stock_col_w
+		else:
+			stock_col_w = maxf(52.0, tw_sv + 4.0)
+			stock_w = 16.0 + 4.0 + stock_col_w
+
+	var has_in_arrow: bool = not inputs.is_empty() and (output != null or stock != null)
+	var has_out_conn: bool = output != null and stock != null
+	var conn_w: float = (16.0 if stock_active else 9.0) if has_out_conn else 0.0
+	var in_arrow_w: float = 14.0 if has_in_arrow else 0.0
+
+	var card_w: float = PAD_X * 2.0 + inputs_w + in_arrow_w + out_w + conn_w + stock_w
+	var card_x: float = clampf(anchor_top.x - card_w * 0.5, 4.0, maxf(4.0, vw - card_w - 4.0))
+	var card_y: float = anchor_top.y - CARD_H - 10.0
+	var flipped: bool = card_y < 4.0
+	if flipped:
+		card_y = minf(vh - CARD_H - 4.0, anchor_bot.y + 10.0)
+
+	# Outer golden glow when actively storing (direct draw_rect, no _boites cache churn)
+	var card_rect := Rect2(card_x, card_y, card_w, CARD_H)
+	if storing:
+		var glow_a: float = 0.22 + 0.14 * (0.5 + 0.5 * sin(t_s * 4.5))
+		draw_rect(card_rect.grow(2.0), Color(0.98, 0.82, 0.34, glow_a), false, 2.0)
+
+	var border_col: Color = ThemeFactory.COL_GOLD if storing else Color(ThemeFactory.COL_GOLD_DIM, 0.9)
+	_boite(card_rect, Color(ThemeFactory.COL_PANEL, 0.88), border_col, 5)
+
+	# Pointer tail toward the building / character
+	var tail_x: float = clampf(anchor_top.x, card_x + 10.0, card_x + card_w - 10.0)
+	var tail_pts: PackedVector2Array
+	var tail_edge: PackedVector2Array
+	if flipped:
+		tail_pts = PackedVector2Array([Vector2(tail_x - 5.0, card_y), Vector2(tail_x + 5.0, card_y), Vector2(tail_x, card_y - 5.0)])
+		tail_edge = PackedVector2Array([Vector2(tail_x - 5.0, card_y), Vector2(tail_x, card_y - 5.0), Vector2(tail_x + 5.0, card_y)])
+	else:
+		var by: float = card_y + CARD_H
+		tail_pts = PackedVector2Array([Vector2(tail_x - 5.0, by), Vector2(tail_x + 5.0, by), Vector2(tail_x, by + 5.0)])
+		tail_edge = PackedVector2Array([Vector2(tail_x - 5.0, by), Vector2(tail_x, by + 5.0), Vector2(tail_x + 5.0, by)])
+	draw_polygon(tail_pts, PackedColorArray([Color(ThemeFactory.COL_PANEL, 0.88), Color(ThemeFactory.COL_PANEL, 0.88), Color(ThemeFactory.COL_PANEL, 0.88)]))
+	draw_polyline(tail_edge, border_col, 1.0, true)
+
+	var x: float = card_x + PAD_X
+	var cy: float = card_y + CARD_H * 0.5
+	var inner_y: float = card_y + (CARD_H - INNER_H) * 0.5
+
+	# Draw input chips
+	for i in range(input_layouts.size()):
+		if i > 0:
+			x += GAP
+		var lay: Dictionary = input_layouts[i]
+		var inp: Dictionary = lay["inp"]
+		var ic_sz: float = float(lay["ic_sz"])
+		var ic_gap: float = float(lay["ic_gap"])
+		var col_w: float = float(lay["col_w"])
+		var cur_i: float = float(inp["cur"])
+		var discrete: bool = bool(inp["discrete"])
+		var low: bool = bool(inp["low"])
+		_draw_card_icon(composer.get_resource_icon(int(inp["res_idx"])), Rect2(x, cy - ic_sz * 0.5, ic_sz, ic_sz))
+		var tx: float = x + ic_sz + ic_gap
+		var txt_col: Color = Color(1.0, 0.96, 0.88)
+		var bar_col: Color = Color(0.85, 0.52, 0.28)
+		var bar_max: float = maxf(1.0, float(inp["max"]))
+		if discrete:
+			var need: float = float(inp["need"])
+			bar_max = maxf(1.0, need)
+			if cur_i < need:
+				txt_col = Color(1.0, 0.38, 0.32)
+				bar_col = Color(0.92, 0.28, 0.22)
+			elif low:
+				txt_col = Color(1.0, 0.72, 0.35)
+				bar_col = Color(0.95, 0.62, 0.24)
+		elif low:
+			txt_col = Color(1.0, 0.45, 0.35)
+			bar_col = Color(0.92, 0.28, 0.22)
+		_texte_ombre(font, Vector2(tx, inner_y + 12.0), str(lay["txt"]), HORIZONTAL_ALIGNMENT_LEFT, col_w, 10, txt_col)
+		_draw_card_bar(Rect2(tx, inner_y + 18.0, col_w, 4.0), cur_i, bar_max, bar_col, false, t_s)
+		x += float(lay["w"])
+
+	# Arrow between inputs and output/stock
+	if has_in_arrow:
+		var arrow_a: float = 0.65 + 0.35 * (0.5 + 0.5 * sin(t_s * 5.0))
+		_draw_flow_arrow(Vector2(x + in_arrow_w * 0.5, cy), Color(0.95, 0.80, 0.36, arrow_a))
+		x += in_arrow_w
+
+	# Draw output section
+	if output != null:
+		var out_d: Dictionary = output
+		var out_tex: Texture2D = composer.get_item_icon(int(out_d["idx"])) if str(out_d["kind"]) == "item" else composer.get_resource_icon(int(out_d["idx"]))
+		_draw_card_icon(out_tex, Rect2(x, cy - 10.0, 20.0, 20.0))
+		var ox: float = x + 24.0
+		var out_active: bool = bool(out_d["active"])
+		var out_bar_col: Color = Color(0.95, 0.78, 0.32) if out_active else Color(0.55, 0.76, 0.42)
+		var out_txt_col: Color = Color.WHITE if out_active else Color(0.84, 0.90, 0.78)
+		_texte_ombre(font, Vector2(ox, inner_y + 12.0), out_txt, HORIZONTAL_ALIGNMENT_LEFT, out_col_w, out_font_sz, out_txt_col)
+		_draw_card_bar(Rect2(ox, inner_y + 16.0, out_col_w, 6.0), float(out_d["cur"]), float(out_d["max"]), out_bar_col, false, t_s)
+		x += out_w
+
+	# Connector between output and stock
+	if has_out_conn:
+		if stock_active:
+			_draw_double_chevron(Vector2(x + conn_w * 0.5, cy), t_s)
+		else:
+			draw_line(Vector2(x + conn_w * 0.5, inner_y + 2.0), Vector2(x + conn_w * 0.5, inner_y + INNER_H - 2.0), Color(ThemeFactory.COL_GOLD_DIM, 0.45), 1.0)
+		x += conn_w
+
+	# Draw stock section
+	if stock != null:
+		var st_d: Dictionary = stock
+		var st_cur: float = float(st_d["cur"])
+		var st_max: float = float(st_d["max"])
+		if stock_active:
+			_boite(Rect2(x, inner_y, stock_w, INNER_H), Color(0.84, 0.69, 0.30, 0.16), Color(0.98, 0.84, 0.38, 0.95), 4)
+			var sx: float = x + 5.0
+			_draw_stock_icon(Rect2(sx, cy - 9.0, 18.0, 18.0), true)
+			var scx: float = sx + 22.0
+			_texte_ombre(font, Vector2(scx, inner_y + 12.0), stock_label, HORIZONTAL_ALIGNMENT_LEFT, stock_col_w, 10, Color(0.98, 0.85, 0.42))
+			_texte_ombre(font, Vector2(scx, inner_y + 12.0), stock_txt, HORIZONTAL_ALIGNMENT_RIGHT, stock_col_w, 10, Color.WHITE)
+			_draw_card_bar(Rect2(scx, inner_y + 16.0, stock_col_w, 6.0), st_cur, st_max, Color(0.96, 0.84, 0.48), true, t_s)
+		elif mode == "idle_stock":
+			var sx2: float = x
+			_draw_stock_icon(Rect2(sx2, cy - 8.0, 16.0, 16.0), false)
+			sx2 += 20.0
+			if show_stock_prod_icon:
+				_draw_card_icon(composer.get_resource_icon(stock_prod_idx), Rect2(sx2, cy - 8.0, 16.0, 16.0))
+				sx2 += 20.0
+			var full_st: bool = st_cur >= st_max
+			var st_bar_col: Color = Color(0.55, 0.76, 0.42) if full_st else Color(0.84, 0.80, 0.72)
+			_texte_ombre(font, Vector2(sx2, inner_y + 12.0), stock_label, HORIZONTAL_ALIGNMENT_LEFT, stock_col_w, 10, Color(0.85, 0.82, 0.74))
+			_texte_ombre(font, Vector2(sx2, inner_y + 12.0), stock_txt, HORIZONTAL_ALIGNMENT_RIGHT, stock_col_w, 10, Color(0.95, 0.93, 0.86))
+			_draw_card_bar(Rect2(sx2, inner_y + 16.0, stock_col_w, 6.0), st_cur, st_max, st_bar_col, false, t_s)
+		else:
+			_draw_stock_icon(Rect2(x, cy - 8.0, 16.0, 16.0), false)
+			var scx3: float = x + 20.0
+			_texte_ombre(font, Vector2(scx3, inner_y + 12.0), stock_txt, HORIZONTAL_ALIGNMENT_LEFT, stock_col_w, 10, Color(0.84, 0.80, 0.72))
+			_draw_card_bar(Rect2(scx3, inner_y + 17.0, stock_col_w, 5.0), st_cur, st_max, Color(0.78, 0.74, 0.65), false, t_s)
+
+
+func _draw_card_icon(tex: Texture2D, box: Rect2) -> void:
+	if tex == null:
+		return
+	var ts: Vector2 = tex.get_size()
+	var k: float = minf(box.size.x / maxf(1.0, ts.x), box.size.y / maxf(1.0, ts.y))
+	var sz: Vector2 = ts * k
+	draw_texture_rect(tex, Rect2(box.position + (box.size - sz) * 0.5, sz), false)
+
+
+func _draw_stock_icon(box: Rect2, active: bool) -> void:
+	if _tex_action != null:
+		# Column 7, row 0 of Boutons/Action.png (24x24 tiles): crop inside the black frame
+		draw_texture_rect_region(_tex_action, box, Rect2(170.0, 2.0, 20.0, 20.0), Color.WHITE if active else Color(0.88, 0.86, 0.80, 0.9))
+		return
+	var col: Color = Color(0.95, 0.80, 0.36) if active else Color(0.78, 0.74, 0.65)
+	draw_rect(box.grow(-2.0), Color(0.18, 0.14, 0.08, 0.9), true)
+	draw_rect(box.grow(-2.0), col, false, 1.0)
+	var mid_y: float = box.position.y + box.size.y * 0.5
+	draw_line(Vector2(box.position.x + 2.0, mid_y), Vector2(box.end.x - 2.0, mid_y), col, 1.0)
+
+
+func _draw_card_bar(r: Rect2, cur: float, max_v: float, fill_col: Color, glint: bool, t_s: float) -> void:
+	var ratio: float = clampf(cur / maxf(1.0, max_v), 0.0, 1.0)
+	_boite(r, Color(0.03, 0.03, 0.05, 0.9), Color(0, 0, 0, 0.6), 2)
+	if ratio <= 0.0:
+		return
+	var inner_w: float = maxf(0.0, r.size.x - 2.0)
+	var fill_w: float = maxf(2.0, inner_w * ratio)
+	var fr := Rect2(r.position.x + 1.0, r.position.y + 1.0, fill_w, maxf(1.0, r.size.y - 2.0))
+	_barre_degrade(fr, fill_col)
+	if glint and fill_w > 6.0:
+		var gw: float = minf(18.0, fill_w * 0.45)
+		var travel: float = fill_w + gw
+		var gx0: float = fr.position.x + fmod(t_s * 34.0, travel) - gw
+		var cx0: float = maxf(fr.position.x, gx0)
+		var cx1: float = minf(fr.end.x, gx0 + gw)
+		if cx1 > cx0:
+			draw_rect(Rect2(cx0, fr.position.y, cx1 - cx0, fr.size.y), Color(1.0, 0.98, 0.85, 0.38), true)
+
+
+func _draw_flow_arrow(centre: Vector2, col: Color) -> void:
+	draw_line(centre + Vector2(-4.5, 0.0), centre + Vector2(1.0, 0.0), col, 1.5, true)
+	var tri := PackedVector2Array([
+		centre + Vector2(0.5, -3.2),
+		centre + Vector2(4.5, 0.0),
+		centre + Vector2(0.5, 3.2),
+	])
+	draw_polygon(tri, PackedColorArray([col, col, col]))
+
+
+func _draw_double_chevron(centre: Vector2, t_s: float) -> void:
+	var a1: float = 0.45 + 0.55 * (0.5 + 0.5 * sin(t_s * 7.0))
+	var a2: float = 0.45 + 0.55 * (0.5 + 0.5 * sin(t_s * 7.0 - 1.2))
+	var c1 := Color(0.98, 0.84, 0.36, a1)
+	var c2 := Color(0.98, 0.84, 0.36, a2)
+	var t1 := PackedVector2Array([
+		centre + Vector2(-5.0, -3.6),
+		centre + Vector2(-1.0, 0.0),
+		centre + Vector2(-5.0, 3.6),
+	])
+	var t2 := PackedVector2Array([
+		centre + Vector2(0.5, -3.6),
+		centre + Vector2(4.5, 0.0),
+		centre + Vector2(0.5, 3.6),
+	])
+	draw_polygon(t1, PackedColorArray([c1, c1, c1]))
+	draw_polygon(t2, PackedColorArray([c2, c2, c2]))
 
 
 ## A filled bar: rounded, lighter at the top, a soft shine on its upper half

@@ -1142,6 +1142,161 @@ func _test_affichage() -> void:
 	if brasier >= 0:
 		var lueur: Color = r._couleur_lueur(brasier)
 		_assert(lueur.a > 0.1 and lueur.r > lueur.b, "Brasier glows warm (%s)" % str(lueur))
+
+	# world_to_screen / screen_to_world round-trip
+	var test_pt := Vector2(p.x + 24.0, p.y - 12.0)
+	_assert(r.screen_to_world(r.world_to_screen(test_pt)).is_equal_approx(test_pt), "world_to_screen round-trips with screen_to_world")
+
+	# Floating work card state machine (VendettaHUD.etat_travail_carte)
+	var wc_saved_p := {
+		"alive": p.alive,
+		"moving": p.moving,
+		"action": p.action,
+		"current_resource": p.current_resource,
+		"in_own_house": p.in_own_house,
+		"craft_idx": p.craft_idx,
+		"craft_progress": p.craft_progress,
+		"resources": p.resources.duplicate(),
+	}
+	var wc_saved_h := {
+		"hp": h.hp,
+		"max_hp": h.max_hp,
+		"built": h.built,
+		"building_type": h.building_type,
+		"service_type": h.service_type,
+		"stock": h.stock,
+		"max_stock": h.max_stock,
+	}
+	p.alive = true
+	p.moving = false
+	h.max_hp = 100
+	h.hp = 100.0
+	h.built = true
+	h.max_stock = 40.0
+	h.stock = 0.0
+	p.in_own_house = true
+
+	# Idle in own empty house -> hidden
+	p.action = 100
+	p.current_resource = -1
+	_assert(VendettaHUD.etat_travail_carte(sim, p).is_empty(), "Idle in empty house hides work card")
+
+	# Gathering outside
+	p.in_own_house = false
+	p.action = 2
+	p.current_resource = 0
+	var c_gather: Dictionary = VendettaHUD.etat_travail_carte(sim, p)
+	_assert(str(c_gather.get("mode", "")) == "gather" and (c_gather.get("inputs", [1]) as Array).is_empty() and bool((c_gather.get("output", {}) as Dictionary).get("active", false)) and c_gather.get("stock") == null, "Gathering card shows output only with no stock")
+
+	# Find a resource with a raw material and one without
+	var res_with_mp: int = -1
+	var res_mp: int = -1
+	var res_no_mp: int = -1
+	for ri in range(GameDB.resources.size()):
+		if GameDB.resources[ri].is_empty():
+			continue
+		var mp_i: int = int(GameDB.resources[ri].get("raw_material", -1))
+		if mp_i >= 0 and res_with_mp < 0:
+			res_with_mp = ri
+			res_mp = mp_i
+		elif mp_i < 0 and res_no_mp < 0:
+			res_no_mp = ri
+
+	p.in_own_house = true
+	p.action = 102
+	if res_with_mp >= 0:
+		p.current_resource = res_with_mp
+		p.set_ressource(res_with_mp, 0.0)
+		p.set_ressource(res_mp, 5.0)
+		h.stock = 0.0
+		var c_prod: Dictionary = VendettaHUD.etat_travail_carte(sim, p)
+		var prod_in: Array = c_prod.get("inputs", [])
+		_assert(str(c_prod.get("mode", "")) == "produce" and prod_in.size() == 1 and int((prod_in[0] as Dictionary).get("res_idx", -1)) == res_mp, "Production card includes raw material input")
+		_assert(bool((c_prod.get("output", {}) as Dictionary).get("active", false)) and c_prod.get("stock") == null and not bool(c_prod.get("storing", true)), "Production card hides empty stock while filling carry")
+
+		# Full carry -> storing starts
+		p.set_ressource(res_with_mp, p.get_max_ressources(res_with_mp))
+		var c_store: Dictionary = VendettaHUD.etat_travail_carte(sim, p)
+		_assert(bool(c_store.get("storing", false)) and not bool((c_store.get("output", {}) as Dictionary).get("active", true)) and c_store.get("stock") != null and bool((c_store.get("stock") as Dictionary).get("active", false)), "Production card reveals and highlights stock when storing starts")
+		_assert(p.get_action_status_text(sim).contains(GameDB.tr_ui("EtiquetteStock", "Stock")), "Action status text shows stock when storing starts")
+
+		# Carry < max with pre-existing stock -> stock shown calmly (inactive)
+		p.set_ressource(res_with_mp, 0.0)
+		h.stock = 5.0
+		var c_pre: Dictionary = VendettaHUD.etat_travail_carte(sim, p)
+		_assert(not bool(c_pre.get("storing", true)) and c_pre.get("stock") != null and not bool((c_pre.get("stock") as Dictionary).get("active", true)), "Production card shows pre-existing stock calmly")
+
+	if res_no_mp >= 0:
+		p.current_resource = res_no_mp
+		p.set_ressource(res_no_mp, 0.0)
+		h.stock = 0.0
+		var c_nomp: Dictionary = VendettaHUD.etat_travail_carte(sim, p)
+		_assert((c_nomp.get("inputs", [1]) as Array).is_empty(), "Production without raw material has no input chip")
+
+	# Crafting object in a factory
+	var fac_bt: int = -1
+	var fac_slot: int = -1
+	var fac_expected_inputs: int = 0
+	for bi in range(GameDB.buildings.size()):
+		var co: Array = GameDB.buildings[bi].get("crafted_objects", [])
+		for si in range(co.size()):
+			var oi: int = int(co[si])
+			var pr: Dictionary = VB.of(oi, "price_resources", {})
+			var nz: int = 0
+			for rk in pr.keys():
+				if int(pr[rk]) > 0:
+					nz += 1
+			if nz > 0:
+				fac_bt = bi
+				fac_slot = si
+				fac_expected_inputs = nz
+				break
+		if fac_bt >= 0:
+			break
+	if fac_bt >= 0:
+		h.building_type = fac_bt
+		h.stock = 0.0
+		p.action = 500
+		p.craft_idx = fac_slot
+		p.craft_progress = 1.0
+		var c_craft: Dictionary = VendettaHUD.etat_travail_carte(sim, p)
+		var craft_in: Array = c_craft.get("inputs", [])
+		_assert(str(c_craft.get("mode", "")) == "craft" and str((c_craft.get("output", {}) as Dictionary).get("kind", "")) == "item" and craft_in.size() == fac_expected_inputs, "Craft card lists all non-zero object ingredients")
+		if not craft_in.is_empty():
+			_assert(bool((craft_in[0] as Dictionary).get("discrete", false)), "Craft ingredients are marked discrete")
+
+	# Preparing service
+	p.action = 600
+	p.current_resource = -1
+	h.service_type = 1
+	h.max_stock = 20.0
+	h.stock = 3.0
+	var c_srv: Dictionary = VendettaHUD.etat_travail_carte(sim, p)
+	_assert(str(c_srv.get("mode", "")) == "service" and bool(c_srv.get("storing", false)) and c_srv.get("stock") != null and bool((c_srv.get("stock") as Dictionary).get("active", false)), "Service card highlights active stock")
+
+	# Idle in own house with non-empty stock
+	p.action = 100
+	h.stock = 4.0
+	var c_idle: Dictionary = VendettaHUD.etat_travail_carte(sim, p)
+	_assert(str(c_idle.get("mode", "")) == "idle_stock" and c_idle.get("stock") != null and not bool((c_idle.get("stock") as Dictionary).get("active", true)), "Idle house with stock shows calm stock card")
+
+	# Restore character & house state
+	p.alive = bool(wc_saved_p["alive"])
+	p.moving = bool(wc_saved_p["moving"])
+	p.action = int(wc_saved_p["action"])
+	p.current_resource = int(wc_saved_p["current_resource"])
+	p.in_own_house = bool(wc_saved_p["in_own_house"])
+	p.craft_idx = int(wc_saved_p["craft_idx"])
+	p.craft_progress = float(wc_saved_p["craft_progress"])
+	p.resources = wc_saved_p["resources"]
+	h.hp = float(wc_saved_h["hp"])
+	h.max_hp = int(wc_saved_h["max_hp"])
+	h.built = bool(wc_saved_h["built"])
+	h.building_type = int(wc_saved_h["building_type"])
+	h.service_type = int(wc_saved_h["service_type"])
+	h.stock = float(wc_saved_h["stock"])
+	h.max_stock = float(wc_saved_h["max_stock"])
+
 	r.queue_free()
 	await get_tree().process_frame
 

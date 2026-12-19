@@ -322,6 +322,14 @@ func screen_to_world(screen_pos: Vector2) -> Vector2:
 	return camera.position + (screen_pos - vp_sz * 0.5) / maxf(0.1, zoom_level)
 
 
+func world_to_screen(world_pos: Vector2) -> Vector2:
+	var vp_sz: Vector2 = get_viewport_rect().size
+	if vp_sz == Vector2.ZERO:
+		vp_sz = Vector2(1024.0, 768.0)
+	var cam_pos: Vector2 = camera.position if camera != null else Vector2.ZERO
+	return vp_sz * 0.5 + (world_pos - cam_pos) * maxf(0.1, zoom_level)
+
+
 func get_view_world_rect() -> Rect2:
 	var vp_sz: Vector2 = get_viewport_rect().size
 	if vp_sz.x <= 0.0 or vp_sz.y <= 0.0:
@@ -1039,27 +1047,6 @@ func _draw_hp_bar(bx: float, by: float, bw: float, bh: float, cur: float, max_v:
 		_remplir_barre(Rect2(bx, by, bw * ratio, bh), col, false)
 
 
-func _draw_vertical_bar(bx: float, by: float, bw: float, bh: float, cur: float, max_v: float, fill_col: Color) -> void:
-	var ratio: float = clampf(cur / maxf(1.0, max_v), 0.0, 1.0)
-	draw_rect(Rect2(bx - 1.0, by - 1.0, bw + 2.0, bh + 2.0), Color(0, 0, 0, 0.7), true)
-	draw_rect(Rect2(bx, by, bw, bh), Color(0.06, 0.06, 0.08, 0.9), true)
-	var fill_h: float = bh * ratio
-	if fill_h > 0.0:
-		_remplir_barre(Rect2(bx, by + bh - fill_h, bw, fill_h), fill_col, true)
-
-
-## What a work bar measures: a small icon on a dark round backing, centred on c
-func _icone_barre(tex: Texture2D, c: Vector2) -> void:
-	if tex == null:
-		return
-	draw_circle(c, 8.0, Color(0.05, 0.05, 0.08, 0.85))
-	draw_arc(c, 8.0, 0.0, TAU, 24, Color(0.84, 0.69, 0.30, 0.8), 1.0, true)
-	var ts: Vector2 = tex.get_size()
-	var k: float = 12.0 / maxf(1.0, maxf(ts.x, ts.y))
-	var taille: Vector2 = ts * k
-	draw_texture_rect(tex, Rect2(c - taille * 0.5, taille), false)
-
-
 ## A bar's filling: lighter on its leading side, a shine along it
 func _remplir_barre(r: Rect2, col: Color, vertical: bool) -> void:
 	var clair: Color = col.lightened(0.3)
@@ -1089,45 +1076,13 @@ func _cadre_batiment_occupe(r: Rect2, col: Color) -> void:
 
 
 func _draw_player_work_bar(p: VendettaCharacter) -> void:
+	# Gathering, production, crafting and house stock are drawn as a floating
+	# recipe card by VendettaHUD; only castle resurrection remains here.
 	if p.in_own_castle and not p.alive:
 		if p.resurrection_lives != 0:
 			var cs: VendettaBuilding = sim.get_castle(p.fief_id)
 			if cs != null and cs.is_visible():
 				_draw_hp_bar(float(cs.x), float(cs.y) - 5.0, float(cs.width), 5.0, 100.0 - p.resurrection_timer, 100.0, Color(1.0, 1.0, 1.0))
-		return
-
-	var h: VendettaBuilding = sim.houses[p.id]
-	var or_barre := Color(0.95, 0.78, 0.32)
-	if p.current_resource >= 0 and p.action == 2:   # gathering outside
-		var r: int = p.current_resource
-		var pp: Vector2 = position_affichee(p)
-		_draw_hp_bar(pp.x, pp.y - 6.0, float(p.width), 5.0, p.get_ressource(r), p.get_max_ressources(r), or_barre)
-		_icone_barre(composer.get_resource_icon(r), Vector2(pp.x - 8.0, pp.y - 3.5))
-		return
-	# In the house: the side bars first (raw material left, stock right), then
-	# the production bar over them, across both, with its icon
-	var haut_cur: float = -1.0
-	var haut_max: float = 1.0
-	var icone: Texture2D = null
-	if p.current_resource >= 0 and p.action == 102:
-		var r: int = p.current_resource
-		var mp: int = int(VB.res(r).get("raw_material", -1))
-		if mp >= 0:
-			_draw_vertical_bar(float(h.x) - 7.0, float(h.y), 5.0, float(h.height), p.get_ressource(mp), p.get_max_ressources(mp), Color(0.85, 0.52, 0.28))
-		haut_cur = p.get_ressource(r)
-		haut_max = p.get_max_ressources(r)
-		icone = composer.get_resource_icon(r)
-	elif p.action == 500:
-		var co: Array = VB.bat(h.building_type).get("crafted_objects", [])
-		var oi: int = int(co[p.craft_idx]) if p.craft_idx >= 0 and p.craft_idx < co.size() else -1
-		haut_cur = p.craft_progress
-		haut_max = float(VB.of(oi, "craft_duration", 1))
-		icone = composer.get_item_icon(oi)
-	if p.in_own_house and h.max_stock > 0.0:
-		_draw_vertical_bar(float(h.x + h.width) + 2.0, float(h.y), 5.0, float(h.height), h.get_stock(), h.max_stock, Color(0.93, 0.89, 0.78))
-	if haut_cur >= 0.0:
-		_draw_hp_bar(float(h.x) - 7.0, float(h.y) - 8.0, float(h.width) + 16.0, 5.0, haut_cur, haut_max, or_barre)
-		_icone_barre(icone, Vector2(float(h.x) - 9.0, float(h.y) - 5.5))
 
 
 ## AffTemps.Afficher. The Temps images are a screen door (12.5 to 50 % of
