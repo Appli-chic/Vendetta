@@ -717,8 +717,14 @@ func _batiments_a_dessiner(view_rect: Rect2) -> Array[VendettaBuilding]:
 	for h in sim.houses:
 		if h.is_visible() and view_rect.intersects(Rect2(float(h.x), float(h.y), float(h.width), float(h.height))):
 			liste.append(h)
+	# sort_custom is not stable: ties are broken by a fixed key, or equal
+	# buildings could swap from one frame to the next
 	liste.sort_custom(func(a: VendettaBuilding, b: VendettaBuilding) -> bool:
-		return a.y + a.height < b.y + b.height
+		if a.y + a.height != b.y + b.height:
+			return a.y + a.height < b.y + b.height
+		if a.x != b.x:
+			return a.x < b.x
+		return a.get_instance_id() < b.get_instance_id()
 	)
 	return liste
 
@@ -748,8 +754,19 @@ func _persos_a_dessiner(view_rect: Rect2) -> Array[Dictionary]:
 		var pos: Vector2 = position_affichee(c)
 		if view_rect.intersects(Rect2(pos.x - 16.0, pos.y - 16.0, float(c.width + 32), float(c.height + 32))):
 			liste.append({"pied": pos.y + float(c.height), "obj": c, "pos": pos})
+	# sort_custom is not stable: characters whose feet are level (several
+	# gathering the same resource) swapped every frame and blinked. Ties go
+	# left to right, then by a key that never changes
 	liste.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
-		return float(a["pied"]) < float(b["pied"])
+		var pa: float = float(a["pied"])
+		var pb: float = float(b["pied"])
+		if pa != pb:
+			return pa < pb
+		var xa: float = (a["pos"] as Vector2).x
+		var xb: float = (b["pos"] as Vector2).x
+		if xa != xb:
+			return xa < xb
+		return (a["obj"] as Object).get_instance_id() < (b["obj"] as Object).get_instance_id()
 	)
 	return liste
 
@@ -1131,19 +1148,21 @@ func _remplir_barre(r: Rect2, col: Color, vertical: bool) -> void:
 		draw_rect(Rect2(r.position.x, r.position.y, r.size.x, 1.0), Color(1, 1, 1, 0.3), true)
 
 
-## Afficher_CadreSelection: the building the player is in, a soft outline
-## and corner brackets in the state's colour
+## Afficher_CadreSelection: the building the player is in, corner brackets
+## in the state's colour (no outline between them), each over a soft dark
+## edge so it reads on any ground
 func _cadre_batiment_occupe(r: Rect2, col: Color) -> void:
-	draw_rect(r.grow(1.0), Color(0, 0, 0, 0.35), false, 1.0)
-	draw_rect(r, Color(col, 0.45), false, 1.0)
 	var k: float = minf(12.0, minf(r.size.x, r.size.y) / 3.0)
 	var coins: Array[Vector2] = [r.position, Vector2(r.end.x, r.position.y), r.end, Vector2(r.position.x, r.end.y)]
-	for i in range(4):
-		var o: Vector2 = coins[i]
-		var sx: float = 1.0 if i == 0 or i == 3 else -1.0
-		var sy: float = 1.0 if i < 2 else -1.0
-		draw_line(o, o + Vector2(k * sx, 0.0), col, 2.5)
-		draw_line(o, o + Vector2(0.0, k * sy), col, 2.5)
+	for passe in range(2):
+		var c: Color = Color(0, 0, 0, 0.4) if passe == 0 else col
+		var epais: float = 4.0 if passe == 0 else 2.5
+		for i in range(4):
+			var o: Vector2 = coins[i]
+			var sx: float = 1.0 if i == 0 or i == 3 else -1.0
+			var sy: float = 1.0 if i < 2 else -1.0
+			draw_line(o, o + Vector2(k * sx, 0.0), c, epais)
+			draw_line(o, o + Vector2(0.0, k * sy), c, epais)
 
 
 func _draw_player_work_bar(p: VendettaCharacter) -> void:
