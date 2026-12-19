@@ -398,7 +398,13 @@ func _build_hw_cursors(echelle: float) -> void:
 		c_img.decompress()
 	var cell: int = maxi(1, c_img.get_height())
 	var n_cur: int = int(c_img.get_width()) / cell
-	var cote: int = maxi(24, roundi(24.0 * echelle))
+	# macOS (Retina) and scaled Wayland screens draw a cursor image in points,
+	# already multiplied by the screen's scale: divide it out, or the cursor
+	# is twice as big there as on a screen of the same resolution elsewhere
+	var ecran: float = 1.0
+	if DisplayServer.get_name() != "headless":
+		ecran = maxf(1.0, DisplayServer.screen_get_scale(DisplayServer.window_get_current_screen()))
+	var cote: int = maxi(16, roundi(24.0 * echelle / ecran))
 	var interp: Image.Interpolation = Image.INTERPOLATE_LANCZOS if cell > 24 else Image.INTERPOLATE_NEAREST
 	for ci in range(n_cur):
 		var sub: Image = c_img.get_region(Rect2i(ci * cell, 0, cell, cell))
