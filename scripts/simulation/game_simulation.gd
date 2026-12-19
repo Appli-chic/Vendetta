@@ -2180,6 +2180,10 @@ func from_save_dict(d: Dictionary) -> bool:
 	nopersos = [no_perso]
 	for c in characters:
 		c.is_player = c.id == no_perso
+	# The look changed in the menu since the save
+	var pj: VendettaCharacter = _at(characters, no_perso)
+	if pj != null and pj.name != "":
+		pj.appliquer_apparence_sauvegarde(SaveManager.load_character(pj.name))
 	for i in range(characters.size()):
 		var p: VendettaCharacter = characters[i]
 		if p.choose_ai:

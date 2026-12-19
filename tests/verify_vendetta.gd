@@ -469,6 +469,32 @@ func _test_save_roundtrip() -> void:
 		sim2.step_tick()
 	SaveManager.delete_world("TestWorldVerify")
 
+	# Appearance: a world keeps the hero's Fixée choice; once loaded, the look
+	# chosen in the menu since (the hero's file) wins
+	var pa: VendettaCharacter = sim.characters[sim.no_perso]
+	var sauve_app: Array = [pa.name, pa.choose_appearance, pa.race_sprite_file, pa.appearance_files.duplicate()]
+	pa.name = "TestApparenceVerify"
+	pa.choose_appearance = true
+	pa.race_sprite_file = "ancien.png"
+	var sim3 := GameSimulation.new()
+	sim3.from_save_dict(sim.to_save_dict())
+	var pa3: VendettaCharacter = sim3.characters[sim3.no_perso]
+	_assert(pa3.choose_appearance and pa3.race_sprite_file == "ancien.png", "A world save keeps the hero's Fixée choice")
+	var heros_app: Dictionary = pa.to_persistent_dict()
+	heros_app["choose_appearance"] = false
+	heros_app["race_sprite_file"] = "nouveau.png"
+	heros_app["appearance_files"] = ["nouveau-corps.png"]
+	SaveManager.save_character(heros_app, "TestApparenceVerify")
+	var sim4 := GameSimulation.new()
+	sim4.from_save_dict(sim.to_save_dict())
+	var pa4: VendettaCharacter = sim4.characters[sim4.no_perso]
+	_assert(not pa4.choose_appearance and pa4.race_sprite_file == "nouveau.png" and Array(pa4.appearance_files) == ["nouveau-corps.png"], "A loaded world shows the look chosen in the menu since")
+	SaveManager.delete_character("TestApparenceVerify")
+	pa.name = sauve_app[0]
+	pa.choose_appearance = sauve_app[1]
+	pa.race_sprite_file = sauve_app[2]
+	pa.appearance_files.assign(sauve_app[3])
+
 	_assert(SaveManager.settings.has("window_width") and SaveManager.settings.has("window_height") and SaveManager.settings.has("max_fps") and SaveManager.settings.has("vsync") and SaveManager.settings.has("fullscreen"), "SaveManager has display & refresh rate settings")
 	var prev_fps: int = int(SaveManager.settings["max_fps"])
 	SaveManager.settings["max_fps"] = 144

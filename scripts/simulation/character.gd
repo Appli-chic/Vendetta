@@ -4053,6 +4053,10 @@ func _etat_dict() -> Dictionary:
 		"female": female,
 		"appearance_files": appearance_files.duplicate(),
 		"race_sprite_file": race_sprite_file,
+		# Enregistrer_Sauvegarde_Monde: Apparence, ChoisirApparence, ApparenceChoisie
+		"appearance_idx": appearance_idx,
+		"choose_appearance": choose_appearance,
+		"appearance_chosen": appearance_chosen,
 		"max_hp": max_hp, "max_energy": max_energy, "max_magic": max_magic, "max_morale": max_morale,
 		"max_attack": max_attack, "max_defense": max_defense,
 		"xp_hp": xp_hp, "lvl_hp": lvl_hp, "xp_lvl_hp": xp_lvl_hp, "xp_next_hp": xp_next_hp,
@@ -4107,6 +4111,9 @@ func _appliquer_etat_dict(d: Dictionary) -> void:
 		for item in af:
 			appearance_files.append(str(item))
 	race_sprite_file = str(d.get("race_sprite_file", race_sprite_file))
+	appearance_idx = int(d.get("appearance_idx", appearance_idx))
+	choose_appearance = bool(d.get("choose_appearance", choose_appearance))
+	appearance_chosen = int(d.get("appearance_chosen", appearance_chosen))
 	max_hp = int(d.get("max_hp", max_hp)); max_energy = int(d.get("max_energy", max_energy))
 	max_magic = int(d.get("max_magic", max_magic)); max_morale = int(d.get("max_morale", max_morale))
 	max_attack = int(d.get("max_attack", max_attack)); max_defense = int(d.get("max_defense", max_defense))
@@ -4368,6 +4375,23 @@ func charger_sauvegarde(d: Dictionary) -> void:
 
 
 ## Charger_Sauvegarde_Interface: defaults when a key is missing or out of range
+## The look chosen in the menu (FrmParam "Fixée" / FrmApparence), from the
+## hero's file: a loaded world shows it rather than the one it was saved
+## with. Only for the same race and sex (another race's layers do not fit).
+func appliquer_apparence_sauvegarde(d: Dictionary) -> void:
+	if d.is_empty() or int(d.get("race_idx", -1)) != race_idx or bool(d.get("female", female)) != female:
+		return
+	var af: Array = d.get("appearance_files", [])
+	if not af.is_empty():
+		appearance_files.clear()
+		for a in af:
+			appearance_files.append(str(a))
+	if str(d.get("race_sprite_file", "")) != "":
+		race_sprite_file = str(d["race_sprite_file"])
+	if d.has("choose_appearance"):
+		choose_appearance = bool(d["choose_appearance"])
+
+
 func charger_sauvegarde_interface(d: Dictionary) -> void:
 	var it: Dictionary = d.get("interface", d)
 	var ar: Array = it.get("auto_restore", [])
