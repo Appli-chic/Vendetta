@@ -65,6 +65,21 @@ static func build_theme() -> Theme:
 	t.set_color("font_color", "Label", COL_TEXT)
 	t.set_color("font_color", "CheckBox", COL_TEXT)
 	t.set_color("font_color", "RichTextLabel", COL_TEXT)
+
+	var tip_sb := make_box(Color(0.09, 0.10, 0.15, 0.96), Color(COL_GOLD_DIM, 0.95), 1, 5, 6)
+	tip_sb.content_margin_left = 10.0
+	tip_sb.content_margin_right = 10.0
+	tip_sb.content_margin_top = 6.0
+	tip_sb.content_margin_bottom = 6.0
+	tip_sb.shadow_color = Color(0.0, 0.0, 0.0, 0.42)
+	tip_sb.shadow_size = 4
+	tip_sb.shadow_offset = Vector2(1.0, 2.0)
+	t.set_stylebox("panel", "TooltipPanel", tip_sb)
+	t.set_color("font_color", "TooltipLabel", COL_TEXT)
+	t.set_color("font_shadow_color", "TooltipLabel", Color(0.0, 0.0, 0.0, 0.75))
+	t.set_constant("shadow_offset_x", "TooltipLabel", 1)
+	t.set_constant("shadow_offset_y", "TooltipLabel", 1)
+	t.set_font_size("font_size", "TooltipLabel", 12)
 	return t
 
 

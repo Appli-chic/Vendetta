@@ -2,7 +2,7 @@ class_name VendettaHUD
 extends Control
 ## Faithful 1-for-1 recreation of Vendetta 3.0.0.17 HUD (ClsInterface.cls & Interface1024.ini):
 ## Auto-hiding left bars, top-right Info toggles, Hotbar 1-9, Temp Effects,
-## 4 interactive Status Bars, Action line, Radial Right-Click Menu, Yellow Tooltips,
+## 4 interactive Status Bars, Action line, Radial Right-Click Menu, Modern Tooltips,
 ## 18 Custom Cursors + Cursor-Attached Item, Loading Splash, and Victory/Defeat Banner.
 
 signal quit_to_menu_requested()
@@ -855,7 +855,7 @@ func _draw() -> void:
 			var sy: float = 0.0 if sim.victory else 200.0
 			draw_texture_rect_region(b_tex, Rect2((_vp_w() - 320.0) * 0.5, (_vp_h() - 200.0) * 0.4, 320.0, 200.0), Rect2(0.0, sy, 320.0, 200.0))
 
-	# 7. Yellow Tooltip Box (#FFFFC0)
+	# 7. Dark-slate & warm-gold Tooltip Box
 	# button tooltips follow Boutons.ini AfficherInfoBulle; the terrain one
 	# is drawn forced (Afficher_Info_Bulles_Terrain)
 	var tt: String = _hud_tooltip if not _hud_tooltip.is_empty() and InterfaceJoueur.afficher_info_bulle else _world_tooltip
@@ -1483,7 +1483,6 @@ func _draw_stats_bottom_right(font: Font, p: VendettaCharacter) -> void:
 		var total: int = int(rd["total"])
 		if is_own:
 			_boite(row_r, Color(0.24, 0.19, 0.09, 0.55), Color(ThemeFactory.COL_GOLD, 0.45), 3)
-			draw_rect(Rect2(row_r.position.x + 1.5, ry + 3.0, 2.0, 10.0), ThemeFactory.COL_GOLD, true)
 		elif i % 2 == 1:
 			_boite(row_r, Color(1.0, 1.0, 1.0, 0.025), Color.TRANSPARENT, 3)
 		var dot_col: Color = ThemeFactory.COL_GOLD if is_own else (Color(0.36, 0.68, 1.0) if is_ally else Color(0.94, 0.30, 0.26))
@@ -2014,24 +2013,93 @@ func _draw_effets_interface() -> void:
 		draw_texture_rect_region(etex, Rect2(float(ve.x), float(ve.y), ew, eh), Rect2(float(ve.etape_effet()) * ew, 0.0, ew, eh))
 
 
-func _draw_tooltip_box(font: Font, raw_txt: String, origin: Vector2) -> void:
-	# ClsIntBouton.Afficher_Info_Bulle: "#" and Chr(13) break lines
+func _tooltip_layout(font: Font, raw_txt: String, origin: Vector2) -> Dictionary:
+	# ClsIntBouton.Afficher_Info_Bulle: "#" and Chr(13) break lines; "&" marks red/alert lines
 	var lines: PackedStringArray = raw_txt.replace("#", "\n").replace("\r", "\n").split("\n")
-	var max_w: float = 0.0
+	var entries: Array[Dictionary] = []
 	for ln in lines:
-		var clean: String = ln.substr(1) if ln.begins_with("&") else ln
-		max_w = maxf(max_w, font.get_string_size(clean, HORIZONTAL_ALIGNMENT_LEFT, -1, 11).x)
-	var bw: float = max_w + 12.0
-	var bh: float = float(lines.size() * 14 + 8)
-	var rx: float = clampf(origin.x, 2.0, _vp_w() - bw - 2.0)
-	var ry: float = clampf(origin.y, 2.0, _vp_h() - bh - 2.0)
-	draw_rect(Rect2(rx, ry, bw, bh), Color(1.0, 1.0, 0.75, 0.96), true)
-	draw_rect(Rect2(rx, ry, bw, bh), Color.BLACK, false, 2.0)
-	for i in range(lines.size()):
-		var ln: String = lines[i]
 		var is_red: bool = ln.begins_with("&")
-		var clean: String = ln.substr(1) if is_red else ln
-		draw_string(font, Vector2(rx + 6.0, ry + 14.0 + float(i * 14)), clean, HORIZONTAL_ALIGNMENT_LEFT, int(bw - 8.0), 11, Color(0.8, 0.0, 0.0) if is_red else Color.BLACK)
+		var clean: String = (ln.substr(1) if is_red else ln).strip_edges()
+		entries.append({"text": clean, "red": is_red})
+	while not entries.is_empty() and str(entries[entries.size() - 1]["text"]).is_empty():
+		entries.pop_back()
+	if entries.is_empty():
+		return {}
+
+	var multi: bool = entries.size() >= 2
+	var hostile: bool = bool(entries[0]["red"])
+	var max_w: float = 0.0
+	for i in range(entries.size()):
+		var fsz: int = 12 if (multi and i == 0) else 11
+		max_w = maxf(max_w, font.get_string_size(str(entries[i]["text"]), HORIZONTAL_ALIGNMENT_LEFT, -1, fsz).x)
+
+	var pad_x: float = 10.0
+	var bw: float = ceilf(max_w) + pad_x * 2.0
+	var header_h: float = 24.0
+	var line_h: float = 15.0
+	var body_top: float = 5.0
+	var body_bot: float = 7.0
+	var bh: float = (header_h + body_top + float((entries.size() - 1) * 15) + body_bot) if multi else 24.0
+
+	var cur: Vector2 = origin - Vector2(24.0, 20.0)
+	var vp_w: float = _vp_w()
+	var vp_h: float = _vp_h()
+	var rx: float = origin.x
+	if rx + bw > vp_w - 4.0:
+		rx = cur.x - bw - 10.0
+	var ry: float = origin.y
+	if ry + bh > vp_h - 4.0:
+		ry = cur.y - bh - 10.0
+	rx = roundf(clampf(rx, 4.0, maxf(4.0, vp_w - bw - 4.0)))
+	ry = roundf(clampf(ry, 4.0, maxf(4.0, vp_h - bh - 4.0)))
+
+	return {
+		"entries": entries,
+		"rect": Rect2(rx, ry, bw, bh),
+		"multi": multi,
+		"hostile": hostile,
+		"pad_x": pad_x,
+		"header_h": header_h,
+		"line_h": line_h,
+		"body_top": body_top,
+	}
+
+
+func _draw_tooltip_box(font: Font, raw_txt: String, origin: Vector2) -> void:
+	var lay: Dictionary = _tooltip_layout(font, raw_txt, origin)
+	if lay.is_empty():
+		return
+	var card: Rect2 = lay["rect"]
+	var entries: Array = lay["entries"]
+	var multi: bool = bool(lay["multi"])
+	var hostile: bool = bool(lay["hostile"])
+	var pad_x: float = float(lay["pad_x"])
+	var header_h: float = float(lay["header_h"])
+	var body_top: float = float(lay["body_top"])
+
+	var border_col: Color = Color(0.84, 0.34, 0.30, 0.94) if hostile else Color(ThemeFactory.COL_GOLD_DIM, 0.95)
+	var red_col: Color = Color(1.0, 0.48, 0.44)
+
+	# Soft drop shadow
+	_boite(Rect2(card.position + Vector2(2.0, 3.0), card.size), Color(0.0, 0.0, 0.0, 0.44), Color.TRANSPARENT, 6)
+
+	if not multi:
+		var panel_bg: Color = Color(0.14, 0.08, 0.09, 0.96) if hostile else Color(0.09, 0.10, 0.15, 0.96)
+		_boite(card, panel_bg, border_col, 5)
+		var accent_col: Color = Color(1.0, 0.54, 0.50, 0.22) if hostile else Color(ThemeFactory.COL_GOLD, 0.24)
+		draw_line(card.position + Vector2(5.0, 1.5), Vector2(card.end.x - 5.0, card.position.y + 1.5), accent_col, 1.0)
+		_texte_ombre(font, Vector2(card.position.x + pad_x, card.position.y + 15.5), str(entries[0]["text"]), HORIZONTAL_ALIGNMENT_LEFT, card.size.x - pad_x * 2.0 + 2.0, 11, red_col if hostile else ThemeFactory.COL_TEXT)
+	else:
+		_boite(card, Color(0.09, 0.10, 0.15, 0.96), border_col, 5)
+		var hdr_bg: Color = Color(0.16, 0.08, 0.09, 0.92) if hostile else Color(0.05, 0.06, 0.10, 0.90)
+		_boite(Rect2(card.position.x + 1.0, card.position.y + 1.0, card.size.x - 2.0, header_h - 1.0), hdr_bg, Color.TRANSPARENT, 4)
+		var div_col: Color = Color(0.84, 0.34, 0.30, 0.50) if hostile else Color(ThemeFactory.COL_GOLD_DIM, 0.52)
+		draw_line(Vector2(card.position.x + 6.0, card.position.y + header_h), Vector2(card.end.x - 6.0, card.position.y + header_h), div_col, 1.0)
+		_texte_ombre(font, Vector2(card.position.x + pad_x, card.position.y + 16.0), str(entries[0]["text"]), HORIZONTAL_ALIGNMENT_LEFT, card.size.x - pad_x * 2.0 + 2.0, 12, red_col if hostile else ThemeFactory.COL_GOLD)
+		for i in range(1, entries.size()):
+			var e: Dictionary = entries[i]
+			var ly: float = card.position.y + header_h + body_top + 11.0 + float((i - 1) * 15)
+			_texte_ombre(font, Vector2(card.position.x + pad_x, ly), str(e["text"]), HORIZONTAL_ALIGNMENT_LEFT, card.size.x - pad_x * 2.0 + 2.0, 11, red_col if bool(e["red"]) else ThemeFactory.COL_TEXT)
 
 
 func _draw_cursor_and_attached_item(font: Font, p: VendettaCharacter) -> void:

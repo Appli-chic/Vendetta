@@ -3278,6 +3278,21 @@ func _test_scenes_instantiation() -> void:
 			_assert(tfsb != null and not tfsb.draw_center and is_equal_approx(tfsb.expand_margin_left, 0.0) and tfsb.corner_radius_top_left == 3, "%s tab_focus stylebox matches rounded radius 3 without expand margin" % t_cls)
 		var cb_fsb: StyleBoxFlat = th_fx.get_stylebox("focus", "CheckBox") as StyleBoxFlat
 		_assert(cb_fsb != null and not cb_fsb.draw_center and cb_fsb.corner_radius_top_left == 4, "CheckBox focus stylebox matches rounded radius 4")
+		# TooltipPanel theme & in-game _tooltip_layout (single-line, multi-line, hostile, viewport flip)
+		var tip_sb: StyleBoxFlat = th_fx.get_stylebox("panel", "TooltipPanel") as StyleBoxFlat
+		_assert(tip_sb != null and tip_sb.corner_radius_top_left == 5 and tip_sb.bg_color.r < 0.2, "TooltipPanel stylebox uses dark-slate rounded design")
+		_assert(th_fx.get_color("font_color", "TooltipLabel") == ThemeFactory.COL_TEXT, "TooltipLabel uses light theme text color")
+		var tt_font: Font = ThemeDB.fallback_font
+		var lay_single: Dictionary = vhud._tooltip_layout(tt_font, "Attaquer ses alliés (H) ", Vector2(120.0, 120.0))
+		_assert(not lay_single.is_empty() and not bool(lay_single["multi"]) and not bool(lay_single["hostile"]) and lay_single["entries"].size() == 1 and str(lay_single["entries"][0]["text"]) == "Attaquer ses alliés (H)" and is_equal_approx((lay_single["rect"] as Rect2).size.y, 24.0), "Single-line tooltip layout trims trailing spaces and uses compact 24px height")
+		var lay_multi: Dictionary = vhud._tooltip_layout(tt_font, "Épée#Attaque : +5#&Par attaque : 1 fer#", Vector2(120.0, 120.0))
+		_assert(bool(lay_multi["multi"]) and not bool(lay_multi["hostile"]) and lay_multi["entries"].size() == 3 and bool(lay_multi["entries"][2]["red"]) and (lay_multi["rect"] as Rect2).size.y > 50.0, "Multi-line tooltip layout drops trailing blank lines and preserves red alert lines")
+		var lay_hostile: Dictionary = vhud._tooltip_layout(tt_font, "&Soldat#&(Empoisonné)", Vector2(120.0, 120.0))
+		_assert(bool(lay_hostile["multi"]) and bool(lay_hostile["hostile"]) and lay_hostile["entries"].size() == 2, "Hostile tooltip layout detects leading '&' alert state")
+		var flip_origin := Vector2(vhud._vp_w() - 5.0, vhud._vp_h() - 5.0)
+		var lay_flip: Dictionary = vhud._tooltip_layout(tt_font, "Attaquer ses alliés (H)", flip_origin)
+		var r_flip: Rect2 = lay_flip["rect"]
+		_assert(r_flip.position.x >= 4.0 and r_flip.position.y >= 4.0 and r_flip.end.x <= vhud._vp_w() - 4.0 and r_flip.end.y <= vhud._vp_h() - 4.0 and r_flip.end.x < flip_origin.x - 24.0 and r_flip.end.y < flip_origin.y - 20.0, "Tooltip flips left and above cursor near viewport edge")
 		# Legacy top-right menu/pause arrow (info button 7) and Save/Quit dropdown are removed
 		var hud_saved_obj: bool = vhud.ij.afficher_objectifs
 		var hud_saved_infos: Array[bool] = vhud.ij.boutons_infos.duplicate()
