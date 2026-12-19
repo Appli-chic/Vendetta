@@ -15,10 +15,11 @@ extends RefCounted
 const DOSSIER: String = TerrainMZ.DOSSIER
 const T: int = 48
 const Q: int = 24
-const FEUILLES: Array[String] = ["Outside_A2", "Outside_A3", "Outside_B", "Outside_C", "Nature",
+const FEUILLES: Array[String] = ["Outside_A2", "Outside_A3", "Outside_A4", "Outside_B", "Outside_C", "Nature",
 	"Inside_A2", "Inside_B", "Inside_C", "IconSet"]
 const BELIER: String = "res://assets/images/Persos/Monstres/Beliers/Belier.png"   # the game's own ram (MZ has no sheep)
 const VACHE: String = "res://assets/images/Persos/Monstres/Vaches/Vache.png"      # and cow
+const CHEVAL: String = "res://assets/images/Persos/Monstres/Chevaux/Cheval.png"   # and horse
 
 # A3 blocks (96x96: a 2x2-tile piece cut in 24 px quarters, edges outside)
 const TOIT_BARDEAUX := Vector2i(384, 0)     # wooden shingles
@@ -93,6 +94,7 @@ const CAISSE_PAIN := Rect2i(672, 288, 48, 48)
 const CAISSE_TOMATES := Rect2i(720, 288, 48, 48)
 const CAISSE_CAROTTES := Rect2i(672, 336, 48, 48)
 const CAISSE_POISSONS := Rect2i(720, 336, 48, 48)
+const CAISSE_POMMES_B := Rect2i(624, 288, 48, 48)
 const FOIN := Rect2i(384, 720, 48, 48)
 # Outside_C
 const BANNIERE_BLEUE := Rect2i(0, 576, 48, 96)
@@ -180,6 +182,52 @@ const ICONE_MANTEAU := Rect2i(416, 288, 32, 32)
 const ICONE_PEAU := Rect2i(96, 576, 32, 32)
 const ICONE_PAIN := Rect2i(320, 512, 32, 32)
 const ICONE_VIANDE := Rect2i(96, 512, 32, 32)
+const ICONE_ARC := Rect2i(192, 192, 32, 32)
+# Iron age: the smith's, armourer's and bowyer's wares (Inside_C), beds,
+# stoves, bricks (Inside_B), tents, boulders, the training dummy (Outside_B)
+const IC_EPEES := ["Inside_C", Rect2i(432, 0, 48, 48)]
+const IC_EPEES_CROISEES := ["Inside_C", Rect2i(480, 0, 48, 48)]
+const IC_HACHES := ["Inside_C", Rect2i(528, 0, 48, 48)]
+const IC_LANCES := ["Inside_C", Rect2i(576, 0, 96, 48)]
+const IC_BOUCLIER_ROUGE := ["Inside_C", Rect2i(480, 48, 48, 48)]
+const IC_BOUCLIER := ["Inside_C", Rect2i(528, 48, 48, 48)]
+const IC_RATELIER_EPEES := ["Inside_C", Rect2i(384, 96, 48, 48)]
+const IC_ARCS := ["Inside_C", Rect2i(528, 96, 48, 48)]           # bows and a quiver
+const IC_ENCLUME := ["Inside_C", Rect2i(576, 96, 48, 48)]
+const IC_ENCLUME_EPEE := ["Inside_C", Rect2i(624, 96, 48, 48)]
+const IC_BAC_EAU := ["Inside_C", Rect2i(672, 96, 48, 48)]         # quenching tub
+const IC_CHARBON := ["Inside_C", Rect2i(720, 96, 48, 48)]
+const IC_CASQUE_OR := ["Inside_C", Rect2i(384, 144, 48, 48)]
+const IC_HEAUME := ["Inside_C", Rect2i(432, 144, 48, 48)]
+const IC_ARMURE_OR := ["Inside_C", Rect2i(384, 192, 48, 48)]      # on its stand
+const IC_ARMURE := ["Inside_C", Rect2i(432, 192, 48, 48)]
+const IC_PANOPLIE_EPEES := ["Inside_C", Rect2i(672, 240, 48, 96)]
+const IC_PANOPLIE_LANCES := ["Inside_C", Rect2i(720, 240, 48, 96)]
+const IC_LINGOT := ["Inside_C", Rect2i(480, 432, 48, 48)]         # iron ingots
+const IC_LINGOTS := ["Inside_C", Rect2i(528, 432, 48, 48)]
+const IB_POELE := ["Inside_B", Rect2i(576, 336, 48, 96)]          # iron stove and flue
+const IB_LIT := ["Inside_B", Rect2i(528, 240, 48, 96)]            # plain brown blanket
+const IB_LIT_2 := ["Inside_B", Rect2i(576, 240, 48, 96)]
+const IB_PAILLASSE := ["Inside_B", Rect2i(624, 240, 48, 96)]      # bedroll
+const IB_BRIQUES := ["Inside_B", Rect2i(96, 144, 48, 96)]          # a stack of bricks
+const IB_ROCHERS_BRUNS := ["Inside_B", Rect2i(192, 144, 48, 48)]
+const MANNEQUIN := Rect2i(384, 240, 48, 48)      # training dummy
+const TROU := Rect2i(432, 240, 48, 48)
+const CAILLOUX := Rect2i(528, 240, 48, 48)
+const ROCHER := Rect2i(720, 144, 48, 48)
+const ROCHER_BRUN := Rect2i(720, 192, 48, 48)
+const FEU_DE_CAMP := Rect2i(576, 96, 48, 48)
+const CHEMINEE_METAL := Rect2i(384, 0, 48, 62)   # a stovepipe's top
+const TENTE := Rect2i(240, 0, 144, 144)
+const TENTE_ROUGE := Rect2i(240, 144, 144, 144)
+const ENS_BOUCLIER := Rect2i(96, 396, 48, 36)
+# Outside_A4: a rocky cliff (top autotile, face)
+const FALAISE_HAUT := Vector2i(576, 480)
+const FALAISE_MUR := Vector2i(576, 624)
+# Cheval (the game's, 24x32 frames)
+const CHEVAL_DROITE := Rect2i(24, 32, 24, 32)
+const CHEVAL_FACE := Rect2i(24, 64, 24, 32)
+const CHEVAL_GAUCHE := Rect2i(24, 96, 24, 32)
 
 ## Buildings with an MZ design (image name): a drawing function of their
 ## own, or a shop described by data (see _boutique). A shop's "meubles" are
@@ -192,6 +240,10 @@ const DESSINS: Dictionary = {
 	"Elevage": "_elevage",
 	"Bergerie": "_bergerie",
 	"Palais": "_palais",
+	"Ecurie": "_ecurie",
+	"Carriere de pierre": "_carriere",
+	"Tour de defense": "_tour",
+	"Marche": "_marche",
 	"Boucherie": {"taille": Vector2i(192, 192), "mur": MUR_PIERRE_MAUVE, "toit": TOIT_TUILES, "sol": SOL_PAVE,
 		"icone": ICONE_VIANDE, "fenetre_d": FENETRE_AUVENT,
 		"meubles": [[IC_VIANDE, Vector2i(0, 2)], [IB_PLAN_TRAVAIL, Vector2i(50, 58)], [IB_CUVE_VIANDE, Vector2i(96, 6)],
@@ -246,6 +298,40 @@ const DESSINS: Dictionary = {
 			[IB_COMMODE, Vector2i(96, -20)], [IB_TABOURET, Vector2i(62, 72)], [IC_TISSU_POIS, Vector2i(96, 76)],
 			[IC_BOURSES, Vector2i(24, 112)], [IB_CAISSE, Vector2i(80, 112)]],
 		"chantier": [IC_TISSU], "stock": [IC_TISSU_ECOSSAIS, IB_CAISSE], "decor": [IB_JARRE]},
+	# Iron age
+	"Forge": {"taille": Vector2i(192, 216), "mur": MUR_PIERRE_SOMBRE, "toit": TOIT_ARDOISE, "sol": SOL_PAVE,
+		"enseigne": ENS_EPEE, "fenetre_d": FENETRE_GRANDE,
+		"meubles": [[IB_FOUR, Vector2i(0, -20)], [IC_ENCLUME, Vector2i(48, 70)], [IC_CHARBON, Vector2i(48, 4)],
+			[IC_BAC_EAU, Vector2i(96, 4)], [IC_OUTILS, Vector2i(96, 62)], [IC_RATELIER_EPEES, Vector2i(2, 114)],
+			[IC_ENCLUME_EPEE, Vector2i(50, 120)], [IB_TONNEAU, Vector2i(96, 118)]],
+		"chantier": [IB_ROCHERS], "stock": [IC_PANOPLIE_EPEES, IC_PANOPLIE_LANCES], "decor": [SEAU_EAU]},
+	"Armurerie": {"taille": Vector2i(240, 192), "mur": MUR_BLOCS, "toit": TOIT_VERT, "sol": SOL_DALLES,
+		"enseigne": ENS_ARMURE, "fenetre_g": FENETRE_GRANDE, "fenetre_d": FENETRE_VOLETS,
+		"meubles": [[IC_ARMURE, Vector2i(0, 2)], [IB_TABLE_LONGUE, Vector2i(48, 62)], [IC_ARMURE_OR, Vector2i(48, 2)],
+			[IC_HEAUME, Vector2i(56, 50)], [IC_BOUCLIER_ROUGE, Vector2i(96, 2)], [IC_ENCLUME, Vector2i(144, 66)],
+			[IC_BOUCLIER, Vector2i(144, 2)], [IC_CASQUE_OR, Vector2i(96, 50)], [IB_CAISSE, Vector2i(8, 112)],
+			[IC_ARMURE, Vector2i(144, 112)]],
+		"chantier": [IB_CAISSES], "stock": [IC_ARMURE, IC_BOUCLIER], "decor": [IB_TONNEAU]},
+	"Archerie": {"taille": Vector2i(216, 192), "mur": MUR_LATTES, "toit": TOIT_VERT, "sol": SOL_PLANCHES,
+		"icone": ICONE_ARC, "fenetre_d": FENETRE_VOLETS, "cour_gauche": true,
+		"meubles": [[IB_PLANCHES, Vector2i(2, 62)], [IC_ARCS, Vector2i(0, 2)], [IB_TABLE_LONGUE, Vector2i(50, 62)],
+			[IC_ARCS, Vector2i(48, 2)], [IC_LANCES, Vector2i(52, 48)], [IB_TONNEAU, Vector2i(118, 4)],
+			[IB_CAISSE, Vector2i(6, 112)], [IB_TABOURET, Vector2i(66, 112)], [IC_ARCS, Vector2i(118, 108)]],
+		"chantier": [IB_PLANCHES], "stock": [IC_ARCS, IB_TONNEAU], "decor": [FOIN],
+		"exterieur_cour": true},
+	"Fonderie": {"taille": Vector2i(216, 216), "mur": MUR_BRIQUE, "toit": TOIT_GRIS, "sol": SOL_DALLES,
+		"ciel": 2, "fenetre_d": FENETRE_PETITE,
+		"meubles": [[IB_POELE, Vector2i(0, -20)], [IC_CHARBON, Vector2i(96, 4)], [IB_FOUR, Vector2i(48, -20)],
+			[IC_BAC_EAU, Vector2i(120, 60)], [IC_LINGOT, Vector2i(54, 76)], [IC_ENCLUME, Vector2i(4, 80)],
+			[IB_SEAU, Vector2i(60, 118)], [IB_CAISSE, Vector2i(112, 116)], [IC_LINGOTS, Vector2i(6, 122)]],
+		"exterieur": [[CHEMINEE_METAL, Vector2i(26, 0)]],
+		"chantier": [IB_BRIQUES], "stock": [IC_LINGOTS, IC_LINGOT], "decor": [IC_CHARBON]},
+	"Baraquement": {"taille": Vector2i(216, 192), "mur": MUR_PIERRE_BLANCHE, "toit": TOIT_TUILES, "sol": SOL_LATTES,
+		"enseigne": ENS_BOUCLIER, "fenetre_d": FENETRE_PETITE, "sans_stock": true,
+		"meubles": [[IB_LIT, Vector2i(0, -20)], [IB_LIT_2, Vector2i(48, -20)], [IB_PAILLASSE, Vector2i(96, -20)],
+			[IB_TABLE, Vector2i(30, 86)], [IC_RATELIER_EPEES, Vector2i(120, 70)], [IB_TABOURET, Vector2i(4, 92)],
+			[IC_BOUCLIER, Vector2i(120, 116)], [IB_CAISSE, Vector2i(66, 118)]],
+		"chantier": [IB_PLANCHES], "decor": [MANNEQUIN]},
 }
 
 static var _feuilles: Dictionary = {}
@@ -366,6 +452,14 @@ static func _dessiner(dessin: Variant, e: int, n: int) -> Image:
 			return _bergerie(e, n)
 		"_palais":
 			return _palais(e, n)
+		"_ecurie":
+			return _ecurie(e, n)
+		"_carriere":
+			return _carriere(e, n)
+		"_tour":
+			return _tour(e, n)
+		"_marche":
+			return _marche(e, n)
 		_:
 			return _scierie(e, n)
 
@@ -388,6 +482,7 @@ static func _charger() -> bool:
 			_feuilles[f] = _image(DOSSIER + f + ".png")
 		_feuilles["Belier"] = _image(BELIER)
 		_feuilles["Vache"] = _image(VACHE)
+		_feuilles["Cheval"] = _image(CHEVAL)
 	return not _feuilles.is_empty()
 
 
@@ -479,6 +574,11 @@ static func _meubles(c: Image, origine: Vector2i, liste: Array, nombre: int, dan
 		_objet(c, liste[i][0], origine + Vector2i(liste[i][1]), dans)
 
 
+## An object's height in pixels
+static func _hauteur(obj: Variant) -> int:
+	return (obj as Rect2i).size.y if obj is Rect2i else (obj[1] as Rect2i).size.y
+
+
 ## An object: a Rect2i of Outside_B, or [sheet, Rect2i]
 static func _objet(c: Image, obj: Variant, pos: Vector2i, dans: Rect2i = Rect2i()) -> void:
 	var feuille: String = "Outside_B" if obj is Rect2i else str(obj[0])
@@ -528,14 +628,14 @@ static func _enseigne_icone(c: Image, icone: Rect2i, pos: Vector2i) -> void:
 static func _boutique(e: int, n: int, d: Dictionary) -> Image:
 	var taille: Vector2i = d.taille
 	var c := Image.create(taille.x, taille.y, false, Image.FORMAT_RGBA8)
-	var fini: int = n - 2
+	var fini: int = n - 1 if d.get("sans_stock", false) else n - 2
 	var t: float = _t(e, fini)
 	var gauche: bool = bool(d.get("cour_gauche", false))
 	var x0: int = T if gauche else 0
 	var largeur: int = taille.x - T
 	var bas: int = taille.y
 	var murs: int = 4
-	var toit: int = (bas - murs * Q - Q) / Q   # a quarter of sky above
+	var toit: int = (bas - murs * Q - int(d.get("ciel", 1)) * Q) / Q   # some sky above
 	var haut: int = bas - (toit + murs) * Q
 	var cour_x: int = 0 if gauche else taille.x - T
 	var maison := Rect2i(x0, haut, largeur, bas - haut)
@@ -558,20 +658,22 @@ static func _boutique(e: int, n: int, d: Dictionary) -> Image:
 			_tuile(c, d.enseigne, Vector2i(porte_x, bas - 4 * Q + 4))
 		elif d.has("icone"):
 			_enseigne_icone(c, d.icone, Vector2i(porte_x, bas - 4 * Q + 4))
+		for item in d.get("exterieur", []):
+			_objet(c, item[0], Vector2i(x0, 0) + Vector2i(item[1]))
 		if e == fini:
 			for item in d.get("decor", []):
-				_objet(c, item, Vector2i(cour_x, bas - T - 2))
+				_objet(c, item, Vector2i(cour_x, bas - _hauteur(item) - 2))
 	else:
 		for item in d.get("chantier", []):
-			_objet(c, item, Vector2i(cour_x, bas - T - 2))
+			_objet(c, item, Vector2i(cour_x, bas - _hauteur(item) - 2))
 	if e > fini:
 		# the goods: in the yard, then before the house's far corner
 		var stock: Array = d.get("stock", [])
 		if stock.size() > 0:
-			_objet(c, stock[0], Vector2i(cour_x, bas - T - 2))
+			_objet(c, stock[0], Vector2i(cour_x, bas - _hauteur(stock[0]) - 2))
 		if stock.size() > 1:
 			var coin_x: int = x0 + largeur - T - 2 if gauche else x0 + 2
-			_objet(c, stock[1], Vector2i(coin_x, bas - T + 4))
+			_objet(c, stock[1], Vector2i(coin_x, bas - _hauteur(stock[1]) + 4))
 	return c
 
 
@@ -678,6 +780,138 @@ static func _palais(e: int, n: int) -> Image:
 	return c
 
 
+## Stable, 6x4 tiles: a plank barn on the left (straw, hay, oats and the
+## trough first, then its walls and roof), the paddock on the right whose
+## fence goes up post by post; its horses when it has some to sell.
+static func _ecurie(e: int, n: int) -> Image:
+	var c := Image.create(6 * T, 4 * T, false, Image.FORMAT_RGBA8)
+	var fini: int = n - 2
+	var t: float = _t(e, fini)
+	_sol(c, Rect2i(3, 0, 3, 4), Vector2i(Q, Q))
+	var grange := Rect2i(0, Q, 3 * T, 7 * Q)
+	_plancher(c, SOL_PAILLE, Rect2i(grange.position + Vector2i(0, Q), grange.size - Vector2i(0, Q)))
+	_meubles(c, grange.position, [[FOIN, Vector2i(4, 26)], [SEAU_EAU, Vector2i(52, 30)], [IB_SACS, Vector2i(96, 26)],
+		[IB_SAC_FARINE, Vector2i(6, 92)], [FOIN, Vector2i(96, 96)], [IB_SEAU, Vector2i(54, 112)]], _parmi(t, 0.0, 0.45, 6), grange)
+	_chantier(c, grange, 3, 4, MUR_PLANCHES, TOIT_VERT, t)
+	# the paddock: trough and hay at the front, the horses behind them
+	if e > fini:
+		# (a horse fills about x 6..66, y 24..90 of its 72x96 frame)
+		_tuile(c, CHEVAL_GAUCHE, Vector2i(3 * T + 18, 0), Color.WHITE, "Cheval", 3)
+		_tuile(c, CHEVAL_FACE, Vector2i(4 * T + 12, 40), Color.WHITE, "Cheval", 3)
+	if t >= 0.3:
+		_tuile(c, SEAU_EAU, Vector2i(3 * T + 22, 3 * T - 26))
+	if e >= fini:
+		_tuile(c, PORTE_BOIS, Vector2i(Q, 4 * T - 50))
+		_tuile(c, FENETRE_PETITE, Vector2i(T + 30, 4 * T - 82))
+		if e == fini:
+			_tuile(c, FOIN, Vector2i(5 * T - 30, 3 * T - 30))
+	_enclos(c, Vector2i(3 * T, 0), Vector2i(3, 4), _parmi(t, 0.05, 1.0, 10))
+	return c
+
+
+## Stone quarry, 5x4 tiles: a rocky face dug into the hill at the back,
+## the pit before it; the first boulders and stones come out, then the
+## blocks are cut and a tool shed goes up; its stacked bricks when in stock.
+static func _carriere(e: int, n: int) -> Image:
+	var c := Image.create(5 * T, 4 * T, false, Image.FORMAT_RGBA8)
+	var fini: int = n - 2
+	var t: float = _t(e, fini)
+	_sol(c, Rect2i(0, 1, 5, 3), Vector2i(0, Q))
+	# the hill, running off the canvas but at its rim, and its face, deeper
+	# as it is dug: MZ's rocky cliff turned to grey stone
+	var colline := Image.create(c.get_width(), c.get_height(), false, Image.FORMAT_RGBA8)
+	var haut: Dictionary = {}
+	for x in range(-1, 6):
+		haut[Vector2i(x, -1)] = true
+		haut[Vector2i(x, 0)] = true
+	_autotuile(colline, FALAISE_HAUT, haut, false, Vector2i.ZERO, "Outside_A4", false)
+	_bloc_a3_px(colline, FALAISE_MUR, Vector2i(-Q, T), Vector2i(12, 1 + _parmi(t, 0.0, 0.6, 2)), "Outside_A4")
+	_griser(colline, 0.8)
+	c.blend_rect(colline, Rect2i(Vector2i.ZERO, colline.get_size()), Vector2i.ZERO)
+	_meubles(c, Vector2i.ZERO, [[TROU, Vector2i(12, 2 * T + 4)], [ROCHER, Vector2i(4, T + 30)], [CAILLOUX, Vector2i(52, 3 * T - 8)],
+		[IB_ROCHERS, Vector2i(58, T + 40)], [ROCHER_BRUN, Vector2i(100, T + 34)], [IB_ROCHERS_BRUNS, Vector2i(98, 2 * T + 30)]],
+		_parmi(t, 0.0, 0.7, 6))
+	# the tool shed on the right
+	var cabane := Rect2i(3 * T, T + Q, 2 * T, 5 * Q)
+	if t >= 0.45:
+		_plancher(c, SOL_PAVE, Rect2i(cabane.position + Vector2i(0, Q), cabane.size - Vector2i(0, Q)))
+		_meubles(c, cabane.position, [[IC_OUTILS, Vector2i(24, 20)], [IB_CAISSES, Vector2i(26, 64)]], _parmi(t, 0.45, 0.7, 2), cabane)
+		_chantier(c, cabane, 2, 3, MUR_PIERRE_BLANCHE, TOIT_GRIS, clampf((t - 0.45) / 0.55, 0.0, 1.0))
+	if e >= fini:
+		_tuile(c, PORTE_BOIS, Vector2i(4 * T - Q, 4 * T - 50))
+		_objet(c, IB_BRIQUES, Vector2i(2 * T + 2, 2 * T - 4))
+	if e > fini:
+		_objet(c, IB_BRIQUES, Vector2i(T + 6, 2 * T + 2))
+		_objet(c, IB_ROCHERS, Vector2i(4, 3 * T - 6))
+		_objet(c, IB_BRIQUES, Vector2i(2 * T + 2, 2 * T + 40))
+	return c
+
+
+## Pixels pulled towards a cool grey of their own lightness by `force`
+static func _griser(img: Image, force: float) -> void:
+	for y in range(img.get_height()):
+		for x in range(img.get_width()):
+			var p: Color = img.get_pixel(x, y)
+			if p.a <= 0.0:
+				continue
+			var l: float = 0.3 * p.r + 0.59 * p.g + 0.11 * p.b
+			img.set_pixel(x, y, p.lerp(Color(l * 0.96, l * 0.98, l * 1.03, p.a), force))
+
+
+## Defence tower, 3x5 tiles: a round stone tower rising course by course
+## (stone and timber at its foot), crowned and bannered once finished
+static func _tour(e: int, n: int) -> Image:
+	var W: int = 3 * T
+	var H: int = 5 * T
+	var c := Image.create(W, H, false, Image.FORMAT_RGBA8)
+	var fini: int = n - 1   # nothing in stock
+	var tour: Rect2i = C_TOUR_RONDE[1]
+	var x: int = (W - tour.size.x) / 2
+	if e >= fini:
+		_objet(c, C_TOUR_RONDE, Vector2i(x, H - tour.size.y))
+		_objet(c, C_BANNIERE, Vector2i(x + 24, 104))
+		_objet(c, IB_TONNEAU, Vector2i(-6, H - T - 2))
+	else:
+		var t: float = _t(e, fini)
+		var h: int = roundi(float(tour.size.y) * (0.2 + 0.6 * t))
+		_tuile(c, Rect2i(tour.position + Vector2i(0, tour.size.y - h), Vector2i(tour.size.x, h)), Vector2i(x, H - h), Color.WHITE, "Outside_C")
+		_objet(c, IB_ROCHERS, Vector2i(-8, H - T + 4))
+		_objet(c, IB_PLANCHES, Vector2i(W - T + 8, H - T + 2))
+		if e >= 1:
+			_objet(c, IB_CAISSES, Vector2i(W - T + 10, H - 2 * T + 8))
+	return c
+
+
+## Market, 6x6 tiles: the square is paved, the goods come in crates and
+## barrels, then the two stalls' tents go up; finished, every stall shows
+## its goods round the well.
+static func _marche(e: int, n: int) -> Image:
+	var W: int = 6 * T
+	var H: int = 6 * T
+	var c := Image.create(W, H, false, Image.FORMAT_RGBA8)
+	var fini: int = n - 1   # nothing in stock
+	var t: float = _t(e, fini)
+	var paves: Dictionary = {}
+	var nb: int = _parmi(t, 0.0, 0.5, 36)
+	for i in range(36):
+		if i < nb or t >= 0.5:
+			paves[Vector2i(i % 6, i / 6)] = true
+	_autotuile(c, PAVES, paves, false, Vector2i.ZERO, "Outside_A2", false)
+	if t >= 0.6:
+		_tuile(c, TENTE, Vector2i(0, 0))
+	if t >= 0.8:
+		_tuile(c, TENTE_ROUGE, Vector2i(3 * T, 0))
+	# the goods: before the stalls and along the square
+	var biens: Array = [[CAISSE, Vector2i(6, 3 * T + 2)], [TONNEAU, Vector2i(4 * T + 44, 4 * T + 2)], [IB_SACS, Vector2i(6, 4 * T + 2)],
+		[CAISSE_POMMES_B, Vector2i(54, 3 * T + 2)], [CAISSE_TOMATES, Vector2i(3 * T + 6, 3 * T + 2)], [CAISSE_CAROTTES, Vector2i(3 * T + 54, 3 * T + 2)],
+		[CAISSE_PAIN, Vector2i(102, 3 * T + 2)], [CAISSE_POISSONS, Vector2i(5 * T - 2, 3 * T + 2)],
+		[IC_PANIER_FRUITS, Vector2i(54, 4 * T + 6)], [IC_PANIER_PAIN, Vector2i(3 * T + 54, 4 * T + 6)], [JARRE, Vector2i(5 * T - 2, 5 * T)]]
+	_meubles(c, Vector2i.ZERO, biens, 2 + _parmi(t, 0.0, 1.0, biens.size() - 2))
+	if e >= fini:
+		_tuile(c, PUITS, Vector2i(2 * T + Q, 4 * T + Q))
+	return c
+
+
 static func _tuile(c: Image, src: Rect2i, pos: Vector2i, teinte: Color = Color.WHITE, feuille: String = "Outside_B", echelle: int = 1) -> void:
 	var f: Image = _feuilles[feuille]
 	if teinte == Color.WHITE and echelle == 1:
@@ -701,7 +935,7 @@ static func _bloc_a3(c: Image, bloc: Vector2i, r: Rect2i) -> void:
 
 
 ## The same at a pixel position, `quarts` 24 px quarters wide and high
-static func _bloc_a3_px(c: Image, bloc: Vector2i, pos: Vector2i, quarts: Vector2i) -> void:
+static func _bloc_a3_px(c: Image, bloc: Vector2i, pos: Vector2i, quarts: Vector2i, feuille: String = "Outside_A3") -> void:
 	var nx: int = quarts.x
 	var ny: int = quarts.y
 	if nx <= 0 or ny <= 0:
@@ -710,7 +944,7 @@ static func _bloc_a3_px(c: Image, bloc: Vector2i, pos: Vector2i, quarts: Vector2
 		for qx in range(nx):
 			var sx: int = 0 if qx == 0 else (3 if qx == nx - 1 else 1 + qx % 2)
 			var sy: int = 0 if qy == 0 else (3 if qy == ny - 1 else 1 + qy % 2)
-			c.blend_rect(_feuilles["Outside_A3"], Rect2i(bloc + Vector2i(sx, sy) * Q, Vector2i(Q, Q)),
+			c.blend_rect(_feuilles[feuille], Rect2i(bloc + Vector2i(sx, sy) * Q, Vector2i(Q, Q)),
 				pos + Vector2i(qx, qy) * Q)
 
 
