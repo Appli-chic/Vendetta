@@ -1,0 +1,6 @@
+Outside_A1.png, Outside_A2.png, Outside_A4.png
+(C) Gotcha Gotcha Games Inc. / YOJI OJIMA - RPG Maker MZ Run Time Package.
+
+Used under the RPG Maker MZ EULA by a registered owner of RPG Maker MZ.
+These files may only be redistributed as part of a game built by a licensed
+RPG Maker MZ owner; they must not be extracted or shared on their own.
