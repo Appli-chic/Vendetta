@@ -52,23 +52,16 @@ const TERRAINS: Dictionary = {
 	PRAIRIE_SOMBRE: {"feuille": "Outside_A2", "bloc": Vector2i(672, 288), "opacite": 0.45},  # Moss
 }
 const PRAIRIE_SOMBRE: int = 100
-const FEUILLES: Array[String] = ["Outside_A1", "Outside_A2", "Outside_A4", "World_A2", "Outside_B", "World_B"]
+const FEUILLES: Array[String] = ["Outside_A1", "Outside_A2", "Outside_A4", "World_A2", "World_B"]
 const MONTAGNE: int = 4
 const SPRITE_MONTAGNE := Rect2i(480, 432, 96, 96)  # World_B: one big peak
 const ECHELLE_MONTAGNE: float = 0.5                # 96 px -> 3 cells wide
 
-# Outside_B cells (in 48 px tiles) scattered on the plain
-const FLEURS: Array[Vector2i] = [Vector2i(8, 4), Vector2i(9, 4), Vector2i(10, 4), Vector2i(11, 4), Vector2i(10, 15)]
-const TOUFFES: Array[Vector2i] = [Vector2i(8, 3), Vector2i(9, 3), Vector2i(10, 3), Vector2i(11, 3), Vector2i(0, 7)]
 const SEUIL_PRAIRIE_SOMBRE: float = 0.22  # noise above it: darker grass
-const SEUIL_FLEURS: float = 0.3           # noise above it: a flower meadow
-const TAUX_FLEURS: int = 160              # per mille, inside a flower meadow
-const TAUX_TOUFFES: int = 35              # per mille, anywhere on the plain
 
 static var _materiau: ShaderMaterial
 
 var tileset: TileSet
-var tileset_decor: TileSet
 var _tex_montagne: ImageTexture
 var _formes: PackedInt32Array = PackedInt32Array()  # neighbour mask -> atlas column
 var _lignes: Dictionary = {}                         # terrain type -> atlas row
@@ -171,19 +164,9 @@ func _construire() -> void:
 	tileset.tile_size = Vector2i(T, T)
 	tileset.add_source(src, 0)
 
-	var b_img: Image = feuilles["Outside_B"].duplicate()
-	b_img.generate_mipmaps()
-	var src_b := TileSetAtlasSource.new()
-	src_b.texture = ImageTexture.create_from_image(b_img)
-	src_b.texture_region_size = Vector2i(T, T)
-	for co in FLEURS + TOUFFES:
-		src_b.create_tile(co)
 	var m_img: Image = feuilles["World_B"].get_region(SPRITE_MONTAGNE)
 	m_img.generate_mipmaps()
 	_tex_montagne = ImageTexture.create_from_image(m_img)
-	tileset_decor = TileSet.new()
-	tileset_decor.tile_size = Vector2i(T, T)
-	tileset_decor.add_source(src_b, 0)
 
 
 ## One 48 px cell from its four quarters
@@ -263,8 +246,8 @@ func _types_visuels(world: WorldMap) -> PackedInt32Array:
 	return vis
 
 
-## Two TileMapLayers, scaled to the world's cell size: the terrain, then the
-## flowers and grass tufts scattered on the plain
+## The terrain TileMapLayer, scaled to the world's cell size, then the
+## mountain peaks drawn over it
 func creer_couches(world: WorldMap) -> Array[Node2D]:
 	var w: int = world.width
 	var h: int = world.height
@@ -278,24 +261,10 @@ func creer_couches(world: WorldMap) -> Array[Node2D]:
 				col = _formes[_masque(vis, w, h, x, y, t)]
 			couche.set_cell(Vector2i(x, y), 0, Vector2i(col, int(_lignes[t])))
 
-	var decor: TileMapLayer = _nouvelle_couche(world, tileset_decor)
-	var bruit := FastNoiseLite.new()
-	bruit.seed = w * 104729 + h * 7
-	bruit.frequency = 0.06
-	for y in range(1, h - 1):
-		for x in range(1, w - 1):
-			if not _herbe(vis[y * w + x]) or not _herbe(vis[y * w + x - 1]) or not _herbe(vis[y * w + x + 1]) \
-					or not _herbe(vis[(y - 1) * w + x]) or not _herbe(vis[(y + 1) * w + x]):
-				continue
-			var de: int = hash(Vector2i(x, y)) % 1000
-			if bruit.get_noise_2d(x, y) > SEUIL_FLEURS and de < TAUX_FLEURS:
-				decor.set_cell(Vector2i(x, y), 0, FLEURS[de % FLEURS.size()])
-			elif de < TAUX_TOUFFES:
-				decor.set_cell(Vector2i(x, y), 0, TOUFFES[de % TOUFFES.size()])
-	return [couche, decor, _creer_montagnes(world, vis)]
+	return [couche, _creer_montagnes(world, vis)]
 
 
-## Big peaks scattered over the mountains, staggered every 2 cells and
+## Big peaks packed over the mountains (every other cell, every row) and
 ## drawn from the back row to the front one so they overlap like a range
 func _creer_montagnes(world: WorldMap, vis: PackedInt32Array) -> Node2D:
 	var w: int = world.width
@@ -306,11 +275,11 @@ func _creer_montagnes(world: WorldMap, vis: PackedInt32Array) -> Node2D:
 	m.texture = _tex_montagne
 	m.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
 	var taille := Vector2(SPRITE_MONTAGNE.size) * ECHELLE_MONTAGNE
-	for y in range(0, h, 2):
-		for x in range((y / 2) % 2, w, 2):
+	# Every row, every other cell (shifted one cell on odd rows): a peak is 3
+	# cells wide and tall, so each one overlaps its neighbours and the row behind
+	for y in range(h):
+		for x in range(y % 2, w, 2):
 			if vis[y * w + x] != MONTAGNE:
-				continue
-			if x > 0 and vis[y * w + x - 1] != MONTAGNE or x < w - 1 and vis[y * w + x + 1] != MONTAGNE:
 				continue
 			var de: int = hash(Vector2i(x, y))
 			var e: float = 0.85 + float(de % 31) / 100.0  # 0.85 .. 1.15
@@ -332,10 +301,6 @@ class _Montagnes extends Node2D:
 			if miroirs[i]:
 				r = Rect2(r.position + Vector2(r.size.x, 0.0), Vector2(-r.size.x, r.size.y))
 			draw_texture_rect(texture, r, false)
-
-
-static func _herbe(t: int) -> bool:
-	return t == 0 or t == PRAIRIE_SOMBRE
 
 
 ## Which of the 8 neighbours join this cell (off the map counts as joined)

@@ -27,6 +27,10 @@ vec3 hsv2rgb(vec3 c) {
 	return c.z * mix(vec3(1.0), clamp(p - 1.0, 0.0, 1.0), c.y);
 }
 
+bool est_eau(vec3 c) {
+	return c.b - c.r > 0.18 && c.g <= c.b + 0.05;
+}
+
 void fragment() {
 	vec4 c = texture(TEXTURE, UV);
 	vec3 col = c.rgb;
@@ -39,19 +43,23 @@ void fragment() {
 		hsv.z *= luminosite_herbe;
 		col = mix(col, hsv2rgb(hsv), herbe);
 	}
-	// Water: blue clearly above red
-	float eau = smoothstep(0.12, 0.25, col.b - col.r) * step(col.g, col.b + 0.05) * force_eau;
-	if (eau > 0.0) {
+	// Water: MZ's own wave texture, gently rippled. The sample moves by a
+	// texel or two along slow waves; a sample that would fall on the bank
+	// is kept as is, so the shore never wobbles.
+	if (est_eau(col) && force_eau > 0.0) {
 		vec2 p = monde;
 		float t = TIME;
-		// Slow swell, then thin crests drifting across, then rare glints
-		float houle = sin(p.x * 0.11 + t * 0.9) * sin(p.y * 0.13 - t * 0.7);
-		float crete = sin(p.x * 0.33 + t * 1.7 + 2.2 * sin(p.y * 0.21 + t * 0.6))
-				* sin(p.y * 0.29 - t * 1.3 + 1.6 * sin(p.x * 0.17 - t * 0.4));
-		float reflet = smoothstep(0.4, 0.9, crete);
-		float scintille = pow(max(0.0, sin(p.x * 1.3 + t * 3.1) * sin(p.y * 1.7 - t * 2.3)), 24.0);
-		col *= 1.0 + 0.12 * houle * eau;
-		col = mix(col, vec3(0.85, 0.95, 1.0), (reflet * 0.42 + scintille * 0.8) * eau);
+		vec2 decal = vec2(sin(p.y * 0.45 + t * 1.6 + sin(p.x * 0.2 + t * 0.5)),
+				cos(p.x * 0.4 - t * 1.3 + sin(p.y * 0.25 - t * 0.4))) * 1.5 * force_eau;
+		vec4 c2 = texture(TEXTURE, UV + decal * TEXTURE_PIXEL_SIZE);
+		if (est_eau(c2.rgb)) {
+			col = c2.rgb;
+		}
+		col *= 1.0 + 0.04 * force_eau * sin(p.x * 0.08 + p.y * 0.06 + t * 0.8);
+		// Small sun glints, sparse, each fading in and out
+		float g = sin(p.x * 0.9 + t * 1.1 + sin(p.y * 0.3)) * sin(p.y * 1.1 - t * 0.9 + sin(p.x * 0.35));
+		float zone = smoothstep(0.3, 0.8, sin(p.x * 0.05 + t * 0.3) * sin(p.y * 0.07 - t * 0.25));  // drifting patches
+		col = mix(col, vec3(0.9, 0.97, 1.0), pow(max(g, 0.0), 40.0) * zone * 0.8 * force_eau);
 	}
 	COLOR = vec4(col, c.a) * COLOR;
 }
