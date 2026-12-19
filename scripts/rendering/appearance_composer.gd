@@ -86,7 +86,14 @@ func get_portrait(race_idx: int) -> Texture2D:
 func get_building_tex(b_type: int) -> Texture2D:
 	if b_type < 0 or b_type >= GameDB.buildings.size():
 		return null
-	return get_tex("Batiments/" + str(GameDB.buildings[b_type].get("image", "")))
+	var bd: Dictionary = GameDB.buildings[b_type]
+	# the RPG Maker MZ version when one is designed and its sheets are here
+	# (only when not animated: the MZ sheet has one column)
+	if int(bd.get("anim_frames", 1)) <= 1:
+		var mz: Texture2D = BatimentsMZ.texture(str(bd.get("image", "")), int(bd.get("width", 64)), int(bd.get("height", 64)), int(bd.get("build_stages", 5)) + 1)
+		if mz != null:
+			return mz
+	return get_tex("Batiments/" + str(bd.get("image", "")))
 
 
 func get_castle_tex(people_idx: int) -> Texture2D:
