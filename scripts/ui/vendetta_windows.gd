@@ -48,7 +48,7 @@ const INV_GAP: float = 3.0
 const INV_STRIDE: float = INV_CELL + INV_GAP
 const INV_COLS: int = 8
 const INV_GOLD_RECT := Rect2(120.0, 7.0, 158.0, 24.0)
-const HOUSE_INV_TOGGLE_RECT := Rect2(208.0, 194.0, 98.0, 22.0)
+const HOUSE_INV_TOGGLE_RECT := Rect2(208.0, 189.0, 98.0, 20.0)  # 5 px above the bag grid
 
 const RES_ROWS: int = 11
 const RES_LIST_Y: float = 78.0
@@ -2923,9 +2923,9 @@ func _draw_win_inventory(canvas: CanvasItem, font: Font, wp: Vector2, p: Vendett
 		_boite(canvas, tog_r, tog_bg, tog_border, 4)
 		if _tex_action != null:
 			var t_src_y: float = 26.0 if use_house else 2.0
-			canvas.draw_texture_rect_region(_tex_action, Rect2(tog_r.position + Vector2(5.0, 3.5), Vector2(15.0, 15.0)), Rect2(170.0, t_src_y, 20.0, 20.0))
+			canvas.draw_texture_rect_region(_tex_action, Rect2(tog_r.position + Vector2(5.0, 2.5), Vector2(15.0, 15.0)), Rect2(170.0, t_src_y, 20.0, 20.0))
 		var t_lbl: String = ("Bag" if en else "Sac") if use_house else ("House" if en else "Maison")
-		_texte_ombre(canvas, font, tog_r.position + Vector2(24.0, 15.0), t_lbl, HORIZONTAL_ALIGNMENT_LEFT, 68.0, 10, Color(1.0, 0.94, 0.72) if tog_lit else ThemeFactory.COL_TEXT)
+		_texte_ombre(canvas, font, tog_r.position + Vector2(24.0, 14.0), t_lbl, HORIZONTAL_ALIGNMENT_LEFT, 68.0, 10, Color(1.0, 0.94, 0.72) if tog_lit else ThemeFactory.COL_TEXT)
 
 	# 5. 32-Slot Grid container & recessed cells
 	var grid_well_bg: Color = Color(0.16, 0.12, 0.07, 0.82) if use_house else Color(0.06, 0.07, 0.11, 0.72)
