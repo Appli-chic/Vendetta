@@ -221,6 +221,88 @@ const CHEMINEE_METAL := Rect2i(384, 0, 48, 62)   # a stovepipe's top
 const TENTE := Rect2i(240, 0, 144, 144)
 const TENTE_ROUGE := Rect2i(240, 144, 144, 144)
 const ENS_BOUCLIER := Rect2i(96, 396, 48, 36)
+# Later ages
+const TOIT_MULTICOLORE := Vector2i(0, 0)
+const TOIT_GLACE := Vector2i(672, 192)
+const MUR_GLACE := Vector2i(672, 288)
+const MUR_ENDUIT_BLANC := Vector2i(96, 288)
+const IC_TONNEAU_GRAND := ["Inside_C", Rect2i(0, 336, 48, 48)]
+const IC_MARMITE := ["Inside_C", Rect2i(288, 336, 48, 48)]
+const IC_LIVRES := ["Inside_C", Rect2i(0, 384, 48, 48)]
+const IC_LIVRE_OUVERT := ["Inside_C", Rect2i(192, 384, 48, 48)]
+const IC_GRIMOIRE := ["Inside_C", Rect2i(336, 384, 48, 48)]
+const IC_PAPIER := ["Inside_C", Rect2i(0, 432, 48, 48)]
+const IC_PARCHEMIN := ["Inside_C", Rect2i(96, 432, 48, 48)]
+const IC_PLUME := ["Inside_C", Rect2i(144, 432, 48, 48)]
+const IC_PAPIERS := ["Inside_C", Rect2i(0, 480, 48, 48)]
+const IC_ROULEAUX := ["Inside_C", Rect2i(144, 480, 48, 48)]
+const IC_COFFRE_OR := ["Inside_C", Rect2i(0, 528, 48, 48)]
+const IC_COFFRE_BIJOUX := ["Inside_C", Rect2i(48, 528, 48, 48)]
+const IC_SABLIER := ["Inside_C", Rect2i(144, 528, 48, 48)]
+const IC_CAISSE_POTIONS := ["Inside_C", Rect2i(240, 528, 48, 48)]
+const IC_CAISSE_ROULEAUX := ["Inside_C", Rect2i(288, 528, 48, 48)]
+const IC_CAISSE_PAPIERS := ["Inside_C", Rect2i(336, 528, 48, 48)]
+const IC_BOCAUX := ["Inside_C", Rect2i(144, 576, 48, 48)]
+const IC_POTION_BLEUE := ["Inside_C", Rect2i(192, 576, 48, 48)]
+const IC_POTION_VIOLETTE := ["Inside_C", Rect2i(240, 576, 48, 48)]
+const IC_POTION_VERTE := ["Inside_C", Rect2i(288, 576, 48, 48)]
+const IC_POTION_ROUGE := ["Inside_C", Rect2i(336, 576, 48, 48)]
+const IC_PENTACLE := ["Inside_C", Rect2i(96, 720, 48, 48)]
+const IC_BOULE_CRISTAL := ["Inside_C", Rect2i(144, 720, 48, 48)]
+const IC_VITRINE := ["Inside_C", Rect2i(192, 720, 48, 48)]
+const IC_BUSTE_COLLIER := ["Inside_C", Rect2i(240, 720, 48, 48)]
+const IC_COURONNE := ["Inside_C", Rect2i(288, 720, 48, 48)]
+const IC_ECRINS := ["Inside_C", Rect2i(336, 720, 48, 48)]
+const IC_AUTEL := ["Inside_C", Rect2i(384, 336, 144, 96)]
+const IC_LINGOTS_OR := ["Inside_C", Rect2i(432, 432, 48, 48)]
+const IC_OBELISQUE := ["Inside_C", Rect2i(384, 480, 48, 96)]
+const IC_STELE := ["Inside_C", Rect2i(432, 480, 48, 48)]
+const IC_STATUE_SOMBRE := ["Inside_C", Rect2i(480, 480, 48, 96)]
+const IC_STATUE_DRAGON := ["Inside_C", Rect2i(528, 480, 96, 96)]
+const IC_STATUE_DAME := ["Inside_C", Rect2i(432, 240, 48, 96)]
+const IC_STATUE_ANGE_OR := ["Inside_C", Rect2i(480, 240, 48, 96)]
+const IC_STATUE_MAGE := ["Inside_C", Rect2i(528, 240, 48, 96)]
+const IC_STATUE_CHEVALIER := ["Inside_C", Rect2i(576, 240, 48, 96)]
+const IC_CHAPEAU_SORCIER := ["Inside_C", Rect2i(624, 144, 48, 48)]
+const IC_ROBE_MAGE := ["Inside_C", Rect2i(576, 192, 48, 48)]
+const IC_ROBE_BLANCHE := ["Inside_C", Rect2i(624, 192, 48, 48)]
+const IC_ARMURE_VIOLETTE := ["Inside_C", Rect2i(480, 192, 48, 48)]
+const IC_ARMURE_ORNEE := ["Inside_C", Rect2i(528, 192, 48, 48)]
+const IB_ETAGERE_POTIONS := ["Inside_B", Rect2i(576, 144, 48, 96)]
+const IB_BIBLIO := ["Inside_B", Rect2i(624, 144, 48, 96)]
+const IB_BIBLIO_LARGE := ["Inside_B", Rect2i(672, 144, 96, 96)]
+const IB_LIT_BLEU := ["Inside_B", Rect2i(384, 240, 48, 96)]
+const IB_TRONE_PIERRE := ["Inside_B", Rect2i(288, 576, 48, 96)]
+const IB_TRONE_NOIR := ["Inside_B", Rect2i(336, 576, 48, 96)]
+const IB_MIROIR_CRANE := ["Inside_B", Rect2i(336, 672, 48, 96)]
+const IB_BLASON := ["Inside_B", Rect2i(96, 528, 48, 48)]
+const IB_BANNIERE_ROUGE := ["Inside_B", Rect2i(0, 480, 48, 96)]
+const IB_TABLE_ROUGE := ["Inside_B", Rect2i(144, 672, 48, 48)]
+const IB_TABLE_VIOLETTE := ["Inside_B", Rect2i(144, 720, 48, 48)]
+const C_STATUE_MAGE := ["Outside_C", Rect2i(48, 384, 48, 96)]
+const C_STATUE_PRIERE := ["Outside_C", Rect2i(96, 384, 48, 96)]
+const C_STATUE_DEMONE := ["Outside_C", Rect2i(144, 384, 48, 96)]
+const C_SQUELETTE := ["Outside_C", Rect2i(0, 144, 48, 48)]
+const C_CRANE := ["Outside_C", Rect2i(48, 144, 48, 48)]
+const C_ROCHERS := ["Outside_C", Rect2i(96, 144, 48, 48)]
+const C_COLONNE_BRISEE := ["Outside_C", Rect2i(48, 96, 48, 48)]
+const CROIX := Rect2i(672, 48, 48, 48)
+const C_FLECHE := ["Outside_C", Rect2i(576, 384, 96, 144)]   # a turret's pointed spire
+const BOULET := Rect2i(432, 0, 48, 48)
+const BOMBE := Rect2i(480, 0, 48, 48)
+const ICONE_ROULEAU := Rect2i(480, 352, 32, 32)
+const ICONE_POTION := Rect2i(0, 352, 32, 32)
+const ICONE_FLACON := Rect2i(96, 352, 32, 32)
+const ICONE_PAPIER := Rect2i(416, 352, 32, 32)
+const ICONE_POMME := Rect2i(288, 512, 32, 32)
+const ICONE_DIAMANT := Rect2i(384, 576, 32, 32)
+const ICONE_CRISTAL := Rect2i(416, 576, 32, 32)
+const ICONE_BOMBE := Rect2i(320, 416, 32, 32)
+const ICONE_PIOCHE := Rect2i(256, 416, 32, 32)
+const ICONE_COEUR := Rect2i(128, 160, 32, 32)
+const ICONE_CROIX := Rect2i(416, 416, 32, 32)
+const ICONE_OEUF := Rect2i(384, 512, 32, 32)
+const OR := Color(0.98, 0.8, 0.25)
 # Outside_A4: a rocky cliff (top autotile, face)
 const FALAISE_HAUT := Vector2i(576, 480)
 const FALAISE_MUR := Vector2i(576, 624)
@@ -244,6 +326,8 @@ const DESSINS: Dictionary = {
 	"Carriere de pierre": "_carriere",
 	"Tour de defense": "_tour",
 	"Marche": "_marche",
+	"Quartier general": "_qg",
+	"Nid de dragons": "_nid",
 	"Boucherie": {"taille": Vector2i(192, 192), "mur": MUR_PIERRE_MAUVE, "toit": TOIT_TUILES, "sol": SOL_PAVE,
 		"icone": ICONE_VIANDE, "fenetre_d": FENETRE_AUVENT,
 		"meubles": [[IC_VIANDE, Vector2i(0, 2)], [IB_PLAN_TRAVAIL, Vector2i(50, 58)], [IB_CUVE_VIANDE, Vector2i(96, 6)],
@@ -332,6 +416,134 @@ const DESSINS: Dictionary = {
 			[IB_TABLE, Vector2i(30, 86)], [IC_RATELIER_EPEES, Vector2i(120, 70)], [IB_TABOURET, Vector2i(4, 92)],
 			[IC_BOUCLIER, Vector2i(120, 116)], [IB_CAISSE, Vector2i(66, 118)]],
 		"chantier": [IB_PLANCHES], "decor": [MANNEQUIN]},
+	# Age of ether
+	"Parcheminerie": {"taille": Vector2i(192, 192), "mur": MUR_LATTES, "toit": TOIT_TUILES, "sol": SOL_PARQUET,
+		"icone": ICONE_ROULEAU, "fenetre_d": FENETRE_VOLETS,
+		"meubles": [[IC_TISSU, Vector2i(4, 4)], [IB_BIBLIO, Vector2i(96, -20)], [IB_TABLE_LONGUE, Vector2i(22, 62)],
+			[IC_PARCHEMIN, Vector2i(26, 50)], [IC_PLUME, Vector2i(66, 50)], [IC_CAISSE_ROULEAUX, Vector2i(48, 4)],
+			[IB_TABOURET, Vector2i(48, 108)], [IC_PAPIERS, Vector2i(2, 112)], [IC_ROULEAUX, Vector2i(96, 112)]],
+		"chantier": [IC_TISSU], "stock": [IC_CAISSE_ROULEAUX, IC_ROULEAUX], "decor": [IB_TONNEAU]},
+	"Eglise": {"taille": Vector2i(240, 288), "mur": MUR_PIERRE_BLANCHE, "toit": TOIT_ARDOISE, "sol": SOL_DALLES,
+		"sans_cour": true, "sans_stock": true, "murs": 5, "ciel": 2, "porte": PORTE_ARC,
+		"fenetre_g": B_VITRAIL, "fenetre_d": B_VITRAIL, "tapis": Rect2i(2, 2, 1, 4),
+		"exterieur": [[C_FLECHE, Vector2i(72, 0)]],
+		"meubles": [[IC_AUTEL, Vector2i(48, 2)], [IB_BANC, Vector2i(34, 104)], [IB_BANC, Vector2i(158, 104)],
+			[IC_STATUE_ANGE_OR, Vector2i(2, -18)], [IC_STATUE_ANGE_OR, Vector2i(190, -18)], [IB_BANC, Vector2i(34, 144)],
+			[IB_BANC, Vector2i(158, 144)], [IB_BANC, Vector2i(34, 184)], [IB_BANC, Vector2i(158, 184)]]},
+	"Laboratoire": {"taille": Vector2i(144, 192), "mur": MUR_PIERRE_MAUVE, "toit": TOIT_TUILES, "sol": SOL_DAMIER,
+		"icone": ICONE_POTION,
+		"meubles": [[IB_ETAGERE_POTIONS, Vector2i(2, -20)], [IB_TABLE, Vector2i(26, 62)], [IC_POTION_ROUGE, Vector2i(26, 48)],
+			[IB_ETAGERE_BOUTEILLES, Vector2i(46, 4)], [IC_CAISSE_POTIONS, Vector2i(2, 112)], [IC_BOCAUX, Vector2i(46, 112)]],
+		"chantier": [IB_CAISSES], "stock": [IC_POTION_ROUGE, IC_CAISSE_POTIONS], "decor": [IB_JARRE]},
+	"Laboratoire d'ether": {"taille": Vector2i(264, 192), "mur": MUR_GLACE, "toit": TOIT_GLACE, "sol": SOL_DALLES,
+		"icone": ICONE_CRISTAL, "fenetre_g": FENETRE_GRANDE, "fenetre_d": FENETRE_GRANDE,
+		"meubles": [[IB_ETAGERE_POTIONS, Vector2i(0, -20)], [IC_BOULE_CRISTAL, Vector2i(56, 6)], [IB_TABLE_LONGUE, Vector2i(56, 62)],
+			[IC_BOCAUX, Vector2i(62, 50)], [IC_POTION_BLEUE, Vector2i(102, 50)], [IB_BIBLIO, Vector2i(168, -20)],
+			[IC_SABLIER, Vector2i(110, 6)], [IC_POTION_VIOLETTE, Vector2i(120, 112)], [IC_CAISSE_POTIONS, Vector2i(6, 112)],
+			[IB_BAQUET_EAU, Vector2i(166, 108)]],
+		"chantier": [IB_CAISSES], "stock": [IC_POTION_BLEUE, IC_BOCAUX], "decor": [IB_JARRE]},
+	"Guilde de magie": {"taille": Vector2i(384, 192), "mur": MUR_BLOCS, "toit": TOIT_ARDOISE, "sol": SOL_PARQUET,
+		"fenetre_g": FENETRE_ARC, "fenetre_d": FENETRE_ARC,
+		"meubles": [[IB_BIBLIO_LARGE, Vector2i(0, -20)], [IC_PENTACLE, Vector2i(144, 72)], [IC_STATUE_MAGE, Vector2i(144, -20)],
+			[IB_BIBLIO, Vector2i(240, -20)], [IC_BOULE_CRISTAL, Vector2i(96, 60)], [IC_CHAPEAU_SORCIER, Vector2i(288, 4)],
+			[IC_LIVRE_OUVERT, Vector2i(200, 60)], [IB_TABLE_LONGUE, Vector2i(10, 112)], [IC_GRIMOIRE, Vector2i(30, 100)],
+			[IC_ROBE_MAGE, Vector2i(240, 108)], [IC_ROBE_BLANCHE, Vector2i(288, 108)], [IB_TABOURET, Vector2i(120, 116)]],
+		"chantier": [IC_CAISSE_ROULEAUX], "stock": [IC_CHAPEAU_SORCIER, IC_ROBE_MAGE], "decor": [C_STATUE_MAGE]},
+	"Necropole": {"taille": Vector2i(288, 288), "mur": MUR_PIERRE_SOMBRE, "toit": TOIT_GRIS, "sol": SOL_DALLES,
+		"sans_cour": true, "devant": 72, "porte": PORTE_ARC, "fenetre_g": FENETRE_ARC, "fenetre_d": FENETRE_ARC,
+		"meubles": [[IB_TRONE_NOIR, Vector2i(120, -20)], [IC_STATUE_SOMBRE, Vector2i(48, -20)], [IC_STATUE_SOMBRE, Vector2i(192, -20)],
+			[IC_PENTACLE, Vector2i(120, 84)], [IC_OBELISQUE, Vector2i(2, -20)], [IB_MIROIR_CRANE, Vector2i(238, -20)],
+			[C_CRANE, Vector2i(60, 96)], [C_SQUELETTE, Vector2i(190, 104)], [IC_GRIMOIRE, Vector2i(20, 140)],
+			[IB_CAISSES, Vector2i(230, 140)]],
+		"exterieur": [[IC_STELE, Vector2i(8, 232)], [CROIX, Vector2i(56, 230)], [IC_OBELISQUE, Vector2i(232, 188)],
+			[CROIX, Vector2i(186, 232)]],
+		"chantier": [[IB_ROCHERS, Vector2i(20, 232)], [IB_CAISSES, Vector2i(220, 232)]],
+		"stock": [[C_SQUELETTE, Vector2i(96, 236)], [C_CRANE, Vector2i(150, 240)]], "decor": [[C_CRANE, Vector2i(96, 240)]]},
+	"Ecole aquavitae": {"taille": Vector2i(288, 240), "mur": MUR_CREPI, "toit": TOIT_TUILES, "sol": SOL_DALLES,
+		"icone": ICONE_COEUR, "fenetre_g": FENETRE_FLEURS, "fenetre_d": FENETRE_FLEURS,
+		"meubles": [[IB_BAQUET_EAU, Vector2i(96, 72)], [IB_LIT_BLEU, Vector2i(0, -20)], [IB_LIT_BLEU, Vector2i(48, -20)],
+			[IC_STATUE_DAME, Vector2i(96, -20)], [IB_BIBLIO, Vector2i(144, -20)], [IB_ETAGERE_POTIONS, Vector2i(192, -20)],
+			[IB_TABLE_LONGUE, Vector2i(130, 100)], [IC_LIVRE_OUVERT, Vector2i(140, 88)], [IC_POTION_ROUGE, Vector2i(180, 88)],
+			[IB_BANC, Vector2i(18, 140)], [IB_BANC, Vector2i(66, 140)], [IC_BOCAUX, Vector2i(186, 150)]],
+		"chantier": [IB_CAISSES], "stock": [IC_POTION_ROUGE, IC_BOCAUX], "decor": [PUITS]},
+	# Golden age
+	"Papeterie": {"taille": Vector2i(192, 192), "mur": MUR_ENDUIT_BLANC, "toit": TOIT_VERT, "sol": SOL_LATTES,
+		"icone": ICONE_PAPIER, "fenetre_d": FENETRE_GRANDE,
+		"meubles": [[IB_CUVE, Vector2i(0, 4)], [IB_BAQUET_EAU, Vector2i(48, 4)], [IB_TABLE_LONGUE, Vector2i(22, 62)],
+			[IC_PAPIERS, Vector2i(28, 50)], [IC_PAPIER, Vector2i(68, 52)], [IC_CAISSE_PAPIERS, Vector2i(96, 4)],
+			[IB_SEAU, Vector2i(2, 112)], [IC_PARCHEMIN, Vector2i(52, 112)], [IB_CAISSE, Vector2i(96, 112)]],
+		"chantier": [IB_PLANCHES], "stock": [IC_CAISSE_PAPIERS, IC_PAPIERS], "decor": [IB_SEAU]},
+	"Cidrerie": {"taille": Vector2i(216, 216), "mur": MUR_BRIQUE_JAUNE, "toit": TOIT_VERT, "sol": SOL_LATTES,
+		"icone": ICONE_POMME, "fenetre_d": FENETRE_FLEURS, "cour_gauche": true,
+		"meubles": [[IC_PANIER_POMMES, Vector2i(4, 62)], [IC_TONNEAU_GRAND, Vector2i(0, 4)], [IC_TONNEAU_GRAND, Vector2i(48, 4)],
+			[IB_CAISSE_POMMES, Vector2i(52, 62)], [IC_TONNEAU_ROBINET, Vector2i(116, 4)], [IB_TABLE, Vector2i(112, 70)],
+			[IC_CHOPES, Vector2i(112, 58)], [IB_TONNEAU, Vector2i(4, 124)], [IC_PANIER_POMMES, Vector2i(60, 128)],
+			[IB_TONNEAU, Vector2i(116, 128)]],
+		"chantier": [IB_CAISSE_POMMES], "stock": [IC_TONNEAU_GRAND, IB_TONNEAU], "decor": [ARBRE]},
+	"Bijouterie": {"taille": Vector2i(240, 192), "mur": MUR_ENDUIT_BLANC, "toit": TOIT_MULTICOLORE, "sol": SOL_PARQUET,
+		"icone": ICONE_DIAMANT, "fenetre_g": FENETRE_FLEURS, "fenetre_d": FENETRE_GRANDE,
+		"meubles": [[IC_VITRINE, Vector2i(0, 4)], [IB_TABLE_ROUGE, Vector2i(60, 66)], [IC_BUSTE_COLLIER, Vector2i(48, 4)],
+			[IC_ECRINS, Vector2i(60, 54)], [IB_MIROIR, Vector2i(96, -20)], [IC_COFFRE_BIJOUX, Vector2i(144, 4)],
+			[IC_COURONNE, Vector2i(120, 64)], [IC_LINGOTS_OR, Vector2i(8, 112)], [IB_TABOURET, Vector2i(70, 114)],
+			[IC_COFFRE_OR, Vector2i(144, 112)]],
+		"chantier": [IB_CAISSES], "stock": [IC_COFFRE_BIJOUX, IC_ECRINS], "decor": [IB_JARRE]},
+	"Arsenal": {"taille": Vector2i(240, 240), "mur": MUR_BRIQUE, "toit": TOIT_ARDOISE, "sol": SOL_PAVE,
+		"icone": ICONE_BOMBE, "fenetre_g": FENETRE_PETITE, "fenetre_d": FENETRE_PETITE,
+		"meubles": [[IB_TONNEAU, Vector2i(0, 4)], [IB_TONNEAU, Vector2i(40, 4)], [BOMBE, Vector2i(96, 4)],
+			[BOULET, Vector2i(144, 4)], [IB_TABLE_LONGUE, Vector2i(48, 72)], [IC_LANCES, Vector2i(48, 60)],
+			[IC_ENCLUME, Vector2i(0, 72)], [IB_CAISSES, Vector2i(144, 72)], [IC_BOUCLIER, Vector2i(8, 132)],
+			[BOMBE, Vector2i(82, 136)], [IB_CAISSE, Vector2i(148, 132)]],
+		"chantier": [IB_CAISSES], "stock": [BOMBE, IB_CAISSES], "decor": [BOULET]},
+	"Atelier tectonique": {"taille": Vector2i(336, 288), "mur": MUR_BLOCS, "toit": TOIT_GRIS, "sol": SOL_DALLES,
+		"icone": ICONE_PIOCHE, "murs": 5, "fenetre_g": FENETRE_GRANDE, "fenetre_d": FENETRE_GRANDE,
+		"meubles": [[C_ROCHERS, Vector2i(0, 4)], [IB_ROCHERS, Vector2i(48, 4)], [IC_STATUE_CHEVALIER, Vector2i(120, -20)],
+			[IC_ENCLUME, Vector2i(192, 10)], [IC_OUTILS, Vector2i(240, 10)], [IB_TABLE_LONGUE, Vector2i(60, 96)],
+			[IB_ROCHERS_BRUNS, Vector2i(200, 92)], [C_COLONNE_BRISEE, Vector2i(4, 96)], [IB_CAISSES, Vector2i(240, 96)],
+			[IC_STATUE_CHEVALIER, Vector2i(120, 130)], [IB_ROCHERS, Vector2i(30, 170)], [IB_CAISSE, Vector2i(200, 176)]],
+		"chantier": [IB_ROCHERS], "stock": [C_STATUE_CHEVALIER, IB_ROCHERS], "decor": [C_ROCHERS]},
+	"Guilde du chaos": {"taille": Vector2i(384, 240), "mur": MUR_PIERRE_SOMBRE, "toit": TOIT_ARDOISE, "sol": SOL_DALLES,
+		"fenetre_g": FENETRE_ARC, "fenetre_d": FENETRE_ARC,
+		"meubles": [[IB_TRONE_NOIR, Vector2i(144, -20)], [IC_STATUE_DRAGON, Vector2i(0, -20)], [IC_PENTACLE, Vector2i(144, 92)],
+			[IB_MIROIR_CRANE, Vector2i(240, -20)], [C_BANNIERE, Vector2i(96, -20)], [IC_ARMURE_VIOLETTE, Vector2i(288, 4)],
+			[C_CRANE, Vector2i(60, 100)], [IC_GRIMOIRE, Vector2i(250, 100)], [C_SQUELETTE, Vector2i(20, 150)],
+			[IB_TABLE_VIOLETTE, Vector2i(200, 150)], [IC_STATUE_SOMBRE, Vector2i(288, 110)]],
+		"chantier": [IB_CAISSES], "stock": [IC_ARMURE_VIOLETTE, IC_GRIMOIRE], "decor": [C_STATUE_DEMONE]},
+	"Guilde de l'ordre": {"taille": Vector2i(384, 240), "mur": MUR_PIERRE_BLANCHE, "toit": TOIT_OR, "sol": SOL_DAMIER,
+		"fenetre_g": B_VITRAIL, "fenetre_d": B_VITRAIL,
+		"meubles": [[IC_STATUE_ANGE_OR, Vector2i(0, -20)], [IB_TRONE_PIERRE, Vector2i(144, -20)], [IC_STATUE_ANGE_OR, Vector2i(288, -20)],
+			[C_BANNIERE_BLEUE, Vector2i(96, -20)], [C_BANNIERE_BLEUE, Vector2i(192, -20)], [IC_ARMURE_ORNEE, Vector2i(240, 4)],
+			[IB_TABLE_LONGUE, Vector2i(120, 104)], [IC_LIVRE_OUVERT, Vector2i(140, 92)], [IC_EPEES, Vector2i(48, 60)],
+			[IC_ARMURE, Vector2i(20, 140)], [IC_BOUCLIER, Vector2i(288, 140)]],
+		"chantier": [IB_CAISSES], "stock": [IC_ARMURE_ORNEE, IC_EPEES], "decor": [C_STATUE_PRIERE]},
+	"Laboratoire d'elixirs": {"taille": Vector2i(240, 240), "mur": MUR_PIERRE_MAUVE, "toit": TOIT_VERT, "sol": SOL_BRIQUES,
+		"icone": ICONE_FLACON, "fenetre_g": FENETRE_VOLETS, "fenetre_d": FENETRE_VOLETS,
+		"meubles": [[IB_ETAGERE_POTIONS, Vector2i(0, -20)], [IC_MARMITE, Vector2i(96, 8)], [IB_ETAGERE_BOUTEILLES, Vector2i(48, 4)],
+			[IB_TABLE_LONGUE, Vector2i(48, 84)], [IC_POTION_VERTE, Vector2i(56, 72)], [IC_POTION_VIOLETTE, Vector2i(92, 72)],
+			[IB_ETAGERE_POTIONS, Vector2i(144, -20)], [IC_BOCAUX, Vector2i(0, 92)], [IC_CAISSE_POTIONS, Vector2i(150, 100)],
+			[IC_POTION_ROUGE, Vector2i(20, 150)], [IB_TABOURET, Vector2i(90, 144)]],
+		"chantier": [IB_CAISSES], "stock": [IC_POTION_VERTE, IC_CAISSE_POTIONS], "decor": [IB_JARRE]},
+	# Imperial era
+	"Forge imperiale": {"taille": Vector2i(192, 240), "mur": MUR_BLOCS, "toit": TOIT_OR, "sol": SOL_DALLES,
+		"enseigne": ENS_EPEE, "fenetre_d": FENETRE_GRANDE,
+		"meubles": [[IB_FOUR, Vector2i(0, -20)], [IC_ENCLUME_EPEE, Vector2i(48, 74)], [IC_LINGOTS_OR, Vector2i(48, 4)],
+			[IC_BAC_EAU, Vector2i(96, 4)], [IC_CHARBON, Vector2i(96, 64)], [IC_PANOPLIE_EPEES, Vector2i(2, 92)],
+			[IC_EPEES, Vector2i(50, 124)], [IB_BLASON, Vector2i(96, 118)], [IC_ENCLUME, Vector2i(52, 166)]],
+		"chantier": [IC_LINGOTS_OR], "stock": [IC_PANOPLIE_EPEES, IC_EPEES_CROISEES], "decor": [SEAU_EAU]},
+	"Armurerie imperiale": {"taille": Vector2i(216, 192), "mur": MUR_PIERRE_BLANCHE, "toit": TOIT_OR, "sol": SOL_DAMIER,
+		"enseigne": ENS_ARMURE, "fenetre_d": FENETRE_GRANDE,
+		"meubles": [[IC_ARMURE_OR, Vector2i(0, 2)], [IC_ARMURE_ORNEE, Vector2i(48, 2)], [IB_BANNIERE_ROUGE, Vector2i(96, -20)],
+			[IB_TABLE_LONGUE, Vector2i(14, 66)], [IC_CASQUE_OR, Vector2i(24, 54)], [IB_BLASON, Vector2i(116, 4)],
+			[IC_BOUCLIER_ROUGE, Vector2i(116, 60)], [IC_HEAUME, Vector2i(62, 54)], [IC_ARMURE_OR, Vector2i(2, 112)],
+			[IB_CAISSE, Vector2i(112, 112)]],
+		"chantier": [IB_CAISSES], "stock": [IC_ARMURE_OR, IB_BLASON], "decor": [IB_TONNEAU]},
+	"Caserne": {"taille": Vector2i(144, 288), "mur": MUR_BRIQUE_JAUNE, "toit": TOIT_TUILES, "sol": SOL_LATTES,
+		"sans_cour": true, "sans_stock": true, "murs": 7, "sans_fenetres": true, "enseigne": ENS_BOUCLIER,
+		"meubles": [[IB_LIT, Vector2i(0, -20)], [IB_LIT_2, Vector2i(48, -20)], [IB_PAILLASSE, Vector2i(96, -20)],
+			[IC_RATELIER_EPEES, Vector2i(2, 92)], [IC_ARMURE, Vector2i(48, 92)], [IC_PANOPLIE_LANCES, Vector2i(94, 70)],
+			[IB_TABLE, Vector2i(46, 150)], [IB_TABOURET, Vector2i(4, 160)], [IC_BOUCLIER, Vector2i(94, 170)],
+			[IB_CAISSE, Vector2i(48, 204)]],
+		"exterieur": [[FENETRE_PETITE, Vector2i(12, 118)], [FENETRE_PETITE, Vector2i(84, 118)],
+			[IB_BLASON, Vector2i(2, 228)], [IB_BLASON, Vector2i(94, 228)]]},
 }
 
 static var _feuilles: Dictionary = {}
@@ -460,6 +672,10 @@ static func _dessiner(dessin: Variant, e: int, n: int) -> Image:
 			return _tour(e, n)
 		"_marche":
 			return _marche(e, n)
+		"_qg":
+			return _qg(e, n)
+		"_nid":
+			return _nid(e, n)
 		_:
 			return _scierie(e, n)
 
@@ -574,9 +790,13 @@ static func _meubles(c: Image, origine: Vector2i, liste: Array, nombre: int, dan
 		_objet(c, liste[i][0], origine + Vector2i(liste[i][1]), dans)
 
 
-## An object's height in pixels
+## An object's height and width in pixels
 static func _hauteur(obj: Variant) -> int:
 	return (obj as Rect2i).size.y if obj is Rect2i else (obj[1] as Rect2i).size.y
+
+
+static func _largeur(obj: Variant) -> int:
+	return (obj as Rect2i).size.x if obj is Rect2i else (obj[1] as Rect2i).size.x
 
 
 ## An object: a Rect2i of Outside_B, or [sheet, Rect2i]
@@ -606,17 +826,24 @@ static func _plancher(c: Image, bloc: Vector2i, r: Rect2i, feuille: String = "In
 ## A blank sign with an IconSet symbol burnt into it (its white glyph, dark)
 static func _enseigne_icone(c: Image, icone: Rect2i, pos: Vector2i) -> void:
 	_tuile(c, ENS_VIDE, pos)
+	_glyphe(c, icone, pos + Vector2i(13, 7), Color(0.24, 0.13, 0.05), 22)
+
+
+## An IconSet symbol's white glyph alone, in `couleur`, `cote` pixels wide;
+## its light shades keep a little relief
+static func _glyphe(c: Image, icone: Rect2i, pos: Vector2i, couleur: Color, cote: int) -> void:
 	var g: Image = _feuilles["IconSet"].get_region(icone)
 	for y in range(g.get_height()):
 		for x in range(g.get_width()):
 			var p: Color = g.get_pixel(x, y)
 			var blanc: float = minf(p.r, minf(p.g, p.b))
 			if blanc > 0.72 and p.a > 0.5:
-				g.set_pixel(x, y, Color(0.24, 0.13, 0.05, clampf((blanc - 0.72) / 0.2, 0.0, 1.0)))
+				var k: float = lerpf(0.75, 1.0, clampf((blanc - 0.72) / 0.28, 0.0, 1.0))
+				g.set_pixel(x, y, Color(couleur.r * k, couleur.g * k, couleur.b * k, clampf((blanc - 0.72) / 0.2, 0.0, 1.0)))
 			else:
 				g.set_pixel(x, y, Color(0, 0, 0, 0))
-	g.resize(22, 22, Image.INTERPOLATE_LANCZOS)
-	c.blend_rect(g, Rect2i(0, 0, 22, 22), pos + Vector2i(13, 7))
+	g.resize(cote, cote, Image.INTERPOLATE_LANCZOS)
+	c.blend_rect(g, Rect2i(0, 0, cote, cote), pos)
 
 
 ## A shop or workshop from its description: a house on the canvas's width
@@ -631,50 +858,74 @@ static func _boutique(e: int, n: int, d: Dictionary) -> Image:
 	var fini: int = n - 1 if d.get("sans_stock", false) else n - 2
 	var t: float = _t(e, fini)
 	var gauche: bool = bool(d.get("cour_gauche", false))
-	var x0: int = T if gauche else 0
-	var largeur: int = taille.x - T
-	var bas: int = taille.y
-	var murs: int = 4
+	var sans_cour: bool = bool(d.get("sans_cour", false))
+	var x0: int = 0 if sans_cour or not gauche else T
+	var largeur: int = taille.x if sans_cour else taille.x - T
+	var bas: int = taille.y - int(d.get("devant", 0))
+	var murs: int = int(d.get("murs", 4))
 	var toit: int = (bas - murs * Q - int(d.get("ciel", 1)) * Q) / Q   # some sky above
 	var haut: int = bas - (toit + murs) * Q
 	var cour_x: int = 0 if gauche else taille.x - T
 	var maison := Rect2i(x0, haut, largeur, bas - haut)
 	if t < 1.0:
 		_plancher(c, d.sol, maison)
+		if d.has("tapis"):   # tiles of the canvas
+			var r: Rect2i = d.tapis
+			var cellules: Dictionary = {}
+			for y in range(r.position.y, r.end.y):
+				for x in range(r.position.x, r.end.x):
+					cellules[Vector2i(x, y)] = true
+			_autotuile(c, TAPIS_ROUGE, cellules, false, Vector2i.ZERO, "Inside_A2", false)
 		var liste: Array = d.get("meubles", [])
 		_meubles(c, maison.position, liste, maxi(1, _parmi(t, 0.0, 0.45, liste.size())), maison)
 	_chantier(c, maison, toit, murs, d.mur, d.toit, t)
+	var cour := func(item: Variant) -> Vector2i:   # an item standing in the yard
+		return Vector2i(cour_x, bas - _hauteur(item) - 2)
 	if e >= fini:
-		var porte_x: int = x0 + largeur / 2 - Q
-		_tuile(c, PORTE_BOIS, Vector2i(porte_x, bas - 50))
-		var fg: Rect2i = d.get("fenetre_g", FENETRE_PETITE)
-		var fd: Rect2i = d.get("fenetre_d", FENETRE_PETITE)
-		if largeur >= 4 * T - Q:   # room for a window each side of the door
-			_tuile(c, fg, Vector2i(x0 + 6, bas - 82))
-			_tuile(c, fd, Vector2i(x0 + largeur - T - 6, bas - 82))
-		elif largeur >= 3 * T:
-			_tuile(c, fd, Vector2i(x0 + largeur - T - 2, bas - 82))
+		var porte: Variant = d.get("porte", PORTE_BOIS)
+		var porte_x: int = x0 + largeur / 2 - _largeur(porte) / 2
+		var porte_haut: int = bas - _hauteur(porte) - 2
+		_objet(c, porte, Vector2i(porte_x, porte_haut))
+		if not d.get("sans_fenetres", false):
+			var fg: Variant = d.get("fenetre_g", FENETRE_PETITE)
+			var fd: Variant = d.get("fenetre_d", FENETRE_PETITE)
+			if largeur >= 4 * T - Q:   # room for a window each side of the door
+				_objet(c, fg, Vector2i(x0 + 6, bas - 42 - _hauteur(fg)))
+				_objet(c, fd, Vector2i(x0 + largeur - _largeur(fd) - 6, bas - 42 - _hauteur(fd)))
+			elif largeur >= 3 * T:
+				_objet(c, fd, Vector2i(x0 + largeur - _largeur(fd) - 2, bas - 42 - _hauteur(fd)))
+		var enseigne := Vector2i(x0 + largeur / 2 - Q, porte_haut - 42)
 		if d.has("enseigne"):
-			_tuile(c, d.enseigne, Vector2i(porte_x, bas - 4 * Q + 4))
+			_tuile(c, d.enseigne, enseigne)
 		elif d.has("icone"):
-			_enseigne_icone(c, d.icone, Vector2i(porte_x, bas - 4 * Q + 4))
+			_enseigne_icone(c, d.icone, enseigne)
+		if d.has("symbole"):   # gilt on the roof's ridge
+			_glyphe(c, d.symbole, Vector2i(x0 + largeur / 2 - 18, haut - 30), OR, 36)
 		for item in d.get("exterieur", []):
 			_objet(c, item[0], Vector2i(x0, 0) + Vector2i(item[1]))
 		if e == fini:
 			for item in d.get("decor", []):
-				_objet(c, item, Vector2i(cour_x, bas - _hauteur(item) - 2))
+				_poser(c, item, cour)
 	else:
 		for item in d.get("chantier", []):
-			_objet(c, item, Vector2i(cour_x, bas - _hauteur(item) - 2))
+			_poser(c, item, cour)
 	if e > fini:
 		# the goods: in the yard, then before the house's far corner
 		var stock: Array = d.get("stock", [])
 		if stock.size() > 0:
-			_objet(c, stock[0], Vector2i(cour_x, bas - _hauteur(stock[0]) - 2))
+			_poser(c, stock[0], cour)
 		if stock.size() > 1:
 			var coin_x: int = x0 + largeur - T - 2 if gauche else x0 + 2
-			_objet(c, stock[1], Vector2i(coin_x, bas - _hauteur(stock[1]) + 4))
+			_poser(c, stock[1], func(item: Variant) -> Vector2i: return Vector2i(coin_x, bas - _hauteur(item) + 4))
 	return c
+
+
+## An item where it says ([object, position]), or where `defaut` puts it
+static func _poser(c: Image, item: Variant, defaut: Callable) -> void:
+	if item is Array and item.size() == 2 and item[1] is Vector2i:
+		_objet(c, item[0], item[1])
+	else:
+		_objet(c, item, defaut.call(item))
 
 
 ## Livestock farm, 4x4 tiles: a log barn on the right (straw, hay and
@@ -909,6 +1160,47 @@ static func _marche(e: int, n: int) -> Image:
 	_meubles(c, Vector2i.ZERO, biens, 2 + _parmi(t, 0.0, 1.0, biens.size() - 2))
 	if e >= fini:
 		_tuile(c, PUITS, Vector2i(2 * T + Q, 4 * T + Q))
+	return c
+
+
+## Imperial headquarters, 6x4.5 tiles: the great red command tent on a
+## paved square between banners and guards' statues; its single other row
+## (a conscription ready) arms the square with spears, swords and crates.
+static func _qg(e: int, n: int) -> Image:
+	var W: int = 6 * T
+	var H: int = 4 * T + Q
+	var c := Image.create(W, H, false, Image.FORMAT_RGBA8)
+	var paves: Dictionary = {}
+	for y in range(1, 5):
+		for x in range(6):
+			paves[Vector2i(x, y)] = true
+	_autotuile(c, PAVES, paves, false, Vector2i(0, -Q), "Outside_A2", false)
+	_objet(c, C_BANNIERE, Vector2i(26, 12))
+	_objet(c, C_BANNIERE, Vector2i(W - 74, 12))
+	_tuile(c, TENTE_ROUGE, Vector2i(T + Q, 0))
+	_objet(c, C_STATUE_CHEVALIER, Vector2i(14, H - 100))
+	_objet(c, C_STATUE_CHEVALIER, Vector2i(W - 62, H - 100))
+	if e >= n - 1 and n > 1:
+		_objet(c, IC_PANOPLIE_LANCES, Vector2i(T + 8, H - 100))
+		_objet(c, IC_PANOPLIE_EPEES, Vector2i(W - T - 56, H - 100))
+		_objet(c, IB_CAISSES, Vector2i(2 * T + 4, H - T - 2))
+		_objet(c, IB_BLASON, Vector2i(3 * T + 2, H - T - 2))
+	return c
+
+
+## Dragon nest, 3x3 tiles: stones gathered, then a bed of hay in a ring of
+## rocks under a dragon's statue; its speckled egg when there is one.
+static func _nid(e: int, n: int) -> Image:
+	var c := Image.create(3 * T, 3 * T, false, Image.FORMAT_RGBA8)
+	var fini: int = n - 2
+	var t: float = _t(e, fini)
+	if e >= fini:
+		_objet(c, IC_STATUE_DRAGON, Vector2i(24, -8))
+	_meubles(c, Vector2i.ZERO, [[IB_ROCHERS, Vector2i(0, 86)], [IB_ROCHERS_BRUNS, Vector2i(96, 86)], [C_ROCHERS, Vector2i(0, 40)],
+		[ROCHER, Vector2i(96, 40)], [FOIN, Vector2i(48, 82)], [C_CRANE, Vector2i(100, 104)]], _parmi(t, 0.0, 1.0, 6))
+	if e > fini:
+		_glyphe(c, ICONE_OEUF, Vector2i(53, 72), Color(0.25, 0.16, 0.08), 40)   # its shadow
+		_glyphe(c, ICONE_OEUF, Vector2i(51, 69), Color(1.0, 0.96, 0.86), 40)
 	return c
 
 
