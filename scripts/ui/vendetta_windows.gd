@@ -96,7 +96,6 @@ var scroll_castle_res: int = 0
 var scroll_craft: int = 0
 var _craft_batiment: int = 0   # the building scroll_craft belongs to (instance id)
 var scroll_skills: int = 0
-var scroll_bestiary: int = 0
 
 var skills_sort_mode: int:  # CompetencesTri: 0 = none, 1 = name, 2 = value
 	get:
@@ -500,7 +499,6 @@ func is_window_visible(win_idx: int) -> bool:
 		2: return info_btn_on[2]
 		3: return info_btn_on[3]
 		4: return info_btn_on[4] and p.alive
-		5: return info_btn_on[5]
 		6: return info_btn_on[6]
 		7: return info_btn_on[8] and not sim.objectives.is_empty()
 	return false
@@ -540,9 +538,9 @@ func cancel_confirmation() -> void:
 
 
 func _visible_order() -> Array[int]:
-	## Exact Z/draw order from ClsInterface.Afficher: 4, 0, 1, 2, 3, 5, 6, 7
+	## Exact Z/draw order from ClsInterface.Afficher: 4, 0, 1, 2, 3, 6, 7 (5 bestiary removed)
 	var out: Array[int] = []
-	for wi in [4, 0, 1, 2, 3, 5, 6, 7]:
+	for wi in [4, 0, 1, 2, 3, 6, 7]:
 		if is_window_visible(wi):
 			out.append(wi)
 	return out
@@ -648,8 +646,6 @@ func handle_mouse_wheel(mpos: Vector2, dir: int) -> bool:
 		scroll_castle_res = scroll_res
 	if is_window_visible(3):
 		scroll_skills = clampi(scroll_skills - dir, 0, maxi(0, _tab_comp().size() - 1 - COMPETENCES_LIGNES))
-	if is_window_visible(5):
-		scroll_bestiary = clampi(scroll_bestiary - dir, 0, maxi(0, _max_defilement_bestiaire()))
 	return true
 
 
@@ -755,7 +751,6 @@ func handle_mouse_button(mpos: Vector2, btn: int, pressed: bool, ctrl: bool, shi
 			1: _click_win_resources(lp, btn, ctrl, p)
 			3: _click_win_skills(lp, btn, p)
 			4: _click_win_inventory(lp, btn, ctrl, p)
-			5: _click_win_bestiary(lp, btn, p)
 			6: _click_win_map(lp, btn, pressed, p)
 		return {"consumed": true, "action": ""}
 
@@ -971,10 +966,6 @@ func _click_win_skills(lp: Vector2, btn: int, p: VendettaCharacter) -> void:
 					scroll_skills = 0
 			return
 	scroll_skills = _click_scrollbar(lp, btn, scroll_skills, maxi(0, _tab_comp().size() - 1 - COMPETENCES_LIGNES))
-
-
-func _click_win_bestiary(lp: Vector2, btn: int, _p: VendettaCharacter) -> void:
-	scroll_bestiary = _click_scrollbar(lp, btn, scroll_bestiary, maxi(0, _max_defilement_bestiaire()))
 
 
 ## Window 4: inventory, house inventory (Bascule) and equipment slots
@@ -1771,7 +1762,6 @@ func _draw_window(canvas: CanvasItem, font: Font, wi: int, wp: Vector2, p: Vende
 		2: _draw_win_character(canvas, font, wp, p)
 		3: _draw_win_skills(canvas, font, wp, p)
 		4: _draw_win_inventory(canvas, font, wp, p)
-		5: _draw_win_bestiary(canvas, font, wp, p)
 		6: _draw_win_map(canvas, font, wp, p)
 		7: _draw_win_objectives(canvas, font, wp)
 
@@ -2730,35 +2720,6 @@ func _draw_win_inventory(canvas: CanvasItem, font: Font, wp: Vector2, p: Vendett
 					_texte_ombre(canvas, font, sp + Vector2(0.0, 20.0), "%ds" % cd, HORIZONTAL_ALIGNMENT_CENTER, 32.0, 10, Color(1.0, 0.92, 0.30))
 			if cnt > 1:
 				_texte_ombre(canvas, font, sp + Vector2(1.0, 29.0), "x%d" % cnt, HORIZONTAL_ALIGNMENT_RIGHT, 29.0, 9, Color.WHITE)
-
-
-const BESTIAIRE_LIGNES: int = 15   # BestiaireNombreLignes (rows 0..15)
-
-
-## Afficher_InfosBestiaire: the races in alphabetical order (NomMPluriel);
-## the scroll offset counts every race, met or not, and the scroll range is
-## Nombre_de_lignes_du_bestiaire - 1 - 15 (so the buttons always show)
-func _draw_win_bestiary(canvas: CanvasItem, font: Font, wp: Vector2, p: VendettaCharacter) -> void:
-	if _tex_defaut != null: canvas.draw_texture(_tex_defaut, wp)
-	_draw_chrome(canvas, font, wp, GameDB.tr_iface("TitreFenetreBestiaire", "Bestiaire"))
-	var alpha: Array[int] = DocumentsStastistiques._bestiaire_ordre_alpha()
-	var x: int = 0
-	for i in range(alpha.size()):
-		var r: int = alpha[i]
-		var n: int = p.get_bestiaire(r)
-		if n > 0 and i >= scroll_bestiary:
-			var ry: float = 86.0 + float(x * 16)
-			var nom: String = str(GameDB.races[r].get("name_m_plural" if n >= 2 else "name_m", ""))   # Race_Nom(.., False, n >= 2)
-			canvas.draw_string(font, wp + Vector2(32.0, ry + 12.0), nom + " :", HORIZONTAL_ALIGNMENT_LEFT, 155, 11, COL_INK)
-			canvas.draw_string(font, wp + Vector2(32.0 + 160.0, ry + 12.0), str(n), HORIZONTAL_ALIGNMENT_LEFT, 50, 11, COL_INK)
-			x += 1
-			if x > BESTIAIRE_LIGNES:
-				break
-	_draw_scrollbar(canvas, wp, scroll_bestiary, _max_defilement_bestiaire())
-
-
-func _max_defilement_bestiaire() -> int:
-	return GameDB.races.size() - 1 - BESTIAIRE_LIGNES
 
 
 static func _map_resource_color(res_type: int) -> Color:

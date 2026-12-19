@@ -97,7 +97,7 @@ func _launch_configured_game() -> void:
 			if sdata.is_empty() or not sim.from_save_dict(sdata):
 				_erreur_fatale("Le fichier de monde " + GameConfig.save_name + " est invalide")
 				return
-			nom_sauvegarde = GameConfig.save_name
+			nom_sauvegarde = "" if est_sauvegarde_automatique(GameConfig.save_name) else GameConfig.save_name
 
 	if sim.erreur_commencer != "":
 		_erreur_commencer(sim.erreur_commencer)
@@ -212,15 +212,29 @@ func _on_game_ended(_is_victory: bool) -> void:
 	vendetta_hud.show_end_banner()
 
 
+static func est_sauvegarde_automatique(nom: String) -> bool:
+	var clean: String = nom.strip_edges().to_lower()
+	if clean.is_empty():
+		return false
+	if clean == GameSimulation.cfg_sav_monde_nom.strip_edges().to_lower():
+		return true
+	return clean == "sauvegarde automatique" or clean == "automatic save"
+
+
 func _quick_save() -> void:
 	if sim == null or sim.campagne:
 		return
 	# Enregistrer_Sauvegarde_Monde without a name: Format(Date, "dd_mm_yyyy") & "__" & Format(Time, "hh_mm"),
-	# only the first time: then the same save is written again
+	# only the first time (or after loading an automatic save): then the same manual save is written again
 	var sname: String = nom_sauvegarde
-	if sname == "":
+	if sname == "" or est_sauvegarde_automatique(sname):
 		var d: Dictionary = Time.get_datetime_dict_from_system()
-		sname = "%02d_%02d_%04d__%02d_%02d" % [d.day, d.month, d.year, d.hour, d.minute]
+		var base: String = "%02d_%02d_%04d__%02d_%02d" % [d.day, d.month, d.year, d.hour, d.minute]
+		sname = base
+		var suffix: int = 2
+		while SaveManager.world_exists(sname):
+			sname = "%s_%d" % [base, suffix]
+			suffix += 1
 	if sim.enregistrer_sauvegarde_monde(sname, _capture_ecran()):
 		nom_sauvegarde = sname
 		vendetta_hud.messages.ajouter_message_sauvegarde_monde()

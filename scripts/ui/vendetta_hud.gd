@@ -1,7 +1,7 @@
 class_name VendettaHUD
 extends Control
 ## Faithful 1-for-1 recreation of Vendetta 3.0.0.17 HUD (ClsInterface.cls & Interface1024.ini):
-## Auto-hiding left bars, 9 top-right Info toggles, Menu dropdown, Hotbar 1-9, Temp Effects,
+## Auto-hiding left bars, top-right Info toggles, Hotbar 1-9, Temp Effects,
 ## 4 interactive Status Bars, Action line, Radial Right-Click Menu, Yellow Tooltips,
 ## 18 Custom Cursors + Cursor-Attached Item, Loading Splash, and Victory/Defeat Banner.
 
@@ -10,6 +10,7 @@ signal save_world_requested()
 
 const SCREEN_W: float = 1024.0
 const SCREEN_H: float = 768.0
+const RADIAL_INFO_IDS: Array[int] = [0, 1, 2, 3, 4, 6]
 
 var sim: GameSimulation
 var renderer: WorldRenderer
@@ -36,13 +37,12 @@ var _build_slide: float = 1.0
 var _depl_hover_idx: int = -1
 var _build_hover_idx: int = -1
 var _info_hover_idx: int = -1
-var _menu_hover_idx: int = -1
 var _bar_hover_idx: int = -1
 var _sur_interface: bool = false  # CurseurSurInterface
 
 # Radial Right-Click Menu
 var radial_open: bool = false
-var radial_cat: int = 0  # 0 = Infos (7 buttons), 1 = Build buttons
+var radial_cat: int = 0  # 0 = Infos (6 buttons), 1 = Build buttons
 var radial_center: Vector2 = Vector2.ZERO
 var radial_angles: Array[float] = [0.0, 0.0]
 var radial_hover_idx: int = -1
@@ -59,7 +59,6 @@ var _end_banner_btns_box: HBoxContainer
 var _tex_cursor: Texture2D
 var _tex_infos: Texture2D
 var _tex_deplacement: Texture2D
-var _tex_menu: Texture2D
 var _tex_objets_slot: Texture2D
 var _tex_demolir: Texture2D
 var _tex_vic_fr: Texture2D
@@ -120,7 +119,6 @@ func _load_assets() -> void:
 	_tex_cursor = composer.get_tex("Curseurs/ArrowCursor")
 	_tex_infos = composer.get_tex("Boutons/Infos")
 	_tex_deplacement = composer.get_tex("Boutons/Deplacement")
-	_tex_menu = composer.get_tex("Boutons/Menu")
 	_tex_objets_slot = composer.get_tex("Boutons/Objets")
 	_tex_demolir = composer.get_demolish_icon()
 	_tex_vic_fr = composer.get_tex("Fenetres/VictoireDefaiteFR")
@@ -193,12 +191,21 @@ func _demander_sauvegarde_monde() -> void:
 # ---------------------------------------------------------------- positions for InterfaceJoueur
 ## Definir_Bouton*Position* of ClsInterface (screen coordinates of the
 ## element's top-left corner) and info_centre (centre of info button a).
+func _info_btn_pos(ii: int) -> Vector2:
+	var slot: int = ii
+	if ii > 5:
+		slot -= 1
+	if ii > 7:
+		slot -= 1
+	return Vector2((_vp_w() - 136.0) - float(slot * 30), 0.0)
+
+
 func position_element(nom: String, a: int, b: int) -> Vector2i:
 	match nom:
 		"info":
-			return Vector2i(int(_vp_w() - 136.0) - a * 30, 0)
+			return Vector2i(_info_btn_pos(a))
 		"info_centre":
-			return Vector2i(int(_vp_w() - 136.0) - a * 30 + 12, 12)
+			return Vector2i(_info_btn_pos(a) + Vector2(12.0, 12.0))
 		"construire":
 			return Vector2i(int(_build_offset_x()) + (a % 3) * 28, 232 + (a / 3) * 28)
 	return windows.position_element(nom, a, b)
@@ -228,8 +235,9 @@ func open_radial_at(screen_pos: Vector2, no_bouton: int = 0, warp: bool = false)
 	radial_center = Vector2(clampf(screen_pos.x, 48.0, _vp_w() - 48.0), clampf(screen_pos.y, 48.0, _vp_h() - 48.0))
 	if warp and radial_cat == 0:
 		var pts: Array[Vector2] = _radial_positions()
-		if no_bouton >= 0 and no_bouton < pts.size():
-			var cible: Vector2 = pts[no_bouton] + Vector2(12.0, 12.0)
+		var ridx: int = RADIAL_INFO_IDS.find(no_bouton)
+		if ridx >= 0 and ridx < pts.size():
+			var cible: Vector2 = pts[ridx] + Vector2(12.0, 12.0)
 			_mouse_pos = cible
 			if DisplayServer.get_name() != "headless" and get_viewport() != null:
 				get_viewport().warp_mouse(get_global_transform_with_canvas() * cible)
@@ -239,8 +247,8 @@ func open_radial_at(screen_pos: Vector2, no_bouton: int = 0, warp: bool = false)
 func _radial_positions() -> Array[Vector2]:
 	var pts: Array[Vector2] = []
 	if radial_cat == 0:
-		var ang_step: float = TAU / 7.0
-		for i in range(7):
+		var ang_step: float = TAU / float(RADIAL_INFO_IDS.size())
+		for i in range(RADIAL_INFO_IDS.size()):
 			var a: float = ang_step * float(i) + radial_angles[0]
 			pts.append(Vector2(radial_center.x + cos(a) * 40.0 - 12.0, radial_center.y + sin(a) * 40.0 - 12.0))
 	else:
@@ -317,7 +325,6 @@ func _effacer_survol() -> void:
 	_depl_hover_idx = -1
 	_build_hover_idx = -1
 	_info_hover_idx = -1
-	_menu_hover_idx = -1
 	_bar_hover_idx = -1
 	radial_hover_idx = -1
 	_cur_cursor = 0
@@ -356,7 +363,6 @@ func _refresh_hover_state() -> void:
 	_depl_hover_idx = -1
 	_build_hover_idx = -1
 	_info_hover_idx = -1
-	_menu_hover_idx = -1
 	_bar_hover_idx = -1
 	radial_hover_idx = -1
 	_sur_interface = true
@@ -385,7 +391,7 @@ func _refresh_hover_state() -> void:
 		for i in range(pts.size()):
 			if Rect2(pts[i], Vector2(sz, sz)).has_point(_mouse_pos):
 				radial_hover_idx = i
-				_hud_tooltip = _get_info_tooltip(i) if radial_cat == 0 else _get_build_tooltip(i, p)
+				_hud_tooltip = _get_info_tooltip(RADIAL_INFO_IDS[i]) if radial_cat == 0 else _get_build_tooltip(i, p)
 				_cur_cursor = 0
 				return
 		_cur_cursor = 0
@@ -393,23 +399,13 @@ func _refresh_hover_state() -> void:
 
 	# Check HUD widgets first (top -> bottom priority matching ClsInterface.Interieur_Boutons)
 	if not hud_hidden:
-		# Menu dropdown when Btn 7 (Menu/Pause) is ON
-		if windows.info_btn_on[7]:
-			var m_start: int = 1 if sim.campagne else 0
-			for mi in range(m_start, 2):
-				var mp := Vector2(_vp_w() - 346.0, 24.0 + float((mi - m_start) * 32))
-				if Rect2(mp, Vector2(32, 32)).has_point(_mouse_pos):
-					_menu_hover_idx = mi
-					_hud_tooltip = GameDB.menu_tooltips[mi] if mi < GameDB.menu_tooltips.size() else ""
-					_cur_cursor = 0
-					return
-		# 9 Top-right Info buttons
+		# Top-right Info buttons (5 = bestiary removed, 7 = legacy menu/pause arrow removed)
 		for ii in range(9):
 			if not ij.affiche("BoutonsInfos"):
 				break
-			if ii == 8 and not ij.afficher_objectifs:
+			if ii == 5 or ii == 7 or (ii == 8 and not ij.afficher_objectifs):
 				continue
-			var ip := Vector2((_vp_w() - 136.0) - float(ii * 30), 0.0)
+			var ip: Vector2 = _info_btn_pos(ii)
 			if Rect2(ip, Vector2(24, 24)).has_point(_mouse_pos):
 				_info_hover_idx = ii
 				_hud_tooltip = _get_info_tooltip(ii)
@@ -621,7 +617,8 @@ func _execute_radial_click(ctrl: bool, shift: bool) -> void:
 		return
 	_spawn_click_fx(_mouse_pos)
 	if radial_cat == 0:
-		ij.actionner_boutons_infos(radial_hover_idx)
+		if radial_hover_idx < RADIAL_INFO_IDS.size():
+			ij.actionner_boutons_infos(RADIAL_INFO_IDS[radial_hover_idx])
 	elif radial_hover_idx < _build_list.size():
 		ij.bouton_construire(_build_list[radial_hover_idx], true, false, ctrl, true)
 
@@ -636,20 +633,10 @@ func _handle_hud_button_input(mb: InputEventMouseButton, ctrl: bool, shift: bool
 	var droit: bool = mb.button_index == MOUSE_BUTTON_RIGHT
 	var clic: bool = mb.pressed and (gauche or droit)
 
-	# Menu buttons (shown while the pause button is down)
-	if windows.info_btn_on[7]:
-		var m_start: int = 1 if sim.campagne else 0
-		for mi in range(m_start, 2):
-			if Rect2(_vp_w() - 346.0, 24.0 + float((mi - m_start) * 32), 32.0, 32.0).has_point(mb.position):
-				if clic:
-					_spawn_click_fx(mb.position)
-					ij.bouton_menu(mi)
-				return true
-
-	# Info buttons 0..8 (7 = pause)
+	# Info buttons 0..4, 6 and 8 (5 = bestiary removed, 7 = legacy menu/pause arrow removed)
 	for ii in range(9 if ij.affiche("BoutonsInfos") else 0):
-		if ii == 8 and not ij.afficher_objectifs: continue
-		if Rect2((_vp_w() - 136.0) - float(ii * 30), 0.0, 24.0, 24.0).has_point(mb.position):
+		if ii == 5 or ii == 7 or (ii == 8 and not ij.afficher_objectifs): continue
+		if Rect2(_info_btn_pos(ii), Vector2(24.0, 24.0)).has_point(mb.position):
 			if clic:
 				_spawn_click_fx(mb.position)
 				ij.actionner_boutons_infos(ii)
@@ -845,7 +832,7 @@ func _draw() -> void:
 		_draw_build_bar(p)
 	if InterfaceJoueur.afficher_message_mode_auto and p.is_ai:  # Afficher_ModeAuto
 		VendettaMessages.afficher_texte(self, font, _ancrer(InterfaceJoueur.mode_auto_position), GameDB.tr_iface("MessageModeAutoMessage", "Mode#Auto"), InterfaceJoueur.mode_auto_couleur)
-	_draw_info_and_menu_buttons()
+	_draw_info_buttons()
 
 	# 3. Windows, radial buttons, interface effects, dialogue, confirmation
 	windows.draw_all(self, font)
@@ -1583,19 +1570,14 @@ func _draw_build_bar(p: VendettaCharacter) -> void:
 			VendettaWindows._draw_sprite(self, composer.get_building_icon(b_type), pos, 0, row, 28, 28)
 
 
-func _draw_info_and_menu_buttons() -> void:
+func _draw_info_buttons() -> void:
 	for ii in range(9 if ij.affiche("BoutonsInfos") else 0):
-		if ii == 8 and not ij.afficher_objectifs: continue
-		var pos := Vector2((_vp_w() - 136.0) - float(ii * 30), 0.0)
+		if ii == 5 or ii == 7 or (ii == 8 and not ij.afficher_objectifs): continue
+		var pos: Vector2 = _info_btn_pos(ii)
 		var row: int = 1 if windows.info_btn_on[ii] else 0
 		if ii == 8 and ij.nouveaux_objectifs and not windows.info_btn_on[ii]:
 			row = 2
 		VendettaWindows._draw_sprite(self, _tex_infos, pos, ii, row, 24, 24, 0.9)
-	if windows.info_btn_on[7]:
-		var m_start: int = 1 if sim.campagne else 0
-		for mi in range(m_start, 2):
-			var mp := Vector2(_vp_w() - 346.0, 24.0 + float((mi - m_start) * 32))
-			VendettaWindows._draw_sprite(self, _tex_menu, mp, mi, 1 if mi == _menu_hover_idx else 0, 32, 32)
 
 
 func _draw_radial_menu(p: VendettaCharacter) -> void:
@@ -1604,7 +1586,8 @@ func _draw_radial_menu(p: VendettaCharacter) -> void:
 	var age_idx: int = f.age if f != null else 0
 	for i in range(pts.size()):
 		if radial_cat == 0:
-			VendettaWindows._draw_sprite(self, _tex_infos, pts[i], i, 1 if windows.info_btn_on[i] else 0, 24, 24)
+			var ii: int = RADIAL_INFO_IDS[i]
+			VendettaWindows._draw_sprite(self, _tex_infos, pts[i], ii, 1 if windows.info_btn_on[ii] else 0, 24, 24)
 			if i == radial_hover_idx:
 				draw_rect(Rect2(pts[i] - Vector2(1, 1), Vector2(26, 26)), Color.WHITE, false, 1.5)
 		else:

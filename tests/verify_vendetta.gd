@@ -2689,6 +2689,28 @@ func _test_scenes_instantiation() -> void:
 		gw_inst._quick_save()
 		var nom_date: String = gw_inst.nom_sauvegarde
 		_assert(nom_date.contains("__"), "A game never saved gets a new dated save (%s)" % nom_date)
+		# Saving after loading an automatic save creates a new manual save and subsequent saves overwrite that manual save
+		_assert(gw_inst.est_sauvegarde_automatique("Sauvegarde automatique"), "Detects FR automatic save name")
+		_assert(gw_inst.est_sauvegarde_automatique("Automatic save"), "Detects EN automatic save name")
+		_assert(gw_inst.est_sauvegarde_automatique(GameSimulation.cfg_sav_monde_nom), "Detects configured automatic save name")
+		_assert(not gw_inst.est_sauvegarde_automatique("TestMemeSauvegarde"), "Manual save name is not treated as automatic")
+		gw_inst.nom_sauvegarde = GameSimulation.cfg_sav_monde_nom
+		gw_inst._quick_save()
+		var nom_auto1: String = gw_inst.nom_sauvegarde
+		_assert(nom_auto1 != GameSimulation.cfg_sav_monde_nom and nom_auto1.contains("__") and SaveManager.world_exists(nom_auto1), "Manual save after automatic save creates a new manual save (%s)" % nom_auto1)
+		gw_inst._quick_save()
+		_assert(gw_inst.nom_sauvegarde == nom_auto1, "Subsequent manual save overwrites the newly created manual save")
+		# Same-minute collision picks a unique suffix and subsequent save reuses it
+		gw_inst.nom_sauvegarde = "Automatic save"
+		gw_inst._quick_save()
+		var nom_auto2: String = gw_inst.nom_sauvegarde
+		_assert(nom_auto2 != nom_auto1 and SaveManager.world_exists(nom_auto1) and SaveManager.world_exists(nom_auto2), "Second manual save from automatic save in same minute gets a distinct name (%s vs %s)" % [nom_auto2, nom_auto1])
+		gw_inst._quick_save()
+		_assert(gw_inst.nom_sauvegarde == nom_auto2, "Subsequent manual save reuses the second distinct manual save")
+		if nom_auto2 != "" and nom_auto2 != nom_date:
+			SaveManager.delete_world(nom_auto2)
+		if nom_auto1 != "" and nom_auto1 != nom_date:
+			SaveManager.delete_world(nom_auto1)
 		if nom_date != "" and not deja:   # never delete a save of the player's
 			SaveManager.delete_world(nom_date)
 		gw_inst.nom_sauvegarde = sauve_nom
@@ -2805,6 +2827,59 @@ func _test_scenes_instantiation() -> void:
 		if vhud.ij.boutons_infos[7]:
 			vhud.ij.actionner_boutons_infos(7)
 		_assert(not gw_inst.sim.paused, "Pause released")
+		# Legacy top-right menu/pause arrow (info button 7) and Save/Quit dropdown are removed
+		var hud_saved_obj: bool = vhud.ij.afficher_objectifs
+		var hud_saved_infos: Array[bool] = vhud.ij.boutons_infos.duplicate()
+		var hud_saved_paused: bool = gw_inst.sim.paused
+		for bi in range(vhud.ij.boutons_infos.size()):
+			vhud.ij.boutons_infos[bi] = false
+		gw_inst.sim.paused = false
+		vhud.ij.afficher_objectifs = false
+		var slot7_pt := Vector2(vhud._vp_w() - 136.0 - 7.0 * 30.0 + 12.0, 12.0)
+		vhud._mouse_pos = slot7_pt
+		vhud._refresh_hover_state()
+		var ev_slot7 := InputEventMouseButton.new()
+		ev_slot7.button_index = MOUSE_BUTTON_LEFT
+		ev_slot7.position = slot7_pt
+		ev_slot7.pressed = true
+		var slot7_hit: bool = vhud._handle_hud_button_input(ev_slot7, false, false, false)
+		_assert(not slot7_hit and vhud._info_hover_idx == -1 and not vhud.ij.boutons_infos[7] and not gw_inst.sim.paused, "Legacy top-right menu arrow (button 7) is not rendered or clickable")
+		# Even when paused via F10 (boutons_infos[7] = true), no Save/Quit dropdown handles clicks
+		vhud.ij.boutons_infos[7] = true
+		var dd_pt := Vector2(vhud._vp_w() - 346.0 + 16.0, 40.0)
+		var ev_dd := InputEventMouseButton.new()
+		ev_dd.button_index = MOUSE_BUTTON_LEFT
+		ev_dd.position = dd_pt
+		ev_dd.pressed = true
+		_assert(not vhud._handle_hud_button_input(ev_dd, false, false, false), "Legacy menu dropdown does not intercept clicks while F10 pause is active")
+		# Objectives button (index 8) shifts directly beside Map (6), and Map (6) beside Inventory (4)
+		vhud.ij.boutons_infos[7] = false
+		vhud.ij.afficher_objectifs = true
+		var pos4: Vector2 = vhud._info_btn_pos(4)
+		var pos6: Vector2 = vhud._info_btn_pos(6)
+		var pos8: Vector2 = vhud._info_btn_pos(8)
+		_assert(is_equal_approx(pos6.x, pos4.x - 30.0) and is_equal_approx(pos6.y, pos4.y), "Map button (6) shifts cleanly into slot 5 next to Inventory (4)")
+		_assert(is_equal_approx(pos8.x, pos6.x - 30.0) and is_equal_approx(pos8.y, pos6.y), "Objectives button (8) shifts cleanly into slot 6 next to Map (6)")
+		_assert(vhud.position_element("info_centre", 8, 0) == Vector2i(pos8 + Vector2(12.0, 12.0)), "position_element info_centre matches shifted objectives button")
+		vhud._mouse_pos = pos8 + Vector2(12.0, 12.0)
+		vhud._refresh_hover_state()
+		_assert(vhud._info_hover_idx == 8, "Hovering shifted objectives button selects index 8")
+		# Bestiary (index 5) cannot be opened via toggle, forced flag, or hotkey, and is omitted from radial menu
+		vhud.windows.toggle_info_button(5)
+		_assert(not vhud.ij.boutons_infos[5] and not vhud.ij.fenetres_visibles[5] and not vhud.windows.is_window_visible(5), "Bestiary button 5 toggle is disabled")
+		vhud.ij.boutons_infos[5] = true
+		_assert(not vhud.windows.is_window_visible(5), "Bestiary window 5 never renders even if boutons_infos[5] is true")
+		vhud.ij.boutons_infos[5] = false
+		if InterfaceJoueur.touches.has("ToucheFenetreBestiaire"):
+			vhud.ij.presser_touche(int(InterfaceJoueur.touches["ToucheFenetreBestiaire"]), false, false, false, false, Rect2())
+			_assert(not vhud.ij.boutons_infos[5] and not vhud.windows.is_window_visible(5), "Bestiary hotkey does not open window 5")
+		var saved_rcat: int = vhud.radial_cat
+		vhud.radial_cat = 0
+		_assert(VendettaHUD.RADIAL_INFO_IDS.size() == 6 and not VendettaHUD.RADIAL_INFO_IDS.has(5) and vhud._radial_positions().size() == 6, "Radial info menu has 6 buttons without bestiary (5)")
+		vhud.radial_cat = saved_rcat
+		vhud.ij.afficher_objectifs = hud_saved_obj
+		vhud.ij.boutons_infos = hud_saved_infos
+		gw_inst.sim.paused = hud_saved_paused
 		gw_inst.sim._commandes.clear()
 		var clic_pos := Vector2(vhud._vp_w() * 0.5, vhud._vp_h() * 0.5 + 40.0)
 		vhud._mouse_pos = clic_pos

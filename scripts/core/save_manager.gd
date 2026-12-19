@@ -425,6 +425,11 @@ func renommer_monde(ancien: String, nouveau: String) -> void:
 		delete_world(ancien)
 
 
+func world_exists(save_name: String) -> bool:
+	var safe: String = _sanitize_filename(save_name)
+	return FileAccess.file_exists(WORLDS_DIR + "/" + safe + ".json")
+
+
 func load_world(save_name: String) -> Dictionary:
 	var safe: String = _sanitize_filename(save_name)
 	var path: String = WORLDS_DIR + "/" + safe + ".json"

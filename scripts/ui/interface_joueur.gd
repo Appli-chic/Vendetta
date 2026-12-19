@@ -293,9 +293,11 @@ func _dans_marche(p: VendettaCharacter) -> bool:
 
 
 # ================================================================ Actionner_Boutons_Infos
-## 0 building, 1 resources, 2 character, 3 skills, 4 inventory, 5 bestiary,
+## 0 building, 1 resources, 2 character, 3 skills, 4 inventory, (5 bestiary removed),
 ## 6 map, 7 = pause (menu buttons), 8 = objectives (Fenetres(7))
 func actionner_boutons_infos(index: int) -> void:
+	if index == 5:
+		return
 	if index <= NB_FENETRES - 2:
 		fenetres_visibles[index] = not boutons_infos[index]
 		if index == 6 and not fenetres_visibles[6]:
@@ -1533,8 +1535,6 @@ func presser_touche(key: int, ctrl: bool, shift: bool, alt: bool, curseur_sur_ob
 		actionner_boutons_infos(3)
 	elif key == t["ToucheFenetreInventaire"]:
 		actionner_boutons_infos(4)
-	elif key == t["ToucheFenetreBestiaire"]:
-		actionner_boutons_infos(5)
 	elif key == t["ToucheFenetreCarte"]:
 		actionner_boutons_infos(6)
 	elif key == t["ToucheFenetreObjectifs"]:
