@@ -67,8 +67,8 @@ func ouvrir() -> void:
 ## Gives the window one size whatever the frame shown or the clicks: the
 ## frame area as wide and tall as the largest frame (Interface has 15
 ## options, within the screen, so no frame scrolls when there is room), and
-## the notes area as tall as its tallest set (Terrain's two notes or
-## Personnages' one, plus the restart warning). Everything is measured laid
+## the notes area as tall as its tallest note (Personnages' or the general
+## one), plus the restart warning. Everything is measured laid
 ## out at its real width (wrapped captions), shown at once for two frames
 ## while the window is transparent.
 func _ajuster_hauteur() -> void:
@@ -96,7 +96,8 @@ func _ajuster_hauteur() -> void:
 	var hn: Array[float] = []
 	for n in _notes:
 		hn.append(n.get_combined_minimum_size().y)
-	_zone_notes.custom_minimum_size.y = maxf(hn[0] + sep + hn[2], hn[1]) + sep + _redemarrer.get_combined_minimum_size().y
+	# (Terrain's second note is never shown: that frame is gone)
+	_zone_notes.custom_minimum_size.y = maxf(hn[0], hn[1]) + sep + _redemarrer.get_combined_minimum_size().y
 	_redemarrer.visible = redemarrer_vu
 	var reste: float = get_viewport_rect().size.y - (size.y - _pile.size.y) - 24.0
 	_pile.custom_minimum_size = Vector2(large, clampf(haut + 4.0, HAUTEUR_CADRE_MIN, maxf(HAUTEUR_CADRE_MIN, reste)))
@@ -132,9 +133,11 @@ func _construire() -> void:
 		"Interface": "Affichage", "Reseau": "Jeu", "Cartes": "Jeu", "Sons": "Jeu", "Affichage": "Jeu", "Regles": "Jeu"}
 	for nom in ["Jeu", "Sauvegardes", "Stastistiques"]:
 		items[nom] = _arbre.create_item(racine)
-	for nom in ["Reseau", "Cartes", "Sons", "Affichage", "Regles"]:
+	# No Reseau (no network play yet) and no Terrain (its options are fixed):
+	# their frames stay empty and are never shown
+	for nom in ["Cartes", "Sons", "Affichage", "Regles"]:
 		items[nom] = _arbre.create_item(items[parents[nom]])
-	for nom in ["Terrain", "Personnages", "Informations", "Interface"]:
+	for nom in ["Personnages", "Informations", "Interface"]:
 		items[nom] = _arbre.create_item(items[parents[nom]])
 	for nom in items.keys():
 		var it: TreeItem = items[nom]
@@ -208,7 +211,7 @@ func _selectionner(j: int) -> void:
 		_cadres[i].get_parent().visible = i == j
 	if _notes.size() < 3:
 		return
-	_notes[0].visible = CADRES[j] in ["Jeu", "Regles", "Affichage", "Terrain", "Sons", "Reseau"]
+	_notes[0].visible = CADRES[j] in ["Jeu", "Regles", "Affichage", "Sons"]
 	_notes[1].visible = CADRES[j] == "Personnages"
 	_notes[2].visible = CADRES[j] == "Terrain"
 
@@ -338,9 +341,6 @@ func _remplir_cadres() -> void:
 		echelles.append("x%d" % e)
 	_controles["ComboEchelleInterface"] = _liste(2, "ComboEchelleInterface", _tl("Taille de l'interface :", "Interface size:"), echelles)
 	_case(2, "CheckVSync", _tl("Synchronisation verticale (limite les FPS à l'écran)", "Vertical sync (caps FPS to the screen)"))
-	_case(2, "CheckOptimiserAffichage", _t("EtiquetteOptimiserAffichage"))
-	_case(2, "CheckMouvementsFluides", _tl("Mouvements fluides entre les tours de jeu", "Smooth movement between game ticks"))
-	_case(2, "CheckEffetsGraphiques", _tl("Effets graphiques (ombres, lueurs des sorts, impacts)", "Graphic effects (shadows, spell glow, hit flashes)"))
 	# 3 Interface
 	for d in [["CheckAfficherMessageModeAuto", "EtiquetteInterfaceModeAuto"], ["CheckAfficherInfosBulles", "EtiquetteInterfaceInfoBulles"],
 			["CheckAfficherFPS", "EtiquetteInterfaceFPS"], ["CheckAfficherAction", "EtiquetteInterfaceActions"],
@@ -378,29 +378,16 @@ func _remplir_cadres() -> void:
 	var iv: Vector3 = OptionsJeu.intervalle_commentaires()
 	_curseur(5, "SliderDureeCommentaires", _t("EtiquettePersonnagesCommentairesDuree"), VB.clng(iv.x / iv.z), VB.clng(iv.y / iv.z),
 		func(x: int) -> String: return "%.2f %s" % [float(x) * iv.z, _t("EtiquettePersonnagesCommentairesTemps", "s")])
-	# 6 Terrain
-	_case(6, "CheckTerrainAnime", _t("EtiquetteTerrainAnimation"))
-	_case(6, "CheckAfficherTemps", _t("EtiquetteAfficherTemps"))
+	# 6 Terrain: none (animated water always, no time of day)
 	# 7 Sons
 	_case(7, "CheckJouerBruitages", _t("EtiquetteBruitages"))
 	_bouton(7, _t("BoutonBruitages"), func() -> void: _ouvrir_dossier("res://assets/sounds"))
 	_case(7, "CheckJouerMusiques", _t("EtiquetteMusiques"))
 	_bouton(7, _t("BoutonMusiques"), func() -> void: _ouvrir_dossier("res://assets/music"))
-	_liste(7, "OptionLecteurMusique1", _t("BandeLecteurMusique"), [_t("OptionWMP"), _t("OptionDM")])
 	# 8 Cartes
 	_case(8, "CheckCreerFichierInformations", _t("EtiquetteCreerFichierInformations"))
 	_bouton(8, _t("BoutonCartes"), func() -> void: _ouvrir_dossier("res://data/cartes"))
-	# 9 Reseau
-	_case(9, "CheckReseauActif", _t("EtiquetteReseauActif"))
-	_case(9, "CheckOuverturePort", _t("EtiquetteOuverturePort"))
-	var url := HBoxContainer.new()
-	url.add_child(_legende(_t("EtiquetteURL_Serveur")))
-	var txt := LineEdit.new()
-	txt.text = str(_valeurs.get("TxtURL_Serveur", ""))
-	txt.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	txt.text_changed.connect(func(t: String) -> void: _valeurs["TxtURL_Serveur"] = t)
-	url.add_child(txt)
-	_cadres[9].add_child(url)
+	# 9 Reseau: none (no network play yet)
 	# 10 Sauvegardes
 	_case(10, "CheckSAVPersoPeriodique", _t("EtiquetteSauvegardePersonnage"))
 	_case(10, "CheckSavMondeEnQuittant", _t("EtiquetteSauvegardePartie"))
@@ -408,8 +395,6 @@ func _remplir_cadres() -> void:
 	# 11 Stastistiques
 	_case(11, "CheckEnregistrerStastistiques", _t("EtiquetteEnregistrerStastistiques"))
 	_case(11, "CheckAfficherStastistiquesEnQuittant", _t("EtiquetteAfficherStastistiques"))
-	var docs: VendettaIni = SaveManager.lire_ini("Documents.ini")
-	_liste(11, "ComboNavigateurWeb", _t("EtiquetteNavigateurWeb"), [docs.get_str("Documents", "LogicielIExplorer", "IExplorer"), docs.get_str("Documents", "LogicielFireFox", "FireFox")])
 	_bouton(11, _t("BoutonConsulterStastistiques"), func() -> void: DocumentsStastistiques.afficher(self))
 	for nom in ["CheckAffichageRapide", "ComboResolution", "CheckMessagesAfficher", "CheckAfficherFantomes0", "CheckEnregistrerStastistiques"]:
 		_etats_dependants(nom)

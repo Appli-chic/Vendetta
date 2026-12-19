@@ -27,7 +27,13 @@ var settings: Dictionary = {
 
 ## 2: native resolution / unlimited FPS defaults replace the 1024x768, 60 FPS,
 ## VSync ones saved by earlier builds
-const SETTINGS_VERSION: int = 2
+## 3: complex pathfinding and the end-of-game statistics become the defaults
+## (the options window saved every value, so the old defaults are stored)
+const SETTINGS_VERSION: int = 3
+
+## Options the window no longer shows: always the data files' value, whatever
+## an earlier build saved (section|key, in any data file)
+const OPTIONS_FIXES: Array[String] = ["Terrains|TerrainOptimise", "Terrains|TerrainAnime", "Temps|Afficher"]
 
 signal ui_scale_changed(scale: float)
 var _ui_scale: float = 1.0
@@ -99,19 +105,29 @@ func load_settings() -> void:
 		for k in settings.keys():
 			if cfg.has_section_key("vendetta", str(k)):
 				settings[k] = cfg.get_value("vendetta", str(k), settings[k])
-		if not cfg.has_section_key("vendetta", "settings_version") or int(settings["settings_version"]) < SETTINGS_VERSION:
+		var version: int = int(settings["settings_version"]) if cfg.has_section_key("vendetta", "settings_version") else 0
+		if version < 2:
 			settings["window_width"] = 0
 			settings["window_height"] = 0
 			settings["fullscreen"] = true
 			settings["max_fps"] = 0
 			settings["vsync"] = false
-			settings["settings_version"] = SETTINGS_VERSION
 		options_ini.clear()
 		if cfg.has_section("options_ini"):
 			for k in cfg.get_section_keys("options_ini"):
 				var parts: PackedStringArray = str(k).split("|")
-				if parts.size() == 3:
+				if parts.size() == 3 and not OPTIONS_FIXES.has(parts[1] + "|" + parts[2]):
 					definir_option_ini(parts[0], parts[1], parts[2], cfg.get_value("options_ini", k, ""))
+		if version < 3:
+			definir_option_ini("Jeu.ini", "Jeu", "Regle3", "2")
+			definir_option_ini("Documents.ini", "Documents", "EnregistrerStastistiques", "1")
+			definir_option_ini("Documents.ini", "Documents", "AfficherStastistiquesEnQuittant", "1")
+		# no longer options: always on
+		settings["smooth_motion"] = true
+		settings["enhanced_fx"] = true
+		if version < SETTINGS_VERSION:
+			settings["settings_version"] = SETTINGS_VERSION
+			save_settings()
 	var db: Node = get_node_or_null("/root/GameDB")
 	if db != null and bool(db.get("is_loaded")):
 		if int(db.get("lang_idx")) != int(settings["language"]):

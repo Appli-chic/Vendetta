@@ -24,11 +24,10 @@ const CHAMPS: Dictionary = {
 	"SliderRegle0": ["Jeu.ini", "Jeu", "Regle1", "x10"],
 	"CheckRegles1": ["Jeu.ini", "Jeu", "Regle2", "int"],
 	"CheckAfficherProjectiles": ["Jeu.ini", "Jeu", "AfficherProjectiles", "bool"],
-	# Affichage (ComboResolution and CheckModeFenetre live in the port's settings)
-	"CheckOptimiserAffichage": [LANGUE + "Terrain.ini", "Terrains", "TerrainOptimise", "bool"],
-	# Terrain
-	"CheckTerrainAnime": [LANGUE + "Terrain.ini", "Terrains", "TerrainAnime", "bool"],
-	"CheckAfficherTemps": ["Temps.ini", "Temps", "Afficher", "bool"],
+	# Affichage (ComboResolution and CheckModeFenetre live in the port's settings).
+	# Not options any more, always the data files' value (SaveManager.OPTIONS_FIXES):
+	# TerrainOptimise and TerrainAnime on, the time of day (Temps) off; the
+	# smooth movement and graphic effects always on.
 	# Personnages
 	"ComboPathfinding": ["Jeu.ini", "Jeu", "Regle3", "int"],
 	"CheckAfficherFantomes0": ["Jeu.ini", "Jeu", "AfficherFantomes", "bool"],
@@ -65,13 +64,10 @@ const CHAMPS: Dictionary = {
 	# Sons
 	"CheckJouerBruitages": ["Sons.ini", "Sons", "Jouer", "bool"],
 	"CheckJouerMusiques": ["Musiques.ini", "Musiques", "Jouer", "bool"],
-	"OptionLecteurMusique1": ["Musiques.ini", "Musiques", "UtiliserDirectMusic", "bool"],
+	# (no music player choice: Godot plays the music itself)
 	# Cartes
 	"CheckCreerFichierInformations": ["Cartes.ini", "Cartes", "CreerFichierInformations", "bool"],
-	# Reseau
-	"CheckReseauActif": ["Reseau.ini", "Reseau", "Actif", "bool"],
-	"CheckOuverturePort": ["Reseau.ini", "Reseau", "OuverturePort", "bool"],
-	"TxtURL_Serveur": ["Reseau.ini", "Reseau", "URL_Serveur", "str"],
+	# (no Reseau frame: the port has no network play yet)
 	# Sauvegardes
 	"CheckSAVPersoPeriodique": ["SavPerso.ini", "SavPerso", "SauvegardePeriodique", "bool"],
 	"CheckSavMondeEnQuittant": [LANGUE + "SavMonde.ini", "SavMonde", "SavMondeEnQuittant", "bool"],
@@ -79,14 +75,12 @@ const CHAMPS: Dictionary = {
 	# Stastistiques
 	"CheckEnregistrerStastistiques": ["Documents.ini", "Documents", "EnregistrerStastistiques", "bool"],
 	"CheckAfficherStastistiquesEnQuittant": ["Documents.ini", "Documents", "AfficherStastistiquesEnQuittant", "bool"],
-	"ComboNavigateurWeb": ["Documents.ini", "Documents", "NavigateurChoisi", "plus1"],
+	# (no web browser choice: the documents open in the system's default one)
 }
 
 ## Controls whose click shows "Redémarrez le jeu..." (LblRedemarrer)
 ## (the display ones apply at once in the port)
-const REDEMARRER: Array[String] = ["CheckAfficherProjectiles", "CheckOuverturePort",
-	"CheckRegles1", "CheckReseauActif", "CheckTerrainAnime", "ComboLangues",
-	"OptionLecteurMusique1"]
+const REDEMARRER: Array[String] = ["CheckAfficherProjectiles", "CheckRegles1", "ComboLangues"]
 
 
 static func _fichier(champ: String) -> String:
@@ -127,8 +121,6 @@ static func charger() -> Dictionary:
 	v["ComboResolution"] = maxi(0, resolutions().find(taille))
 	v["ComboEchelleInterface"] = clampi(int(SaveManager.settings.get("ui_scale", 0)), 0, DisplaySettings.MAX_SCALE)
 	v["CheckVSync"] = bool(SaveManager.settings.get("vsync", false))
-	v["CheckMouvementsFluides"] = bool(SaveManager.settings.get("smooth_motion", true))
-	v["CheckEffetsGraphiques"] = bool(SaveManager.settings.get("enhanced_fx", true))
 	var fps: int = int(SaveManager.settings.get("max_fps", 0))
 	v["CheckAffichageRapide"] = fps <= 0
 	if fps > 0:
@@ -171,8 +163,6 @@ static func appliquer(v: Dictionary) -> void:
 	SaveManager.settings["window_height"] = res.y
 	SaveManager.settings["ui_scale"] = int(v.get("ComboEchelleInterface", 0))
 	SaveManager.settings["vsync"] = bool(v.get("CheckVSync", false))
-	SaveManager.settings["smooth_motion"] = bool(v.get("CheckMouvementsFluides", true))
-	SaveManager.settings["enhanced_fx"] = bool(v.get("CheckEffetsGraphiques", true))
 	SaveManager.save_settings()
 	SaveManager.recharger_options()
 

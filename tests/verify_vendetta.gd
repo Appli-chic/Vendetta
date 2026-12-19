@@ -1409,6 +1409,25 @@ func _test_scenes_instantiation() -> void:
 		var titre_options: String = (ow.get_child(0).get_child(0) as Label).text
 		_assert(not titre_options.contains("propos") and not titre_options.contains("About"), "Options window title is its own (got '%s')" % titre_options)
 		ow._selectionner(0)
+		# Removed options: no Reseau / Terrain frame in the tree, no control for
+		# the fixed values, the music player or the web browser
+		var noms_arbre: Array[String] = []
+		var it_o: TreeItem = ow._arbre.get_root()
+		while it_o != null:
+			if it_o != ow._arbre.get_root():
+				noms_arbre.append(OptionsWindow.CADRES[int(it_o.get_metadata(0))])
+			it_o = it_o.get_next_in_tree()
+		_assert(not noms_arbre.has("Reseau") and not noms_arbre.has("Terrain") and noms_arbre.has("Sons"), "The options tree has no Reseau or Terrain (%s)" % ", ".join(noms_arbre))
+		var retires: Array[String] = []
+		for nom_c in ["CheckOptimiserAffichage", "CheckMouvementsFluides", "CheckEffetsGraphiques", "CheckTerrainAnime",
+				"CheckAfficherTemps", "OptionLecteurMusique1", "CheckReseauActif", "ComboNavigateurWeb"]:
+			if ow._controles.has(nom_c):
+				retires.append(nom_c)
+		_assert(retires.is_empty(), "Removed options have no control (%s)" % ", ".join(retires))
+		_assert(bool(SaveManager.settings["smooth_motion"]) and bool(SaveManager.settings["enhanced_fx"]), "Smooth movement and graphic effects are always on")
+		_assert(SaveManager.lire_ini(GameDB.lang_dir + "Terrain.ini").get_int("Terrains", "TerrainAnime", 0) == 1 \
+			and SaveManager.lire_ini("Temps.ini").get_int("Temps", "Afficher", 1) == 0, "Animated water on, time of day off")
+		_assert(SaveManager.OPTIONS_FIXES.has("Terrains|TerrainAnime"), "A saved TerrainAnime is ignored")
 		# Simulate embedded-editor hint label with min width to ensure it never collapses to 1px and explodes vertically
 		var test_hint := Label.new()
 		test_hint.text = "Plein écran / taille OS indisponibles en fenêtre intégrée (désactivez 'Embed Game' dans l'éditeur)."
