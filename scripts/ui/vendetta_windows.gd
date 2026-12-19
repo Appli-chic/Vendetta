@@ -64,6 +64,8 @@ const BLD_CRAFT_SCROLL_UP_RECT := Rect2(294.0, 138.0, 12.0, 16.0)
 const BLD_CRAFT_SCROLL_TRACK_RECT := Rect2(294.0, 156.0, 12.0, 180.0)
 const BLD_CRAFT_SCROLL_DOWN_RECT := Rect2(294.0, 338.0, 12.0, 16.0)
 
+const CHAR_RES_RECT := Rect2(10.0, 318.0, 300.0, 41.0)
+
 const COL_INK: Color = Color(0.06, 0.05, 0.04, 1.0)
 const COL_DARK_RED: Color = Color(0.55, 0.0, 0.0, 1.0)
 const COL_ORANGE: Color = Color(1.0, 0.5, 0.0, 1.0)
@@ -74,7 +76,6 @@ const COL_FOND_CASES: Color = Color(0.75, 0.72, 0.66)
 ## Title slot of each frame texture, measured on the images; the title is
 ## centred in it (VB wrote it from (128, 32), off centre in every frame)
 const TITRE_DEFAUT := Rect2(16, 16, 232, 32)       # open parchment, left of the button box
-const TITRE_PERSO := Rect2(55, 29, 194, 24)
 const TITRE_COMPETENCES := Rect2(90, 34, 159, 21)
 const TAILLE_TITRE: int = 12
 
@@ -127,7 +128,6 @@ var dialogue_open: bool:
 
 # Cached Textures
 var _tex_defaut: Texture2D
-var _tex_perso: Texture2D
 var _tex_comp: Texture2D
 var _tex_confirm: Texture2D
 var _tex_action: Texture2D
@@ -135,7 +135,6 @@ var _tex_comp_btns: Texture2D
 var _tex_defilement: Texture2D
 var _tex_menu: Texture2D
 var _tex_gold: Texture2D
-var _fond_perso: Texture2D  # COL_FOND_CASES in the shape of _tex_perso's slots
 var _fond_comp: Texture2D
 var _map_terrain_tex: Texture2D
 var map_expanded: bool = true
@@ -155,6 +154,8 @@ var _live_drag_offset: Vector2 = Vector2.ZERO
 var _bld_hover_part: String = ""
 var _bld_hover_row: int = -1
 var _bld_hover_col: int = -1
+var _char_hover_part: String = ""
+var _char_hover_row: int = -1
 var _inv_hover_part: String = ""
 var _res_hover_part: String = ""
 var _res_hover_row: int = -1
@@ -165,7 +166,7 @@ var _boites: Dictionary = {}
 
 
 static func _is_modern_window(wi: int) -> bool:
-	return wi == 0 or wi == 1 or wi == 4 or wi == 6
+	return wi == 0 or wi == 1 or wi == 2 or wi == 4 or wi == 6
 
 
 func win_size(wi: int) -> Vector2:
@@ -334,7 +335,6 @@ func init_assets(p_composer: AppearanceComposer) -> void:
 	for p in DEFAULT_POS:
 		win_pos.append(p)
 	_tex_defaut = composer.get_tex("Fenetres/Fenetre-Defaut")
-	_tex_perso = composer.get_tex("Fenetres/Fenetre-Personnage")
 	_tex_comp = composer.get_tex("Fenetres/Fenetre-Competences")
 	_tex_confirm = composer.get_tex("Fenetres/Fenêtre-Confirmation")
 	_tex_action = composer.get_tex("Boutons/Action")
@@ -342,7 +342,6 @@ func init_assets(p_composer: AppearanceComposer) -> void:
 	_tex_defilement = composer.get_tex("Boutons/Defilement")
 	_tex_menu = composer.get_tex("Boutons/Menu")
 	_tex_gold = composer.get_tex("Ressources/Or")
-	_fond_perso = fond_des_cases(_tex_perso, COL_FOND_CASES)
 	_fond_comp = fond_des_cases(_tex_comp, COL_FOND_CASES)
 
 
@@ -749,6 +748,7 @@ func handle_mouse_button(mpos: Vector2, btn: int, pressed: bool, ctrl: bool, shi
 		match wi:
 			0: _click_win_building(lp, btn, ctrl, shift, p)
 			1: _click_win_resources(lp, btn, ctrl, p)
+			2: _click_win_character(lp, btn)
 			3: _click_win_skills(lp, btn, p)
 			4: _click_win_inventory(lp, btn, ctrl, p)
 			6: _click_win_map(lp, btn, pressed, p)
@@ -954,6 +954,15 @@ func _occupied_is_market(p: VendettaCharacter) -> bool:
 		return false
 	var h: VendettaBuilding = sim.get_house(p.id if p.in_own_house else p.target_house_id)
 	return h != null and h.is_market
+
+
+func _click_win_character(lp: Vector2, btn: int) -> void:
+	if btn == MOUSE_BUTTON_LEFT:
+		_live_drag_win_idx = 2
+		_live_drag_offset = lp
+	elif btn == MOUSE_BUTTON_RIGHT and lp.y < 38.0:
+		win_pos[2] = DEFAULT_POS[2]
+		clamp_to_viewport()
 
 
 ## Window 3: sort buttons 0..2 and "show all" (3)
@@ -1220,6 +1229,8 @@ func update_hover(mpos: Vector2, alt: bool, shift: bool) -> String:
 	_bld_hover_part = ""
 	_bld_hover_row = -1
 	_bld_hover_col = -1
+	_char_hover_part = ""
+	_char_hover_row = -1
 	_inv_hover_part = ""
 	_res_hover_part = ""
 	_res_hover_row = -1
@@ -1259,6 +1270,8 @@ func update_hover(mpos: Vector2, alt: bool, shift: bool) -> String:
 		if Rect2(_btn_close_pos(wi, ws.x), Vector2(24.0, 24.0)).has_point(lp):
 			if wi == 0:
 				_bld_hover_part = "close"
+			elif wi == 2:
+				_char_hover_part = "close"
 			elif wi == 4:
 				_inv_hover_part = "close"
 			elif wi == 1:
@@ -1479,12 +1492,20 @@ func _hover_win_resources(lp: Vector2, p: VendettaCharacter) -> String:
 
 
 func _hover_win_character(lp: Vector2, p: VendettaCharacter) -> String:
-	if Rect2(176.0, 262.0, 120.0, 22.0).has_point(lp):
+	if CHAR_RES_RECT.has_point(lp):
+		_char_hover_part = "resistances"
 		var lines: Array[String] = []
 		for i in range(mini(p.bonus_resistances.size(), GameDB.resistances.size())):
 			var pct: int = int(round((1.0 - p.bonus_resistances[i]) * 100.0))
 			lines.append("%s : %+d%%" % [str(GameDB.resistances[i].get("full_name", GameDB.resistances[i].get("name", ""))), pct])
 		return "\n".join(lines)
+	var row_y: Array[float] = [116.0, 140.0, 164.0, 188.0, 217.0, 241.0]
+	for i in range(row_y.size()):
+		if lp.x >= 13.0 and lp.x <= 307.0 and lp.y >= row_y[i] and lp.y < row_y[i] + 23.0:
+			_char_hover_row = i
+			return ""
+	if lp.y < 38.0:
+		_char_hover_part = "header"
 	return ""
 
 
@@ -2339,41 +2360,62 @@ func _draw_modern_scrollbar(canvas: CanvasItem, wp: Vector2, cur: int, total: in
 
 
 func _draw_win_character(canvas: CanvasItem, font: Font, wp: Vector2, p: VendettaCharacter) -> void:
-	# Pass 1: XP progress bars under parchment slots
-	var row_y: Array[float] = [82.0, 106.0, 130.0, 154.0, 178.0, 214.0, 238.0]
-	var prog_vals: Array[float] = [
-		p.get_stat_progress("total"), p.get_stat_progress("hp"), p.get_stat_progress("energy"),
-		p.get_stat_progress("magic"), p.get_stat_progress("morale"), p.get_stat_progress("attack"), p.get_stat_progress("defense"),
-	]
-	if _fond_perso != null: canvas.draw_texture(_fond_perso, wp)
-	for i in range(row_y.size()):
-		canvas.draw_rect(Rect2(wp + Vector2(215.0, row_y[i] - 4.0), Vector2(80.0 * prog_vals[i], 20.0)), Color.WHITE, true)
+	var en: bool = GameDB.lang_idx == 1
+	var is_live_drag: bool = _live_drag_win_idx == 2
 
-	if _tex_perso != null: canvas.draw_texture(_tex_perso, wp)
-	_draw_chrome(canvas, font, wp, p.name, TITRE_PERSO)
+	# 1. Outer dark-slate & gold frame with soft drop shadow
+	_boite(canvas, Rect2(wp + Vector2(2.0, 3.0), Vector2(WIN_W, WIN_H)), Color(0.0, 0.0, 0.0, 0.35), Color.TRANSPARENT, 7)
+	_boite(canvas, Rect2(wp, Vector2(WIN_W, WIN_H)), Color(ThemeFactory.COL_PANEL, 0.94), ThemeFactory.COL_GOLD if is_live_drag else Color(ThemeFactory.COL_GOLD_DIM, 0.95), 6)
 
-	# Emperor: title of the age; otherwise the job of one's built house
+	# 2. Header band: hero name & close button (drag anywhere empty to move)
+	var header_bg: Color = Color(0.10, 0.11, 0.17, 0.92) if (is_live_drag or _char_hover_part == "header") else Color(0.06, 0.07, 0.11, 0.85)
+	_boite(canvas, Rect2(wp + Vector2(1.0, 1.0), Vector2(WIN_W - 2.0, 37.0)), header_bg, Color.TRANSPARENT, 5)
+	canvas.draw_line(wp + Vector2(8.0, 38.0), wp + Vector2(WIN_W - 8.0, 38.0), Color(ThemeFactory.COL_GOLD_DIM, 0.55), 1.0)
+	_texte_ombre(canvas, font, wp + Vector2(12.0, 24.0), p.name, HORIZONTAL_ALIGNMENT_LEFT, 264.0, 13, ThemeFactory.COL_GOLD)
+	_draw_modern_close_btn(canvas, Rect2(wp + _btn_close_pos(2), Vector2(24.0, 24.0)), _char_hover_part == "close")
+
+	# 3. Identity & Level Banner (y = 43..87)
 	var tl: float = p.get_total_level()
-	canvas.draw_string(font, wp + Vector2(244.0, 70.0), GameDB.tr_ui("EtiquetteNivPlus", "Niv+") + " :", HORIZONTAL_ALIGNMENT_LEFT, 60, 10, COL_INK)
-	if p.emperor:
-		var ep: Dictionary = GameDB.fief_ages[sim.fiefs[p.fief_id].age]
-		canvas.draw_string(font, wp + Vector2(104.0, 70.0), str(ep.get("emperor_title_f" if p.female else "emperor_title_m", "")), HORIZONTAL_ALIGNMENT_LEFT, 120, 11, COL_INK)
-	elif sim.houses[p.id].built:
-		var bd: Dictionary = GameDB.buildings[sim.houses[p.id].building_type]
-		canvas.draw_string(font, wp + Vector2(32.0, 70.0), GameDB.tr_ui("EtiquetteMetier", "Métier") + " :", HORIZONTAL_ALIGNMENT_LEFT, 70, 11, COL_INK)
-		canvas.draw_string(font, wp + Vector2(104.0, 70.0), str(bd["job_f"] if p.female else bd["job_m"]), HORIZONTAL_ALIGNMENT_LEFT, 120, 11, COL_INK)
+	var prog_total: float = clampf(p.get_stat_progress("total"), 0.0, 1.0)
+	_boite(canvas, Rect2(wp + Vector2(10.0, 43.0), Vector2(300.0, 44.0)), Color(0.06, 0.07, 0.11, 0.78), Color(ThemeFactory.COL_GOLD_DIM, 0.38), 5)
+	if p.emperor and p.fief_id >= 0 and p.fief_id < sim.fiefs.size():
+		var ep: Dictionary = GameDB.fief_ages[clampi(sim.fiefs[p.fief_id].age, 0, GameDB.fief_ages.size() - 1)]
+		if _tex_action != null:
+			canvas.draw_texture_rect_region(_tex_action, Rect2(wp + Vector2(16.0, 46.0), Vector2(16.0, 16.0)), Rect2(240.0, 0.0, 24.0, 24.0))
+		_texte_ombre(canvas, font, wp + Vector2(36.0, 58.0), str(ep.get("emperor_title_f" if p.female else "emperor_title_m", "")), HORIZONTAL_ALIGNMENT_LEFT, 170.0, 11, Color(1.0, 0.90, 0.50))
+	elif p.id >= 0 and p.id < sim.houses.size() and sim.houses[p.id].built:
+		var b_type: int = sim.houses[p.id].building_type
+		var bd: Dictionary = GameDB.buildings[b_type] if b_type >= 0 and b_type < GameDB.buildings.size() else {}
+		var job_txt: String = str(bd.get("job_f" if p.female else "job_m", ""))
+		_texte_ombre(canvas, font, wp + Vector2(18.0, 58.0), "%s : %s" % [GameDB.tr_ui("EtiquetteMetier", "Métier"), job_txt], HORIZONTAL_ALIGNMENT_LEFT, 188.0, 11, Color(0.96, 0.84, 0.44))
+	else:
+		_texte_ombre(canvas, font, wp + Vector2(18.0, 58.0), GameDB.get_race_name(p.race_idx, p.female), HORIZONTAL_ALIGNMENT_LEFT, 188.0, 11, ThemeFactory.COL_TEXT)
+	_texte_ombre(canvas, font, wp + Vector2(208.0, 58.0), "%s %d" % [GameDB.tr_ui("EtiquetteNiveau", "Niveau"), int(tl)], HORIZONTAL_ALIGNMENT_RIGHT, 94.0, 12, ThemeFactory.COL_GOLD)
 
+	_texte_ombre(canvas, font, wp + Vector2(18.0, 79.0), GameDB.tr_ui("EtiquetteNivPlus", "Niv+"), HORIZONTAL_ALIGNMENT_LEFT, 38.0, 9, ThemeFactory.COL_TEXT_DIM)
+	var tot_bar := Rect2(wp + Vector2(58.0, 72.5), Vector2(206.0, 7.0))
+	_boite(canvas, tot_bar, Color(0.03, 0.04, 0.06, 0.92), Color(ThemeFactory.COL_GOLD_DIM, 0.25), 3)
+	if prog_total > 0.0:
+		_boite(canvas, Rect2(tot_bar.position, Vector2(maxf(3.0, tot_bar.size.x * prog_total), tot_bar.size.y)), Color(0.92, 0.74, 0.28), Color.TRANSPARENT, 3)
+	_texte_ombre(canvas, font, wp + Vector2(268.0, 79.0), "%d%%" % int(prog_total * 100.0), HORIZONTAL_ALIGNMENT_RIGHT, 34.0, 9, Color(1.0, 0.94, 0.72))
+
+	# 4. Core Attributes & Combat Stats Well (y = 92..268)
+	_boite(canvas, Rect2(wp + Vector2(10.0, 92.0), Vector2(300.0, 176.0)), Color(0.06, 0.07, 0.11, 0.72), Color(ThemeFactory.COL_GOLD_DIM, 0.35), 5)
+	_texte_ombre(canvas, font, wp + Vector2(18.0, 107.0), "Attributes" if en else "Attributs", HORIZONTAL_ALIGNMENT_LEFT, 160.0, 9, ThemeFactory.COL_GOLD_DIM)
+	_texte_ombre(canvas, font, wp + Vector2(198.0, 107.0), GameDB.tr_ui("EtiquetteNivPlus", "Niv+"), HORIZONTAL_ALIGNMENT_RIGHT, 104.0, 9, ThemeFactory.COL_GOLD_DIM)
+	canvas.draw_line(wp + Vector2(16.0, 112.0), wp + Vector2(304.0, 112.0), Color(ThemeFactory.COL_GOLD_DIM, 0.28), 1.0)
+	canvas.draw_line(wp + Vector2(16.0, 213.5), wp + Vector2(304.0, 213.5), Color(ThemeFactory.COL_GOLD_DIM, 0.22), 1.0)
+
+	var row_y: Array[float] = [116.0, 140.0, 164.0, 188.0, 217.0, 241.0]
 	var labels: Array[String] = [
-		GameDB.tr_ui("EtiquetteNiveau", "Niveau") + " :",
-		GameDB.tr_ui("EtiquetteVie", "Vie") + " :",
-		GameDB.tr_ui("EtiquetteEnergie", "Énergie") + " :",
-		GameDB.tr_ui("EtiquetteMagie", "Magie") + " :",
-		GameDB.tr_ui("EtiquetteMoral", "Moral") + " :",
-		GameDB.tr_ui("EtiquetteAttaque", "Attaque") + " :",
-		GameDB.tr_ui("EtiquetteDefense", "Défense") + " :",
+		GameDB.tr_ui("EtiquetteVie", "Vie"),
+		GameDB.tr_ui("EtiquetteEnergie", "Énergie"),
+		GameDB.tr_ui("EtiquetteMagie", "Magie"),
+		GameDB.tr_ui("EtiquetteMoral", "Moral"),
+		GameDB.tr_ui("EtiquetteAttaque", "Attaque"),
+		GameDB.tr_ui("EtiquetteDefense", "Défense"),
 	]
 	var scores: Array[String] = [
-		"%d" % int(tl),
 		"%d / %d" % [int(ceil(p.hp)), p.bonus_max_hp],
 		"%d / %d" % [int(ceil(p.energy)), p.bonus_max_energy],
 		"%d / %d" % [int(ceil(p.magic)), p.bonus_max_magic],
@@ -2382,24 +2424,85 @@ func _draw_win_character(canvas: CanvasItem, font: Font, wp: Vector2, p: Vendett
 		"%d / %d" % [int(p.defense), p.bonus_max_defense],
 	]
 	var bonuses: Array[int] = [
-		0, p.bonus_max_hp - p.max_hp, p.bonus_max_energy - p.max_energy,
-		p.bonus_max_magic - p.max_magic, p.bonus_max_morale - p.max_morale,
-		p.bonus_max_attack - p.max_attack, p.bonus_max_defense - p.max_defense,
+		p.bonus_max_hp - p.max_hp,
+		p.bonus_max_energy - p.max_energy,
+		p.bonus_max_magic - p.max_magic,
+		p.bonus_max_morale - p.max_morale,
+		p.bonus_max_attack - p.max_attack,
+		p.bonus_max_defense - p.max_defense,
+	]
+	var prog_vals: Array[float] = [
+		p.get_stat_progress("hp"), p.get_stat_progress("energy"), p.get_stat_progress("magic"),
+		p.get_stat_progress("morale"), p.get_stat_progress("attack"), p.get_stat_progress("defense"),
+	]
+	var accents: Array[Color] = [
+		Color(0.86, 0.30, 0.28),  # Vie
+		Color(0.92, 0.72, 0.22),  # Énergie
+		Color(0.34, 0.62, 0.96),  # Magie
+		Color(0.38, 0.80, 0.44),  # Moral
+		Color(0.94, 0.52, 0.24),  # Attaque
+		Color(0.54, 0.72, 0.90),  # Défense
 	]
 	for i in range(row_y.size()):
-		canvas.draw_string(font, wp + Vector2(32.0, row_y[i] + 12.0), labels[i], HORIZONTAL_ALIGNMENT_LEFT, 70, 11, COL_INK)
-		canvas.draw_string(font, wp + Vector2(104.0, row_y[i] + 12.0), scores[i], HORIZONTAL_ALIGNMENT_LEFT, 72, 11, COL_INK)
+		var ry: float = row_y[i]
+		var row_r := Rect2(wp + Vector2(13.0, ry), Vector2(294.0, 23.0))
+		if _char_hover_row == i:
+			_boite(canvas, row_r, Color(0.16, 0.18, 0.26, 0.60), Color.TRANSPARENT, 3)
+		elif i % 2 == 1:
+			_boite(canvas, row_r, Color(1.0, 1.0, 1.0, 0.025), Color.TRANSPARENT, 3)
+		canvas.draw_rect(Rect2(wp + Vector2(16.0, ry + 5.0), Vector2(3.0, 13.0)), accents[i], true)
+		_texte_ombre(canvas, font, wp + Vector2(24.0, ry + 15.0), labels[i], HORIZONTAL_ALIGNMENT_LEFT, 64.0, 10, ThemeFactory.COL_TEXT)
+		_texte_ombre(canvas, font, wp + Vector2(88.0, ry + 15.0), scores[i], HORIZONTAL_ALIGNMENT_RIGHT, 68.0, 10, Color(1.0, 0.96, 0.86))
 		if bonuses[i] != 0:
-			canvas.draw_string(font, wp + Vector2(179.0, row_y[i] + 12.0), "%+d" % bonuses[i], HORIZONTAL_ALIGNMENT_LEFT, 40, 10, COL_DARK_RED)
-		canvas.draw_string(font, wp + Vector2(244.0, row_y[i] + 12.0), "%d%%" % int(prog_vals[i] * 100.0), HORIZONTAL_ALIGNMENT_LEFT, 40, 10, COL_INK)
+			var b_col: Color = Color(0.56, 0.92, 0.56) if bonuses[i] > 0 else Color(0.96, 0.42, 0.38)
+			_texte_ombre(canvas, font, wp + Vector2(159.0, ry + 15.0), "%+d" % bonuses[i], HORIZONTAL_ALIGNMENT_LEFT, 35.0, 9, b_col)
+		var prog: float = clampf(prog_vals[i], 0.0, 1.0)
+		var s_bar := Rect2(wp + Vector2(198.0, ry + 7.5), Vector2(68.0, 8.0))
+		_boite(canvas, s_bar, Color(0.03, 0.04, 0.06, 0.92), Color(ThemeFactory.COL_GOLD_DIM, 0.18), 3)
+		if prog > 0.0:
+			_boite(canvas, Rect2(s_bar.position, Vector2(maxf(3.0, s_bar.size.x * prog), s_bar.size.y)), accents[i], Color.TRANSPARENT, 3)
+		_texte_ombre(canvas, font, wp + Vector2(268.0, ry + 15.0), "%d%%" % int(prog * 100.0), HORIZONTAL_ALIGNMENT_RIGHT, 34.0, 9, ThemeFactory.COL_TEXT_DIM)
 
-	canvas.draw_string(font, wp + Vector2(32.0, 274.0), GameDB.tr_ui("EtiquetteArmure", "Armure") + " :", HORIZONTAL_ALIGNMENT_LEFT, 70, 11, COL_INK)
-	canvas.draw_string(font, wp + Vector2(104.0, 274.0), str(p.bonus_armor), HORIZONTAL_ALIGNMENT_LEFT, 50, 11, COL_INK)
-	canvas.draw_string(font, wp + Vector2(176.0, 274.0), GameDB.tr_ui("EtiquetteResistances", "Résistances"), HORIZONTAL_ALIGNMENT_LEFT, 100, 11, COL_INK)
-	canvas.draw_string(font, wp + Vector2(32.0, 310.0), GameDB.tr_ui("EtiquetteVitalite", "Vitalité") + " :", HORIZONTAL_ALIGNMENT_LEFT, 70, 11, COL_INK)
-	canvas.draw_string(font, wp + Vector2(104.0, 310.0), "%d%%" % int(p.vitality * 100.0), HORIZONTAL_ALIGNMENT_LEFT, 60, 11, COL_INK)
-	canvas.draw_string(font, wp + Vector2(32.0, 334.0), GameDB.tr_ui("EtiquetteVitesse", "Vitesse") + " :", HORIZONTAL_ALIGNMENT_LEFT, 70, 11, COL_INK)
-	canvas.draw_string(font, wp + Vector2(104.0, 334.0), "%.1f" % (p.max_step_len + p.bonus_speed), HORIZONTAL_ALIGNMENT_LEFT, 60, 11, COL_INK)
+	# 5. Secondary Stats Tiles (y = 273..313)
+	var arm_diff: int = p.bonus_armor - p.armor
+	var arm_txt: String = ("%d (%+d)" % [p.bonus_armor, arm_diff]) if arm_diff != 0 else str(p.bonus_armor)
+	var arm_col: Color = Color(0.56, 0.92, 0.56) if arm_diff > 0 else (Color(0.96, 0.42, 0.38) if arm_diff < 0 else Color(1.0, 0.96, 0.86))
+	var vit_col: Color = Color(0.56, 0.92, 0.56) if p.vitality >= 1.0 else (Color(0.96, 0.78, 0.32) if p.vitality >= 0.5 else Color(0.96, 0.42, 0.38))
+	var spd_col: Color = Color(0.56, 0.92, 0.56) if p.bonus_speed > 0 else (Color(0.96, 0.42, 0.38) if p.bonus_speed < 0 else Color(1.0, 0.96, 0.86))
+	var sec_tiles: Array = [
+		[10.0, GameDB.tr_ui("EtiquetteArmure", "Armure"), arm_txt, arm_col],
+		[112.0, GameDB.tr_ui("EtiquetteVitalite", "Vitalité"), "%d%%" % int(p.vitality * 100.0), vit_col],
+		[214.0, GameDB.tr_ui("EtiquetteVitesse", "Vitesse"), "%.1f" % (p.max_step_len + p.bonus_speed), spd_col],
+	]
+	for st in sec_tiles:
+		var tr := Rect2(wp + Vector2(float(st[0]), 273.0), Vector2(96.0, 40.0))
+		_boite(canvas, tr, Color(0.06, 0.07, 0.11, 0.78), Color(ThemeFactory.COL_GOLD_DIM, 0.35), 4)
+		_texte_ombre(canvas, font, tr.position + Vector2(0.0, 14.0), str(st[1]), HORIZONTAL_ALIGNMENT_CENTER, tr.size.x, 9, ThemeFactory.COL_TEXT_DIM)
+		_texte_ombre(canvas, font, tr.position + Vector2(0.0, 31.0), str(st[2]), HORIZONTAL_ALIGNMENT_CENTER, tr.size.x, 12, st[3])
+
+	# 6. Interactive Resistances Card (y = 318..359)
+	var res_hov: bool = _char_hover_part == "resistances"
+	var res_r := Rect2(wp + CHAR_RES_RECT.position, CHAR_RES_RECT.size)
+	_boite(canvas, res_r, Color(0.08, 0.09, 0.14, 0.88) if res_hov else Color(0.06, 0.07, 0.11, 0.78), ThemeFactory.COL_GOLD if res_hov else Color(ThemeFactory.COL_GOLD_DIM, 0.38), 5)
+	_texte_ombre(canvas, font, res_r.position + Vector2(8.0, 12.0), GameDB.tr_ui("EtiquetteResistances", "Résistances"), HORIZONTAL_ALIGNMENT_LEFT, 140.0, 9, ThemeFactory.COL_GOLD)
+	_texte_ombre(canvas, font, res_r.position + Vector2(150.0, 12.0), "Hover for details" if en else "Survoler pour détails", HORIZONTAL_ALIGNMENT_RIGHT, 142.0, 8, ThemeFactory.COL_TEXT_DIM)
+
+	var n_res: int = mini(8, mini(p.bonus_resistances.size(), GameDB.resistances.size()))
+	for i in range(n_res):
+		var rd: Dictionary = GameDB.resistances[i]
+		var abbr: String = str(rd.get("abbr", ""))
+		if abbr.is_empty():
+			abbr = str(rd.get("name", "")).left(2).to_upper()
+		var pct: int = int(round((1.0 - p.bonus_resistances[i]) * 100.0))
+		var chip_r := Rect2(wp + Vector2(17.0 + float(i) * 36.0, 336.0), Vector2(34.0, 18.0))
+		var chip_bg: Color = Color(0.09, 0.20, 0.12, 0.92) if pct > 0 else (Color(0.24, 0.09, 0.09, 0.92) if pct < 0 else Color(0.04, 0.05, 0.08, 0.88))
+		var chip_bd: Color = Color(0.42, 0.82, 0.48, 0.78) if pct > 0 else (Color(0.90, 0.34, 0.30, 0.78) if pct < 0 else Color(0.26, 0.28, 0.36, 0.65))
+		var chip_fg: Color = Color(0.76, 1.0, 0.76) if pct > 0 else (Color(1.0, 0.72, 0.68) if pct < 0 else ThemeFactory.COL_TEXT_DIM)
+		_boite(canvas, chip_r, chip_bg, chip_bd, 3)
+		_texte_ombre(canvas, font, chip_r.position + Vector2(0.0, 12.0), abbr.to_upper(), HORIZONTAL_ALIGNMENT_CENTER, chip_r.size.x, 8, chip_fg)
+		if pct != 0:
+			var ind_col: Color = Color(0.45, 0.88, 0.50) if pct > 0 else Color(0.94, 0.36, 0.32)
+			canvas.draw_rect(Rect2(chip_r.position.x + 3.0, chip_r.end.y - 2.5, chip_r.size.x - 6.0, 2.0), ind_col, true)
 
 
 const COMPETENCES_LIGNES: int = 15                 # CompetencesNombreLignes (rows 0..15)

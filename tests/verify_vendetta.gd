@@ -2617,6 +2617,84 @@ func _test_scenes_instantiation() -> void:
 		vhud.windows._craft_batiment = b_saved_sc[3]
 		vhud.windows._live_drag_win_idx = -1
 		vhud.windows._dragging_scrollbar_win = -1
+
+		# Character window (win_idx = 2): rendering (plain/job/emperor), resistance chips & tooltip, live drag & RMB reset
+		var pc2: VendettaCharacter = gw_inst.sim.get_player()
+		var hc2: VendettaBuilding = gw_inst.sim.get_house(pc2.id)
+		var c_saved_infos: Array[bool] = vhud.ij.boutons_infos.duplicate()
+		var c_saved_wp2: Vector2 = vhud.windows.win_pos[2]
+		var c_saved_emp: bool = pc2.emperor
+		var c_saved_bh: int = pc2.bonus_max_hp
+		var c_saved_arm: int = pc2.bonus_armor
+		var c_saved_spd: int = pc2.bonus_speed
+		var c_saved_res: PackedFloat32Array = pc2.bonus_resistances.duplicate()
+		var c_saved_built: bool = hc2.built if hc2 != null else false
+
+		var c_dessine := [0]
+		var dessiner_char := func() -> void:
+			# 1. Plain hero with bonuses & positive/negative resistances
+			pc2.emperor = false
+			if hc2 != null:
+				hc2.built = false
+			pc2.bonus_max_hp = pc2.max_hp + 25
+			pc2.bonus_armor = pc2.armor + 4
+			pc2.bonus_speed = 2
+			if pc2.bonus_resistances.size() >= 2:
+				pc2.bonus_resistances[0] = 0.75
+				pc2.bonus_resistances[1] = 1.25
+			vhud.windows._draw_win_character(vhud, ThemeDB.fallback_font, Vector2.ZERO, pc2)
+			# 2. Built-house job hero
+			if hc2 != null:
+				hc2.built = true
+			vhud.windows._draw_win_character(vhud, ThemeDB.fallback_font, Vector2.ZERO, pc2)
+			# 3. Emperor hero
+			pc2.emperor = true
+			vhud.windows._draw_win_character(vhud, ThemeDB.fallback_font, Vector2.ZERO, pc2)
+			c_dessine[0] += 1
+		vhud.draw.connect(dessiner_char)
+		vhud.queue_redraw()
+		await get_tree().process_frame
+		await get_tree().process_frame
+		vhud.draw.disconnect(dessiner_char)
+		_assert(c_dessine[0] > 0, "Window 2 draws plain, job, and emperor character views")
+
+		for bi in range(vhud.ij.boutons_infos.size()):
+			vhud.ij.boutons_infos[bi] = (bi == 2)
+		var wp2 := Vector2(120.0, 48.0)
+		vhud.windows.win_pos[2] = wp2
+		_assert(vhud.windows.update_hover(wp2 + VendettaWindows._btn_close_pos(2) + Vector2(12.0, 12.0), false, false) == GameDB.tr_fen("BoutonFermerEtiquette", "Fermer (espace)"), "Character close button tooltip matches")
+
+		var res_tt: String = vhud.windows.update_hover(wp2 + VendettaWindows.CHAR_RES_RECT.get_center(), false, false)
+		_assert(vhud.windows._char_hover_part == "resistances", "Hovering resistances card sets _char_hover_part")
+		for ri_c in range(mini(pc2.bonus_resistances.size(), GameDB.resistances.size())):
+			var exp_pct: int = int(round((1.0 - pc2.bonus_resistances[ri_c]) * 100.0))
+			_assert(res_tt.contains("%+d%%" % exp_pct), "Resistances tooltip contains %+d%% (%s)" % [exp_pct, res_tt])
+
+		# Continuous live drag & RMB reset on character window header
+		var cdrag_start: Vector2 = wp2 + Vector2(40.0, 18.0)
+		vhud.windows.handle_mouse_button(cdrag_start, MOUSE_BUTTON_LEFT, true, false, false)
+		_assert(vhud.windows._live_drag_win_idx == 2, "LMB on character header starts live drag")
+		vhud.windows.handle_mouse_motion(cdrag_start + Vector2(30.0, 20.0))
+		_assert(vhud.windows.win_pos[2].is_equal_approx(wp2 + Vector2(30.0, 20.0)), "Mouse motion continuously moves character window")
+		_assert(vhud.windows.update_hover(cdrag_start + Vector2(30.0, 20.0), false, false).is_empty(), "Hover tooltips suppressed while live-dragging character window")
+		vhud.windows.handle_mouse_button(cdrag_start + Vector2(30.0, 20.0), MOUSE_BUTTON_LEFT, false, false, false)
+		_assert(vhud.windows._live_drag_win_idx == -1, "LMB release ends character live drag")
+		vhud.windows.handle_mouse_button(vhud.windows.win_pos[2] + Vector2(40.0, 18.0), MOUSE_BUTTON_RIGHT, true, false, false)
+		var vp_c: Vector2 = vhud.windows._vp_size()
+		var expected_c_reset := Vector2(clampf(VendettaWindows.DEFAULT_POS[2].x, 0.0, maxf(0.0, vp_c.x - VendettaWindows.WIN_W)), clampf(VendettaWindows.DEFAULT_POS[2].y, 0.0, maxf(0.0, vp_c.y - VendettaWindows.WIN_H)))
+		_assert(vhud.windows.win_pos[2].is_equal_approx(expected_c_reset), "RMB on character header resets position to DEFAULT_POS[2]")
+
+		# Restore character test state
+		pc2.emperor = c_saved_emp
+		pc2.bonus_max_hp = c_saved_bh
+		pc2.bonus_armor = c_saved_arm
+		pc2.bonus_speed = c_saved_spd
+		pc2.bonus_resistances = c_saved_res
+		if hc2 != null:
+			hc2.built = c_saved_built
+		vhud.ij.boutons_infos = c_saved_infos
+		vhud.windows.win_pos[2] = c_saved_wp2
+		vhud.windows._live_drag_win_idx = -1
 		# Bag objects say how to sell them in a castle (EtiquetteObjetVendre)
 		var arc: int = -1
 		for k in GameDB.objects.size():
