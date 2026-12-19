@@ -2380,6 +2380,243 @@ func _test_scenes_instantiation() -> void:
 		vhud.ij.boutons_infos = map_saved_infos
 		vhud.windows.win_pos[6] = map_saved_wp6
 		vhud.windows._live_drag_win_idx = -1
+
+		# Building window (win_idx = 0): castle trade, shop, service, factory, plain house, tooltips, scrollbar drag, live drag & position_element
+		var pb0: VendettaCharacter = gw_inst.sim.get_player()
+		var b_saved_infos: Array[bool] = vhud.ij.boutons_infos.duplicate()
+		var b_saved_wp0: Vector2 = vhud.windows.win_pos[0]
+		var b_saved_sc: Array[int] = [vhud.windows.scroll_res, vhud.windows.scroll_castle_res, vhud.windows.scroll_craft, vhud.windows._craft_batiment]
+		var b_saved_p: Array = [pb0.in_own_castle, pb0.in_other_castle, pb0.in_own_house, pb0.in_other_house, pb0.alive, pb0.auto_service, pb0.action, pb0.craft_idx, pb0.craft_progress, pb0.gold]
+		var bh0: VendettaBuilding = gw_inst.sim.get_house(pb0.id)
+		var b_saved_h: Array = [bh0.building_type, bh0.built, bh0.hp, bh0.max_hp, bh0.gold, bh0.stock, bh0.max_stock, bh0.crafted_object_stock.duplicate(), bh0.craft_queue.duplicate(), bh0.can_shoot]
+
+		var bt_shop: int = -1
+		var bt_srv: int = -1
+		var bt_fac: int = -1
+		var bt_plain: int = -1
+		for bti in range(GameDB.buildings.size()):
+			var bdic: Dictionary = GameDB.buildings[bti]
+			if bt_shop < 0 and bool(bdic.get("is_shop", false)) and not bool(bdic.get("is_factory", false)) and not bool(bdic.get("is_market", false)) and int(bdic.get("crafted_resource", -1)) >= 0:
+				var rf_t: int = int(bdic.get("crafted_resource", -1))
+				if rf_t >= 0 and rf_t < GameDB.resources.size() and int(GameDB.resources[rf_t].get("raw_material", -1)) >= 0:
+					bt_shop = bti
+			if bt_srv < 0 and int(bdic.get("service", 0)) > 0 and float(bdic.get("max_stock", 0.0)) > 0.0:
+				bt_srv = bti
+			if bool(bdic.get("is_factory", false)):
+				var co_len: int = (bdic.get("crafted_objects", []) as Array).size()
+				if bt_fac < 0 or (co_len > VendettaWindows.BLD_CRAFT_ROWS and (GameDB.buildings[bt_fac].get("crafted_objects", []) as Array).size() <= VendettaWindows.BLD_CRAFT_ROWS):
+					bt_fac = bti
+			if bt_plain < 0 and not bool(bdic.get("is_shop", false)) and not bool(bdic.get("is_factory", false)) and int(bdic.get("service", 0)) == 0 and not bool(bdic.get("is_market", false)):
+				bt_plain = bti
+		_assert(bt_shop >= 0 and bt_srv >= 0 and bt_fac >= 0 and bt_plain >= 0, "Found all building subtypes for window 0 tests (shop=%d srv=%d fac=%d plain=%d)" % [bt_shop, bt_srv, bt_fac, bt_plain])
+
+		for bi in range(vhud.ij.boutons_infos.size()):
+			vhud.ij.boutons_infos[bi] = (bi == 0)
+		var wp0 := Vector2(180.0, 50.0)
+		vhud.windows.win_pos[0] = wp0
+		pb0.alive = true
+
+		# Render all 5 building views via draw callback
+		var b_dessine := [0]
+		var dessiner_bld := func() -> void:
+			# 1. Castle trade
+			pb0.in_own_castle = true
+			pb0.in_other_castle = false
+			pb0.in_own_house = false
+			pb0.in_other_house = false
+			vhud.windows._draw_win_building(vhud, ThemeDB.fallback_font, Vector2.ZERO, pb0)
+			# 2. Shop house (with recipe)
+			pb0.in_own_castle = false
+			pb0.in_own_house = true
+			bh0.set_type_batiment(bt_shop)
+			bh0.built = true
+			bh0.hp = 400.0
+			bh0.max_hp = 500
+			bh0.gold = 75.0
+			bh0.stock = 12.0
+			bh0.max_stock = 40.0
+			vhud.windows._draw_win_building(vhud, ThemeDB.fallback_font, Vector2.ZERO, pb0)
+			# 3. Service house (with auto_service)
+			bh0.set_type_batiment(bt_srv)
+			bh0.built = true
+			bh0.stock = 5.0
+			bh0.max_stock = 20.0
+			pb0.auto_service = true
+			vhud.windows._draw_win_building(vhud, ThemeDB.fallback_font, Vector2.ZERO, pb0)
+			# 4. Factory house (with queue & active craft)
+			bh0.set_type_batiment(bt_fac)
+			bh0.built = true
+			bh0.stock = 3.0
+			bh0.max_stock = 20.0
+			bh0.craft_queue = [0, 0] as Array[int]
+			pb0.action = 500
+			pb0.craft_idx = 0
+			pb0.craft_progress = 40.0
+			vhud.windows._draw_win_building(vhud, ThemeDB.fallback_font, Vector2.ZERO, pb0)
+			# 5. Plain house / tower
+			bh0.set_type_batiment(bt_plain)
+			bh0.built = false
+			bh0.can_shoot = true
+			vhud.windows._draw_win_building(vhud, ThemeDB.fallback_font, Vector2.ZERO, pb0)
+			b_dessine[0] += 1
+		vhud.draw.connect(dessiner_bld)
+		vhud.queue_redraw()
+		await get_tree().process_frame
+		await get_tree().process_frame
+		vhud.draw.disconnect(dessiner_bld)
+		_assert(b_dessine[0] > 0, "Window 0 draws castle, shop, service, factory, and plain house views")
+
+		# Castle trade mode: tooltips, commands, scrollbar & position_element
+		pb0.in_own_castle = true
+		pb0.in_other_castle = false
+		pb0.in_own_house = false
+		pb0.in_other_house = false
+		vhud.windows.scroll_res = 0
+		vhud.windows.scroll_castle_res = 0
+		_assert(not vhud.windows.update_hover(wp0 + VendettaWindows.BLD_EMPEROR_RECT.get_center(), false, false).is_empty(), "Castle emperor crown button has tooltip")
+		for j in range(3):
+			_assert(not vhud.windows.update_hover(wp0 + VendettaWindows._bld_castle_repair_rect(j).get_center(), false, false).is_empty(), "Castle repair button %d has tooltip" % j)
+		_assert(not vhud.windows.update_hover(wp0 + VendettaWindows._bld_trade_btn_rect(0, 0).get_center(), false, false).is_empty(), "Castle buy pill has tooltip")
+		_assert(vhud.windows.update_hover(wp0 + VendettaWindows._btn_close_pos(0) + Vector2(12.0, 12.0), false, false) == GameDB.tr_fen("BoutonFermerEtiquette", "Fermer (espace)"), "Building close button tooltip matches")
+		_assert(vhud.windows.position_element("defilement", 0, 0) == Vector2i(wp0 + VendettaWindows.RES_SCROLL_UP_RECT.position), "position_element defilement up matches castle mode")
+		_assert(vhud.windows.position_element("defilement", 0, 1) == Vector2i(wp0 + VendettaWindows.RES_SCROLL_DOWN_RECT.position), "position_element defilement down matches castle mode")
+		_assert(vhud.windows.position_element("defilement", 0, 2) == Vector2i(wp0 + VendettaWindows.RES_SCROLL_TRACK_RECT.position), "position_element defilement track matches castle mode")
+		gw_inst.sim._commandes.clear()
+		vhud.windows.handle_mouse_button(wp0 + VendettaWindows._bld_castle_repair_rect(0).get_center(), MOUSE_BUTTON_LEFT, true, false, false)
+		_assert(not gw_inst.sim._commandes.is_empty(), "Clicking castle repair pill queues a command")
+		gw_inst.sim._commandes.clear()
+		vhud.windows.handle_mouse_button(wp0 + VendettaWindows._bld_trade_btn_rect(0, 0).get_center(), MOUSE_BUTTON_LEFT, true, false, false)
+		_assert(not gw_inst.sim._commandes.is_empty(), "Clicking castle buy pill queues a command")
+		if GameDB.resources.size() > VendettaWindows.RES_ROWS:
+			vhud.windows.handle_mouse_button(wp0 + VendettaWindows.RES_SCROLL_DOWN_RECT.get_center(), MOUSE_BUTTON_LEFT, true, false, false)
+			_assert(vhud.windows.scroll_castle_res == 1 and vhud.windows.scroll_res == 1, "Castle scrollbar down syncs scroll_castle_res and scroll_res")
+			vhud.windows.handle_mouse_button(wp0 + VendettaWindows.RES_SCROLL_UP_RECT.get_center(), MOUSE_BUTTON_LEFT, true, false, false)
+			_assert(vhud.windows.scroll_castle_res == 0 and vhud.windows.scroll_res == 0, "Castle scrollbar up syncs scroll_castle_res and scroll_res")
+			var max_sc_b: int = GameDB.resources.size() - VendettaWindows.RES_ROWS
+			vhud.windows.handle_mouse_button(wp0 + VendettaWindows.RES_SCROLL_TRACK_RECT.position + Vector2(6.0, 20.0), MOUSE_BUTTON_LEFT, true, false, false)
+			_assert(vhud.windows._dragging_scrollbar_win == 0, "LMB on castle scrollbar track starts drag")
+			vhud.windows.handle_mouse_motion(wp0 + Vector2(298.0, VendettaWindows.RES_SCROLL_TRACK_RECT.end.y))
+			_assert(vhud.windows.scroll_castle_res == max_sc_b and vhud.windows.scroll_res == max_sc_b, "Dragging castle scrollbar thumb updates both scroll offsets")
+			vhud.windows.handle_mouse_button(wp0 + Vector2(298.0, VendettaWindows.RES_SCROLL_TRACK_RECT.end.y), MOUSE_BUTTON_LEFT, false, false, false)
+			_assert(vhud.windows._dragging_scrollbar_win == -1, "Releasing LMB ends castle scrollbar drag")
+
+		# Shop house mode: position_element, gold withdraw & stock take tooltips/clicks
+		pb0.in_own_castle = false
+		pb0.in_own_house = true
+		bh0.set_type_batiment(bt_shop)
+		bh0.built = true
+		bh0.gold = 50.0
+		bh0.stock = 10.0
+		for j in range(3):
+			_assert(vhud.windows.position_element("transfert_stock_maison", j, 0) == Vector2i(wp0 + VendettaWindows._bld_shop_btn_rect(j).position), "position_element transfert_stock_maison matches shop pill %d" % j)
+		_assert(not vhud.windows.update_hover(wp0 + VendettaWindows._bld_gold_btn_rect(0).get_center(), false, false).is_empty(), "Own house gold withdraw pill has tooltip")
+		_assert(not vhud.windows.update_hover(wp0 + VendettaWindows._bld_shop_btn_rect(0).get_center(), false, false).is_empty(), "Own shop stock take pill has tooltip")
+		gw_inst.sim._commandes.clear()
+		vhud.windows.handle_mouse_button(wp0 + VendettaWindows._bld_gold_btn_rect(0).get_center(), MOUSE_BUTTON_LEFT, true, false, false)
+		_assert(not gw_inst.sim._commandes.is_empty(), "Clicking gold withdraw pill queues a command")
+		gw_inst.sim._commandes.clear()
+		vhud.windows.handle_mouse_button(wp0 + VendettaWindows._bld_shop_btn_rect(0).get_center(), MOUSE_BUTTON_LEFT, true, false, false)
+		_assert(not gw_inst.sim._commandes.is_empty(), "Clicking shop stock take pill queues a command")
+
+		# Service house mode: price tooltip & RMB auto_service toggle
+		bh0.set_type_batiment(bt_srv)
+		bh0.built = true
+		bh0.stock = 5.0
+		bh0.max_stock = 20.0
+		pb0.auto_service = false
+		var tt_srv: String = vhud.windows.update_hover(wp0 + VendettaWindows.BLD_SERVICE_BTN_RECT.get_center(), false, false)
+		_assert(tt_srv.contains(GameDB.tr_ui("EtiquettePrix", "Prix")), "Service button tooltip includes price (%s)" % tt_srv)
+		vhud.windows.handle_mouse_button(wp0 + VendettaWindows.BLD_SERVICE_BTN_RECT.get_center(), MOUSE_BUTTON_RIGHT, true, false, false)
+		_assert(pb0.auto_service, "RMB on service button toggles auto_service on")
+		vhud.windows.handle_mouse_button(wp0 + VendettaWindows.BLD_SERVICE_BTN_RECT.get_center(), MOUSE_BUTTON_RIGHT, true, false, false)
+		_assert(not pb0.auto_service, "RMB again on service button toggles auto_service off")
+
+		# Factory house mode: position_element, tooltips, craft queue & scrollbar
+		bh0.set_type_batiment(bt_fac)
+		bh0.built = true
+		bh0.craft_queue.clear()
+		vhud.windows.scroll_craft = 0
+		var fac_co: Array = GameDB.buildings[bt_fac].get("crafted_objects", [])
+		var fac_oi0: int = int(fac_co[0]) if not fac_co.is_empty() else -1
+		_assert(vhud.windows.position_element("fabriquer", 0, 0) == Vector2i(wp0 + VendettaWindows._bld_craft_btn_rect(0).position), "position_element fabriquer matches modern craft button")
+		_assert(vhud.windows.position_element("objets_maison", 0, 0) == Vector2i(wp0 + VendettaWindows._bld_craft_obj_icon_rect(0).position), "position_element objets_maison matches modern object icon slot")
+		_assert(vhud.windows.position_element("defilement", 0, 0) == Vector2i(wp0 + VendettaWindows.BLD_CRAFT_SCROLL_UP_RECT.position), "position_element defilement up matches factory mode")
+		_assert(vhud.windows.position_element("defilement", 0, 1) == Vector2i(wp0 + VendettaWindows.BLD_CRAFT_SCROLL_DOWN_RECT.position), "position_element defilement down matches factory mode")
+		_assert(vhud.windows.position_element("defilement", 0, 2) == Vector2i(wp0 + VendettaWindows.BLD_CRAFT_SCROLL_TRACK_RECT.position), "position_element defilement track matches factory mode")
+		if fac_oi0 >= 0:
+			_assert(vhud.windows.update_hover(wp0 + VendettaWindows._bld_craft_obj_icon_rect(0).get_center(), false, false) == vhud.windows.format_object_tooltip(fac_oi0, pb0), "Factory object row tooltip matches format_object_tooltip")
+			_assert(vhud.windows.update_hover(wp0 + VendettaWindows._bld_craft_btn_rect(0).get_center(), false, false) == vhud.windows.info_bulle_fabriquer(fac_oi0, pb0), "Factory craft button tooltip matches info_bulle_fabriquer")
+		# Force afford + age for craft queue click test if row 0 is craftable
+		var b_saved_age: int = gw_inst.sim.fiefs[pb0.fief_id].age
+		var b_saved_res0: Dictionary = {}
+		if fac_oi0 >= 0:
+			gw_inst.sim.fiefs[pb0.fief_id].age = maxi(b_saved_age, int(GameDB.objects[fac_oi0].get("age", 1)) - 1)
+			var pr0: Dictionary = GameDB.objects[fac_oi0].get("price_resources", {})
+			for rk0 in pr0.keys():
+				var ri0: int = int(rk0)
+				b_saved_res0[ri0] = pb0.get_resource(ri0)
+				pb0.set_resource(ri0, maxf(pb0.get_resource(ri0), float(pr0[rk0])))
+			vhud.windows.handle_mouse_button(wp0 + VendettaWindows._bld_craft_btn_rect(0).get_center(), MOUSE_BUTTON_LEFT, true, false, false)
+			_assert(bh0.craft_queue.size() == 1 and bh0.craft_queue[0] == 0, "Clicking craft button queues item 0 in factory craft_queue")
+			gw_inst.sim.fiefs[pb0.fief_id].age = b_saved_age
+			for ri0 in b_saved_res0.keys():
+				pb0.set_resource(int(ri0), float(b_saved_res0[ri0]))
+		if fac_co.size() > VendettaWindows.BLD_CRAFT_ROWS:
+			vhud.windows.handle_mouse_button(wp0 + VendettaWindows.BLD_CRAFT_SCROLL_DOWN_RECT.get_center(), MOUSE_BUTTON_LEFT, true, false, false)
+			_assert(vhud.windows.scroll_craft == 1, "Factory scrollbar down increments scroll_craft")
+			vhud.windows.handle_mouse_button(wp0 + VendettaWindows.BLD_CRAFT_SCROLL_UP_RECT.get_center(), MOUSE_BUTTON_LEFT, true, false, false)
+			_assert(vhud.windows.scroll_craft == 0, "Factory scrollbar up decrements scroll_craft")
+			var max_cf: int = fac_co.size() - VendettaWindows.BLD_CRAFT_ROWS
+			vhud.windows.handle_mouse_button(wp0 + VendettaWindows.BLD_CRAFT_SCROLL_TRACK_RECT.position + Vector2(6.0, 20.0), MOUSE_BUTTON_LEFT, true, false, false)
+			_assert(vhud.windows._dragging_scrollbar_win == 0, "LMB on factory scrollbar track starts drag")
+			vhud.windows.handle_mouse_motion(wp0 + Vector2(298.0, VendettaWindows.BLD_CRAFT_SCROLL_TRACK_RECT.end.y))
+			_assert(vhud.windows.scroll_craft == max_cf, "Dragging factory scrollbar thumb updates scroll_craft")
+			vhud.windows.handle_mouse_button(wp0 + Vector2(298.0, VendettaWindows.BLD_CRAFT_SCROLL_TRACK_RECT.end.y), MOUSE_BUTTON_LEFT, false, false, false)
+
+		# Continuous live drag & RMB reset on building window header
+		var bdrag_start: Vector2 = wp0 + Vector2(40.0, 18.0)
+		vhud.windows.handle_mouse_button(bdrag_start, MOUSE_BUTTON_LEFT, true, false, false)
+		_assert(vhud.windows._live_drag_win_idx == 0, "LMB on building header starts live drag")
+		vhud.windows.handle_mouse_motion(bdrag_start + Vector2(24.0, 14.0))
+		_assert(vhud.windows.win_pos[0].is_equal_approx(wp0 + Vector2(24.0, 14.0)), "Mouse motion continuously moves building window")
+		_assert(vhud.windows.update_hover(bdrag_start + Vector2(24.0, 14.0), false, false).is_empty(), "Hover tooltips suppressed while live-dragging building window")
+		vhud.windows.handle_mouse_button(bdrag_start + Vector2(24.0, 14.0), MOUSE_BUTTON_LEFT, false, false, false)
+		_assert(vhud.windows._live_drag_win_idx == -1, "LMB release ends building live drag")
+		vhud.windows.handle_mouse_button(vhud.windows.win_pos[0] + Vector2(40.0, 18.0), MOUSE_BUTTON_RIGHT, true, false, false)
+		var vp_b: Vector2 = vhud.windows._vp_size()
+		var expected_b_reset := Vector2(clampf(VendettaWindows.DEFAULT_POS[0].x, 0.0, maxf(0.0, vp_b.x - VendettaWindows.WIN_W)), clampf(VendettaWindows.DEFAULT_POS[0].y, 0.0, maxf(0.0, vp_b.y - VendettaWindows.WIN_H)))
+		_assert(vhud.windows.win_pos[0].is_equal_approx(expected_b_reset), "RMB on building header resets position to DEFAULT_POS[0]")
+
+		# Restore building test state
+		gw_inst.sim._commandes.clear()
+		bh0.set_type_batiment(int(b_saved_h[0]))
+		bh0.built = bool(b_saved_h[1])
+		bh0.hp = float(b_saved_h[2])
+		bh0.max_hp = int(b_saved_h[3])
+		bh0.gold = float(b_saved_h[4])
+		bh0.stock = float(b_saved_h[5])
+		bh0.max_stock = float(b_saved_h[6])
+		bh0.crafted_object_stock = b_saved_h[7]
+		bh0.craft_queue = b_saved_h[8]
+		bh0.can_shoot = bool(b_saved_h[9])
+		pb0.in_own_castle = bool(b_saved_p[0])
+		pb0.in_other_castle = bool(b_saved_p[1])
+		pb0.in_own_house = bool(b_saved_p[2])
+		pb0.in_other_house = bool(b_saved_p[3])
+		pb0.alive = bool(b_saved_p[4])
+		pb0.auto_service = bool(b_saved_p[5])
+		pb0.action = int(b_saved_p[6])
+		pb0.craft_idx = int(b_saved_p[7])
+		pb0.craft_progress = float(b_saved_p[8])
+		pb0.gold = float(b_saved_p[9])
+		vhud.ij.boutons_infos = b_saved_infos
+		vhud.windows.win_pos[0] = b_saved_wp0
+		vhud.windows.scroll_res = b_saved_sc[0]
+		vhud.windows.scroll_castle_res = b_saved_sc[1]
+		vhud.windows.scroll_craft = b_saved_sc[2]
+		vhud.windows._craft_batiment = b_saved_sc[3]
+		vhud.windows._live_drag_win_idx = -1
+		vhud.windows._dragging_scrollbar_win = -1
 		# Bag objects say how to sell them in a castle (EtiquetteObjetVendre)
 		var arc: int = -1
 		for k in GameDB.objects.size():

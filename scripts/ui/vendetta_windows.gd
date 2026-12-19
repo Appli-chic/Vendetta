@@ -55,6 +55,15 @@ const RES_SCROLL_UP_RECT := Rect2(294.0, 78.0, 12.0, 16.0)
 const RES_SCROLL_TRACK_RECT := Rect2(294.0, 96.0, 12.0, 238.0)
 const RES_SCROLL_DOWN_RECT := Rect2(294.0, 336.0, 12.0, 16.0)
 
+const BLD_EMPEROR_RECT := Rect2(258.0, 7.0, 24.0, 24.0)
+const BLD_SERVICE_BTN_RECT := Rect2(194.0, 146.0, 108.0, 26.0)
+const BLD_CRAFT_ROWS: int = 8
+const BLD_CRAFT_LIST_Y: float = 138.0
+const BLD_CRAFT_ROW_H: float = 27.0
+const BLD_CRAFT_SCROLL_UP_RECT := Rect2(294.0, 138.0, 12.0, 16.0)
+const BLD_CRAFT_SCROLL_TRACK_RECT := Rect2(294.0, 156.0, 12.0, 180.0)
+const BLD_CRAFT_SCROLL_DOWN_RECT := Rect2(294.0, 338.0, 12.0, 16.0)
+
 const COL_INK: Color = Color(0.06, 0.05, 0.04, 1.0)
 const COL_DARK_RED: Color = Color(0.55, 0.0, 0.0, 1.0)
 const COL_ORANGE: Color = Color(1.0, 0.5, 0.0, 1.0)
@@ -123,8 +132,6 @@ var _tex_perso: Texture2D
 var _tex_comp: Texture2D
 var _tex_confirm: Texture2D
 var _tex_action: Texture2D
-var _tex_commerce: Texture2D
-var _tex_transfert: Texture2D
 var _tex_comp_btns: Texture2D
 var _tex_defilement: Texture2D
 var _tex_menu: Texture2D
@@ -146,6 +153,9 @@ var _dragging_scrollbar_win: int = -1
 var _dragging_map_cam: bool = false
 var _live_drag_win_idx: int = -1
 var _live_drag_offset: Vector2 = Vector2.ZERO
+var _bld_hover_part: String = ""
+var _bld_hover_row: int = -1
+var _bld_hover_col: int = -1
 var _inv_hover_part: String = ""
 var _res_hover_part: String = ""
 var _res_hover_row: int = -1
@@ -156,7 +166,7 @@ var _boites: Dictionary = {}
 
 
 static func _is_modern_window(wi: int) -> bool:
-	return wi == 1 or wi == 4 or wi == 6
+	return wi == 0 or wi == 1 or wi == 4 or wi == 6
 
 
 func win_size(wi: int) -> Vector2:
@@ -247,11 +257,72 @@ static func _res_row_btn_rect(row: int, j: int) -> Rect2:
 	return Rect2(xs[j], RES_LIST_Y + float(row) * RES_ROW_H + 1.5, ws[j], 21.0)
 
 
-static func _res_scroll_from_y(ly: float, max_sc: int) -> int:
+static func _scroll_from_y(ly: float, track: Rect2, max_sc: int) -> int:
 	if max_sc <= 0:
 		return 0
-	var frac: float = clampf((ly - RES_SCROLL_TRACK_RECT.position.y) / maxf(1.0, RES_SCROLL_TRACK_RECT.size.y), 0.0, 1.0)
+	var frac: float = clampf((ly - track.position.y) / maxf(1.0, track.size.y), 0.0, 1.0)
 	return clampi(int(round(frac * float(max_sc))), 0, max_sc)
+
+
+static func _res_scroll_from_y(ly: float, max_sc: int) -> int:
+	return _scroll_from_y(ly, RES_SCROLL_TRACK_RECT, max_sc)
+
+
+static func _bld_castle_repair_rect(j: int) -> Rect2:
+	return _res_bulk_rect(j)
+
+
+static func _bld_trade_btn_rect(row: int, j: int) -> Rect2:
+	return _res_row_btn_rect(row, j)
+
+
+static func _bld_gold_btn_rect(j: int) -> Rect2:
+	var xs: Array[float] = [202.0, 230.0, 258.0]
+	var ws: Array[float] = [26.0, 26.0, 31.0]
+	return Rect2(xs[j], 77.5, ws[j], 21.0)
+
+
+static func _bld_shop_btn_rect(j: int) -> Rect2:
+	var xs: Array[float] = [202.0, 230.0, 258.0]
+	var ws: Array[float] = [26.0, 26.0, 31.0]
+	return Rect2(xs[j], 145.5, ws[j], 21.0)
+
+
+static func _bld_craft_obj_icon_rect(row: int) -> Rect2:
+	return Rect2(16.0, BLD_CRAFT_LIST_Y + float(row) * BLD_CRAFT_ROW_H + 1.5, 24.0, 23.0)
+
+
+static func _bld_craft_obj_hit_rect(row: int, in_own_house: bool) -> Rect2:
+	return Rect2(13.0, BLD_CRAFT_LIST_Y + float(row) * BLD_CRAFT_ROW_H, 206.0 if in_own_house else 278.0, 26.0)
+
+
+static func _bld_craft_btn_rect(row: int) -> Rect2:
+	return Rect2(222.0, BLD_CRAFT_LIST_Y + float(row) * BLD_CRAFT_ROW_H + 1.5, 26.0, 23.0)
+
+
+static func _wrap_text(font: Font, text: String, max_w: float, font_size: int) -> Array[String]:
+	var lines: Array[String] = []
+	var cleaned: String = text.replace("#", "\n")
+	for para in cleaned.split("\n"):
+		var trimmed: String = para.strip_edges()
+		if trimmed.is_empty():
+			continue
+		var words: PackedStringArray = trimmed.split(" ", false)
+		var cur: String = ""
+		for w in words:
+			var cand: String = w if cur.is_empty() else (cur + " " + w)
+			if not cur.is_empty() and font.get_string_size(cand, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size).x > max_w:
+				lines.append(cur)
+				cur = w
+			else:
+				cur = cand
+		if not cur.is_empty():
+			lines.append(cur)
+	return lines
+
+
+func _is_building_trade_mode(p: VendettaCharacter) -> bool:
+	return p.in_own_castle or p.in_other_castle or _occupied_is_market(p)
 
 
 static func _inv_grid_slot_pos(si: int) -> Vector2:
@@ -268,8 +339,6 @@ func init_assets(p_composer: AppearanceComposer) -> void:
 	_tex_comp = composer.get_tex("Fenetres/Fenetre-Competences")
 	_tex_confirm = composer.get_tex("Fenetres/Fenêtre-Confirmation")
 	_tex_action = composer.get_tex("Boutons/Action")
-	_tex_commerce = composer.get_tex("Boutons/Commerce")
-	_tex_transfert = composer.get_tex("Boutons/Transfert")
 	_tex_comp_btns = composer.get_tex("Boutons/Competences")
 	_tex_defilement = composer.get_tex("Boutons/Defilement")
 	_tex_menu = composer.get_tex("Boutons/Menu")
@@ -491,7 +560,19 @@ func handle_mouse_motion(mpos: Vector2) -> void:
 			)
 		else:
 			_live_drag_win_idx = -1
-	if _dragging_scrollbar_win == 1:
+	if _dragging_scrollbar_win == 0:
+		if is_window_visible(0) and sim != null and sim.get_player() != null:
+			var p_sc: VendettaCharacter = sim.get_player()
+			if _is_building_trade_mode(p_sc):
+				var max_sc0: int = maxi(0, GameDB.resources.size() - RES_ROWS)
+				scroll_castle_res = _scroll_from_y(mpos.y - win_pos[0].y, RES_SCROLL_TRACK_RECT, max_sc0)
+				scroll_res = scroll_castle_res
+			else:
+				var max_cs0: int = _max_scroll_craft(p_sc)
+				scroll_craft = _scroll_from_y(mpos.y - win_pos[0].y, BLD_CRAFT_SCROLL_TRACK_RECT, max_cs0)
+		else:
+			_dragging_scrollbar_win = -1
+	elif _dragging_scrollbar_win == 1:
 		if is_window_visible(1):
 			var max_sc: int = maxi(0, GameDB.resources.size() - RES_ROWS)
 			scroll_res = _res_scroll_from_y(mpos.y - win_pos[1].y, max_sc)
@@ -702,72 +783,103 @@ func _click_win_building(lp: Vector2, btn: int, ctrl: bool, shift: bool, p: Vend
 	var h: VendettaBuilding = sim.get_house(p.id if p.in_own_house else p.target_house_id) if (p.in_own_house or p.in_other_house) else null
 	if in_castle or (h != null and h.is_market):
 		if in_castle:
-			# Emperor crown button (140, 16, 24x24)
-			if Rect2(140.0, 16.0, 24.0, 24.0).has_point(lp):
+			if BLD_EMPEROR_RECT.has_point(lp):
 				if gauche or droit:
 					ij.bouton_empereur()
 				return
-			# 3 restoration buttons (216 + j*24, 48, 24x24)
 			for j in range(3):
-				if Rect2(216.0 + float(j * 24), 48.0, 24.0, 24.0).has_point(lp):
+				if _bld_castle_repair_rect(j).has_point(lp):
 					if gauche:
 						ij.bouton_restauration(j)
 					return
-		# Castle / market resources: buy 1 / 5 / max
-		var max_sc: int = maxi(0, GameDB.resources.size() - 11)
-		scroll_castle_res = _click_scrollbar(lp, btn, scroll_castle_res, max_sc)
-		scroll_res = scroll_castle_res
-		for row in range(11):
+		var max_sc: int = maxi(0, GameDB.resources.size() - RES_ROWS)
+		if max_sc > 0:
+			if RES_SCROLL_UP_RECT.has_point(lp):
+				if gauche:
+					scroll_castle_res = maxi(0, scroll_castle_res - 1)
+					scroll_res = scroll_castle_res
+				return
+			if RES_SCROLL_DOWN_RECT.has_point(lp):
+				if gauche:
+					scroll_castle_res = mini(max_sc, scroll_castle_res + 1)
+					scroll_res = scroll_castle_res
+				return
+			if RES_SCROLL_TRACK_RECT.has_point(lp):
+				if gauche:
+					scroll_castle_res = _scroll_from_y(lp.y, RES_SCROLL_TRACK_RECT, max_sc)
+					scroll_res = scroll_castle_res
+					_dragging_scrollbar_win = 0
+				return
+		for row in range(RES_ROWS):
 			var r_idx: int = row + scroll_castle_res
 			if r_idx >= GameDB.resources.size(): break
-			var ry: float = 88.0 + float(row * 24)
 			for j in range(3):
-				if Rect2(32.0 + 184.0 + float(j * 24), ry - 6.0, 24.0, 24.0).has_point(lp):
+				if _bld_trade_btn_rect(row, j).has_point(lp):
 					if gauche:
 						ij.bouton_acheter_chateau(r_idx, j)
 					return
+		if gauche:
+			_live_drag_win_idx = 0
+			_live_drag_offset = lp
+		elif droit and lp.y < 38.0:
+			win_pos[0] = DEFAULT_POS[0]
+			clamp_to_viewport()
 		return
 
 	if h == null:
 		return
-	# Own house gold withdraw buttons (216 + j*24, 90, 24x24)
 	if p.in_own_house:
 		for j in range(3):
-			if Rect2(216.0 + float(j * 24), 90.0, 24.0, 24.0).has_point(lp):
+			if _bld_gold_btn_rect(j).has_point(lp):
 				if gauche:
 					ij.bouton_argent_maison_prendre(j)
 				return
-	# Shop stock buttons (216 + j*24, 132, 24x24): take (own) or buy (other)
 	if h.is_shop and not h.is_factory and h.built:
 		for j in range(3):
-			if Rect2(216.0 + float(j * 24), 132.0, 24.0, 24.0).has_point(lp):
+			if _bld_shop_btn_rect(j).has_point(lp):
 				if gauche:
 					if p.in_own_house:
 						ij.bouton_stock_maison_prendre(j)
 					else:
 						ij.bouton_acheter_maison(j)
 				return
-	# Service button (216, 136, 24x24)
-	if h.service_type > 0 and h.built:
-		if Rect2(216.0, 136.0, 24.0, 24.0).has_point(lp):
+	if h.service_type > 0 and h.built and h.max_stock > 0.0:
+		if BLD_SERVICE_BTN_RECT.has_point(lp):
 			ij.bouton_service(gauche, droit)
 			return
-	# Factory: craft buttons (own house) and object rows (take / buy)
 	if h.is_factory and h.built:
 		var co: Array = GameDB.buildings[h.building_type].get("crafted_objects", [])
-		var max_cs: int = maxi(0, co.size() - 8)
-		scroll_craft = _click_scrollbar(lp, btn, scroll_craft, max_cs)
-		for row in range(8):
+		var max_cs: int = maxi(0, co.size() - BLD_CRAFT_ROWS)
+		if max_cs > 0:
+			if BLD_CRAFT_SCROLL_UP_RECT.has_point(lp):
+				if gauche:
+					scroll_craft = maxi(0, scroll_craft - 1)
+				return
+			if BLD_CRAFT_SCROLL_DOWN_RECT.has_point(lp):
+				if gauche:
+					scroll_craft = mini(max_cs, scroll_craft + 1)
+				return
+			if BLD_CRAFT_SCROLL_TRACK_RECT.has_point(lp):
+				if gauche:
+					scroll_craft = _scroll_from_y(lp.y, BLD_CRAFT_SCROLL_TRACK_RECT, max_cs)
+					_dragging_scrollbar_win = 0
+				return
+		for row in range(BLD_CRAFT_ROWS):
 			var r_slot: int = row + scroll_craft
 			if r_slot >= co.size(): break
-			var ry: float = 160.0 + float(row * 24)
 			var actif: bool = _bouton_fabriquer_actif(p, h, r_slot)
-			if p.in_own_house and Rect2(32.0 + 200.0, ry - 4.0, 24.0, 24.0).has_point(lp):
+			if p.in_own_house and _bld_craft_btn_rect(row).has_point(lp):
 				ij.bouton_fabriquer(r_slot, gauche, droit, ctrl, shift, actif)
 				return
-			elif Rect2(32.0 + 136.0, ry - 6.0, 24.0, 24.0).has_point(lp):
+			if _bld_craft_obj_hit_rect(row, p.in_own_house).has_point(lp):
 				ij.bouton_objets_maison(r_slot, gauche, droit, ctrl, shift, actif)
 				return
+	if gauche:
+		_live_drag_win_idx = 0
+		_live_drag_offset = lp
+	elif droit and lp.y < 38.0:
+		win_pos[0] = DEFAULT_POS[0]
+		clamp_to_viewport()
 
 
 ## BoutonsFabriquer(i).Enabled: age reached and PeutConstruire_Objet
@@ -904,12 +1016,18 @@ func position_element(nom: String, a: int, b: int) -> Vector2i:
 			var ligne: int = r - scroll_res
 			return Vector2i(win_pos[1] + _res_eat_rect(ligne).position)
 		"transfert_stock_maison":
-			return Vector2i(win_pos[0] + Vector2(216.0 + float(a * 24), 132.0))
+			return Vector2i(win_pos[0] + _bld_shop_btn_rect(clampi(a, 0, 2)).position)
 		"fabriquer":
-			return Vector2i(win_pos[0] + Vector2(32.0 + 200.0, 160.0 + float((a - scroll_craft) * 24) - 4.0))
+			return Vector2i(win_pos[0] + _bld_craft_btn_rect(a - scroll_craft).position)
 		"objets_maison":
-			return Vector2i(win_pos[0] + Vector2(32.0 + 136.0, 160.0 + float((a - scroll_craft) * 24) - 6.0))
+			return Vector2i(win_pos[0] + _bld_craft_obj_icon_rect(a - scroll_craft).position)
 		"defilement":
+			if a == 0:
+				if p != null and _is_building_trade_mode(p):
+					var sp0: Vector2 = RES_SCROLL_UP_RECT.position if b == 0 else (RES_SCROLL_DOWN_RECT.position if b == 1 else RES_SCROLL_TRACK_RECT.position)
+					return Vector2i(win_pos[0] + sp0)
+				var spc: Vector2 = BLD_CRAFT_SCROLL_UP_RECT.position if b == 0 else (BLD_CRAFT_SCROLL_DOWN_RECT.position if b == 1 else BLD_CRAFT_SCROLL_TRACK_RECT.position)
+				return Vector2i(win_pos[0] + spc)
 			if a == 1:
 				var sp: Vector2 = RES_SCROLL_UP_RECT.position if b == 0 else (RES_SCROLL_DOWN_RECT.position if b == 1 else RES_SCROLL_TRACK_RECT.position)
 				return Vector2i(win_pos[1] + sp)
@@ -1108,6 +1226,9 @@ func update_hover(mpos: Vector2, alt: bool, shift: bool) -> String:
 	hovered_eq_slot = -1
 	hovered_house_slot = -1
 	confirm_hover = -1
+	_bld_hover_part = ""
+	_bld_hover_row = -1
+	_bld_hover_col = -1
 	_inv_hover_part = ""
 	_res_hover_part = ""
 	_res_hover_row = -1
@@ -1145,7 +1266,9 @@ func update_hover(mpos: Vector2, alt: bool, shift: bool) -> String:
 			continue
 		var lp: Vector2 = mpos - wp
 		if Rect2(_btn_close_pos(wi, ws.x), Vector2(24.0, 24.0)).has_point(lp):
-			if wi == 4:
+			if wi == 0:
+				_bld_hover_part = "close"
+			elif wi == 4:
 				_inv_hover_part = "close"
 			elif wi == 1:
 				_res_hover_part = "close"
@@ -1172,7 +1295,8 @@ func _hover_win_building(lp: Vector2, p: VendettaCharacter) -> String:
 	var h: VendettaBuilding = sim.get_house(p.id if p.in_own_house else p.target_house_id) if (p.in_own_house or p.in_other_house) else null
 	if in_castle or (h != null and h.is_market):
 		if in_castle:
-			if Rect2(140.0, 16.0, 24.0, 24.0).has_point(lp):
+			if BLD_EMPEROR_RECT.has_point(lp):
+				_bld_hover_part = "emperor"
 				var fid: int = p.fief_id if p.in_own_castle else p.target_castle_id
 				var f: Fief = sim.fiefs[fid]
 				if f.emperor_id >= 0 and f.emperor_id < sim.characters.size():
@@ -1189,42 +1313,79 @@ func _hover_win_building(lp: Vector2, p: VendettaCharacter) -> String:
 					prefix, pr, GameDB.tr_ui("EtiquetteArgent", "argent"),
 				]
 			for j in range(3):
-				if Rect2(216.0 + float(j * 24), 48.0, 24.0, 24.0).has_point(lp):
+				if _bld_castle_repair_rect(j).has_point(lp):
+					_bld_hover_part = "repair"
+					_bld_hover_col = j
 					return GameDB.tr_fen("BoutonsRestaurationEtiquette%d" % (j + 1), "Restaurer")
-		for row in range(11):
+		if GameDB.resources.size() > RES_ROWS:
+			if RES_SCROLL_UP_RECT.has_point(lp):
+				_bld_hover_part = "scroll_up"
+				return ""
+			if RES_SCROLL_DOWN_RECT.has_point(lp):
+				_bld_hover_part = "scroll_down"
+				return ""
+			if RES_SCROLL_TRACK_RECT.has_point(lp):
+				_bld_hover_part = "scroll_track"
+				return ""
+		for row in range(RES_ROWS):
 			var r_idx: int = row + scroll_castle_res
 			if r_idx >= GameDB.resources.size(): break
-			var ry: float = 88.0 + float(row * 24)
+			var ry: float = RES_LIST_Y + float(row) * RES_ROW_H
+			if lp.y >= ry and lp.y < ry + RES_ROW_H and lp.x >= 12.0 and lp.x <= 292.0:
+				_bld_hover_row = row
 			for j in range(3):
-				if Rect2(32.0 + 184.0 + float(j * 24), ry - 6.0, 24.0, 24.0).has_point(lp):
+				if _bld_trade_btn_rect(row, j).has_point(lp):
+					_bld_hover_part = "trade_btn"
+					_bld_hover_col = j
 					return info_bulle_commerce(r_idx, j, true, p)
 	elif h != null:
 		if p.in_own_house:
 			for j in range(3):
-				if Rect2(216.0 + float(j * 24), 90.0, 24.0, 24.0).has_point(lp):
+				if _bld_gold_btn_rect(j).has_point(lp):
+					_bld_hover_part = "gold_btn"
+					_bld_hover_col = j
 					return GameDB.tr_fen("BoutonTransferArgentMaison%dEtiquette" % (j + 1), "Récupérer argent")
 		if h.is_shop and not h.is_factory:
 			for j in range(3):
-				if Rect2(216.0 + float(j * 24), 132.0, 24.0, 24.0).has_point(lp):
+				if _bld_shop_btn_rect(j).has_point(lp):
+					_bld_hover_part = "shop_btn"
+					_bld_hover_col = j
 					if p.in_own_house:
 						return GameDB.tr_fen("BoutonTransferStockMaison%dEtiquette" % (j + 1), "Récupérer stock")
 					return info_bulle_commerce(int(GameDB.buildings[h.building_type].get("crafted_resource", -1)), j, true, p)
-		if h.service_type > 0 and Rect2(216.0, 136.0, 24.0, 24.0).has_point(lp):
+		if h.service_type > 0 and h.max_stock > 0.0 and BLD_SERVICE_BTN_RECT.has_point(lp):
+			_bld_hover_part = "service"
 			var sd: Dictionary = GameDB.services[h.service_type]
 			var sp: float = float(sd.get("price", 0.0))
 			if not p.in_own_house: sp = p.bartered_price(sp)
 			return "%s%s : %d%s" % [GameDB.tr_fen("ServiceBoutonInfoBullePrefixe", ""), GameDB.tr_ui("EtiquettePrix", "Prix"), int(sp), GameDB.tr_fen("ServiceBoutonInfoBulleSuffixe", " (Entrée)")]
 		if h.is_factory:
 			var co: Array = GameDB.buildings[h.building_type].get("crafted_objects", [])
-			for row in range(8):
+			if co.size() > BLD_CRAFT_ROWS:
+				if BLD_CRAFT_SCROLL_UP_RECT.has_point(lp):
+					_bld_hover_part = "scroll_up"
+					return ""
+				if BLD_CRAFT_SCROLL_DOWN_RECT.has_point(lp):
+					_bld_hover_part = "scroll_down"
+					return ""
+				if BLD_CRAFT_SCROLL_TRACK_RECT.has_point(lp):
+					_bld_hover_part = "scroll_track"
+					return ""
+			for row in range(BLD_CRAFT_ROWS):
 				var r_slot: int = row + scroll_craft
 				if r_slot >= co.size(): break
 				var oi: int = int(co[r_slot])
-				var ry: float = 160.0 + float(row * 24)
-				if Rect2(32.0 + 136.0, ry - 6.0, 24.0, 24.0).has_point(lp):
-					return format_object_tooltip(oi, p)
-				if p.in_own_house and Rect2(32.0 + 200.0, ry - 4.0, 24.0, 24.0).has_point(lp):
+				var ry: float = BLD_CRAFT_LIST_Y + float(row) * BLD_CRAFT_ROW_H
+				if lp.y >= ry and lp.y < ry + BLD_CRAFT_ROW_H and lp.x >= 12.0 and lp.x <= 292.0:
+					_bld_hover_row = row
+				if p.in_own_house and _bld_craft_btn_rect(row).has_point(lp):
+					_bld_hover_part = "craft_btn"
 					return info_bulle_fabriquer(oi, p)
+				if _bld_craft_obj_hit_rect(row, p.in_own_house).has_point(lp):
+					_bld_hover_part = "craft_obj"
+					return format_object_tooltip(oi, p)
+	if lp.y < 38.0:
+		_bld_hover_part = "header"
 	return ""
 
 
@@ -1642,8 +1803,16 @@ func _draw_scrollbar(canvas: CanvasItem, wp: Vector2, cur: int, max_val: int) ->
 	canvas.draw_texture_rect_region(_tex_defilement, Rect2(wp + Vector2(SCROLL_X, thumb_y), Vector2(16, 16)), Rect2(48, 0, 16, 16))
 
 
+func _draw_hp_bar(canvas: CanvasItem, r: Rect2, cur: float, max_v: float) -> void:
+	_boite(canvas, r, Color(0.03, 0.03, 0.05, 0.90), Color.TRANSPARENT, 2)
+	var ratio: float = clampf(cur / maxf(1.0, max_v), 0.0, 1.0)
+	if ratio > 0.0:
+		var col: Color = Color(0.36, 0.78, 0.42) if ratio >= 0.6 else (Color(0.92, 0.72, 0.24) if ratio >= 0.25 else Color(0.88, 0.28, 0.24))
+		_boite(canvas, Rect2(r.position, Vector2(maxf(2.0, r.size.x * ratio), r.size.y)), col, Color.TRANSPARENT, 2)
+
+
 func _draw_win_building(canvas: CanvasItem, font: Font, wp: Vector2, p: VendettaCharacter) -> void:
-	if _tex_defaut != null: canvas.draw_texture(_tex_defaut, wp)
+	var en: bool = GameDB.lang_idx == 1
 	var in_castle: bool = p.in_own_castle or p.in_other_castle
 	var h: VendettaBuilding = sim.get_house(p.id if p.in_own_house else p.target_house_id) if (p.in_own_house or p.in_other_house) else null
 	# another building: its list starts at the top (and never past its end)
@@ -1653,90 +1822,337 @@ func _draw_win_building(canvas: CanvasItem, font: Font, wp: Vector2, p: Vendetta
 		scroll_craft = 0
 	scroll_craft = clampi(scroll_craft, 0, _max_scroll_craft(p))
 	var is_trade: bool = in_castle or (h != null and h.is_market)
-	var title: String = GameDB.tr_iface("TitreFenetreAchat", "Acheter") if is_trade else (str(GameDB.buildings[h.building_type].get("name", "")) if h != null else "")
-	_draw_chrome(canvas, font, wp, title)
+	var bd: Dictionary = GameDB.buildings[h.building_type] if h != null and h.building_type >= 0 and h.building_type < GameDB.buildings.size() else {}
+	var title: String = GameDB.tr_iface("TitreFenetreAchat", "Acheter") if is_trade else str(bd.get("name", ""))
+	var is_live_drag: bool = _live_drag_win_idx == 0
+
+	# 1. Outer dark-slate & gold frame with soft drop shadow
+	_boite(canvas, Rect2(wp + Vector2(2.0, 3.0), Vector2(WIN_W, WIN_H)), Color(0.0, 0.0, 0.0, 0.35), Color.TRANSPARENT, 7)
+	_boite(canvas, Rect2(wp, Vector2(WIN_W, WIN_H)), Color(ThemeFactory.COL_PANEL, 0.94), ThemeFactory.COL_GOLD if is_live_drag else Color(ThemeFactory.COL_GOLD_DIM, 0.95), 6)
+
+	# 2. Header band: title, optional crown / status badge & close button
+	var header_bg: Color = Color(0.10, 0.11, 0.17, 0.92) if (is_live_drag or _bld_hover_part == "header") else Color(0.06, 0.07, 0.11, 0.85)
+	_boite(canvas, Rect2(wp + Vector2(1.0, 1.0), Vector2(WIN_W - 2.0, 37.0)), header_bg, Color.TRANSPARENT, 5)
+	canvas.draw_line(wp + Vector2(8.0, 38.0), wp + Vector2(WIN_W - 8.0, 38.0), Color(ThemeFactory.COL_GOLD_DIM, 0.55), 1.0)
+	var title_max_w: float = 238.0 if in_castle else (178.0 if (h != null and not h.built) else 264.0)
+	_texte_ombre(canvas, font, wp + Vector2(12.0, 24.0), title, HORIZONTAL_ALIGNMENT_LEFT, title_max_w, 13, ThemeFactory.COL_GOLD)
+	_draw_modern_close_btn(canvas, Rect2(wp + _btn_close_pos(0), Vector2(24.0, 24.0)), _bld_hover_part == "close")
 
 	if is_trade:
 		var target_b: VendettaBuilding = sim.castles[p.fief_id if p.in_own_castle else p.target_castle_id] if in_castle else h
 		var fid: int = target_b.fief_id if target_b != null else p.fief_id
 		var f: Fief = sim.fiefs[fid]
-		if target_b != null:
-			canvas.draw_string(font, wp + Vector2(32.0, 66.0), "%s : %d / %d" % [GameDB.tr_ui("EtiquetteVie", "Vie"), int(ceil(target_b.hp)), target_b.max_hp], HORIZONTAL_ALIGNMENT_LEFT, 180, 11, COL_INK)
 		if in_castle:
 			var ad: Dictionary = GameDB.fief_ages[clampi(f.age, 0, GameDB.fief_ages.size() - 1)]
 			var can_emp: bool = p.in_own_castle and not p.emperor and p.gold >= float(ad.get("emperor_price", 1000))
-			_draw_sprite(canvas, _tex_action, wp + Vector2(140.0, 16.0), 10, 0 if can_emp else 1, 24, 24)
+			var emp_lit: bool = _bld_hover_part == "emperor" or can_emp or f.emperor_id >= 0
+			var emp_r := Rect2(wp + BLD_EMPEROR_RECT.position, BLD_EMPEROR_RECT.size)
+			_boite(canvas, emp_r, Color(0.26, 0.20, 0.10, 0.96) if emp_lit else Color(0.09, 0.10, 0.15, 0.92), ThemeFactory.COL_GOLD if emp_lit else Color(ThemeFactory.COL_GOLD_DIM, 0.65), 4)
+			if _tex_action != null:
+				canvas.draw_texture_rect_region(_tex_action, Rect2(emp_r.position + Vector2(3.0, 3.0), Vector2(18.0, 18.0)), Rect2(10.0 * 24.0, 0.0 if (can_emp or f.emperor_id >= 0) else 24.0, 24.0, 24.0))
+
+		# Top HP & castle repair bar
+		_boite(canvas, Rect2(wp + Vector2(10.0, 43.0), Vector2(300.0, 26.0)), Color(0.06, 0.07, 0.11, 0.78), Color(ThemeFactory.COL_GOLD_DIM, 0.35), 4)
+		if target_b != null:
+			var hp_w: float = 156.0 if in_castle else 288.0
+			_texte_ombre(canvas, font, wp + Vector2(16.0, 58.0), "%s : %d / %d" % [GameDB.tr_ui("EtiquetteVie", "Vie"), int(ceil(target_b.hp)), target_b.max_hp], HORIZONTAL_ALIGNMENT_LEFT, hp_w, 10, ThemeFactory.COL_TEXT)
+			_draw_hp_bar(canvas, Rect2(wp + Vector2(16.0, 62.0), Vector2(hp_w, 3.5)), target_b.hp, float(target_b.max_hp))
+		if in_castle:
+			var rep_lbls: Array[String] = ["+1", "+10", "MAX"]
+			var needs_rep: bool = p.alive and target_b != null and target_b.hp < float(target_b.max_hp)
 			for j in range(3):
-				_draw_sprite(canvas, _tex_action, wp + Vector2(216.0 + float(j * 24), 48.0), 2 + j, 0 if p.alive else 1, 24, 24)
-		for row in range(11):
+				var rr_rel: Rect2 = _bld_castle_repair_rect(j)
+				var rr := Rect2(wp + rr_rel.position, rr_rel.size)
+				var r_hov: bool = _bld_hover_part == "repair" and _bld_hover_col == j
+				var r_bg: Color = Color(0.20, 0.26, 0.14, 0.96) if r_hov else (Color(0.16, 0.13, 0.07, 0.92) if needs_rep else Color(0.08, 0.09, 0.14, 0.88))
+				var r_border: Color = Color(0.68, 0.88, 0.48, 0.95) if r_hov else (Color(0.84, 0.66, 0.28, 0.72) if needs_rep else Color(0.28, 0.30, 0.38, 0.65))
+				var r_fg: Color = Color(0.88, 1.0, 0.78) if r_hov else (Color(1.0, 0.94, 0.74) if needs_rep else Color(0.48, 0.50, 0.56))
+				_boite(canvas, rr, r_bg, r_border, 3)
+				_texte_ombre(canvas, font, rr.position + Vector2(0.0, 14.0), rep_lbls[j], HORIZONTAL_ALIGNMENT_CENTER, rr.size.x, 9, r_fg)
+
+		# 11-row buy list well
+		_boite(canvas, Rect2(wp + Vector2(10.0, 73.0), Vector2(300.0, 286.0)), Color(0.06, 0.07, 0.11, 0.72), Color(ThemeFactory.COL_GOLD_DIM, 0.35), 5)
+		var row_labels: Array[String] = ["1", "5", "MAX"]
+		for row in range(RES_ROWS):
 			var ri: int = row + scroll_castle_res
 			if ri >= GameDB.resources.size(): break
-			var ry: float = 88.0 + float(row * 24)
-			var price: float = p.bartered_price(float(GameDB.resources[ri].get("sell_price", 1.0)) * float(GameDB.persos_cfg.get("buy_multiplier", 2.0)))
-			canvas.draw_string(font, wp + Vector2(32.0, ry + 12.0), "%s : %d" % [GameDB.tr_ui("EtiquettePrix", "Prix"), int(price)], HORIZONTAL_ALIGNMENT_LEFT, 70, 11, COL_INK)
-			canvas.draw_string(font, wp + Vector2(136.0, ry + 12.0), "%d" % int(f.get_resource(ri)), HORIZONTAL_ALIGNMENT_LEFT, 48, 11, COL_INK)
-			canvas.draw_line(wp + Vector2(32.0, ry + 18.0), wp + Vector2(248.0, ry + 18.0), COL_INK, 1.0)
-			_draw_res_icon(canvas, wp + Vector2(104.0, ry - 6.0), ri)
+			var rd: Dictionary = GameDB.resources[ri]
+			var ry: float = RES_LIST_Y + float(row) * RES_ROW_H
+			var is_row_hov: bool = _bld_hover_row == row
+			var row_r := Rect2(wp + Vector2(13.0, ry), Vector2(278.0, RES_ROW_H - 1.0))
+			if is_row_hov:
+				_boite(canvas, row_r, Color(0.16, 0.18, 0.26, 0.60), Color.TRANSPARENT, 3)
+			elif row % 2 == 1:
+				_boite(canvas, row_r, Color(1.0, 1.0, 1.0, 0.025), Color.TRANSPARENT, 3)
+
+			_draw_inv_item_icon(canvas, composer.get_resource_icon(ri), Rect2(wp + Vector2(16.0, ry + 3.0), Vector2(18.0, 18.0)))
+			_texte_ombre(canvas, font, wp + Vector2(37.0, ry + 15.0), str(rd.get("name", "")), HORIZONTAL_ALIGNMENT_LEFT, 78.0, 10, ThemeFactory.COL_TEXT)
+			var price: float = p.bartered_price(float(rd.get("sell_price", 1.0)) * float(GameDB.persos_cfg.get("buy_multiplier", 2.0)))
+			var f_stock: int = int(f.get_resource(ri))
+			var afford: bool = p.gold >= price
+			if _tex_gold != null:
+				_draw_inv_item_icon(canvas, _tex_gold, Rect2(wp + Vector2(117.0, ry + 7.0), Vector2(10.0, 10.0)))
+			_texte_ombre(canvas, font, wp + Vector2(128.0, ry + 15.0), "%d" % int(price), HORIZONTAL_ALIGNMENT_RIGHT, 28.0, 10, Color(0.96, 0.84, 0.44) if afford else Color(0.96, 0.42, 0.38))
+			_texte_ombre(canvas, font, wp + Vector2(159.0, ry + 15.0), "%d" % f_stock, HORIZONTAL_ALIGNMENT_RIGHT, 38.0, 10, ThemeFactory.COL_TEXT if f_stock > 0 else ThemeFactory.COL_TEXT_DIM)
+
+			var active_buy: bool = p.alive and f_stock > 0
 			for j in range(3):
-				_draw_sprite(canvas, _tex_commerce, wp + Vector2(216.0 + float(j * 24), ry - 6.0), j, 0 if p.alive else 1, 24, 24)
-		_draw_scrollbar(canvas, wp, scroll_castle_res, maxi(0, GameDB.resources.size() - 11))
+				var br_rel: Rect2 = _bld_trade_btn_rect(row, j)
+				var br := Rect2(wp + br_rel.position, br_rel.size)
+				var b_hov: bool = _bld_hover_part == "trade_btn" and _bld_hover_row == row and _bld_hover_col == j
+				var b_bg: Color = Color(0.24, 0.19, 0.10, 0.96) if b_hov else Color(0.12, 0.11, 0.10, 0.92)
+				var b_border: Color = ThemeFactory.COL_GOLD if b_hov else Color(ThemeFactory.COL_GOLD_DIM, 0.70 if active_buy else 0.35)
+				var b_fg: Color = Color(1.0, 0.92, 0.66) if active_buy else Color(0.55, 0.52, 0.45)
+				_boite(canvas, br, b_bg, b_border, 3)
+				_texte_ombre(canvas, font, br.position + Vector2(0.0, 14.0), row_labels[j], HORIZONTAL_ALIGNMENT_CENTER, br.size.x, 9, b_fg)
+
+		_draw_modern_scrollbar(canvas, wp, scroll_castle_res, GameDB.resources.size(), RES_ROWS, _dragging_scrollbar_win == 0, RES_SCROLL_UP_RECT, RES_SCROLL_TRACK_RECT, RES_SCROLL_DOWN_RECT, _bld_hover_part)
 		return
 
 	if h == null:
 		return
-	canvas.draw_string(font, wp + Vector2(32.0, 66.0), "%s : %d / %d" % [GameDB.tr_ui("EtiquetteVie", "Vie"), int(ceil(h.hp)), h.max_hp], HORIZONTAL_ALIGNMENT_LEFT, 200, 11, COL_INK)
-	if p.in_own_house:
-		canvas.draw_string(font, wp + Vector2(32.0, 108.0), "%s : %d" % [GameDB.tr_ui("EtiquetteArgent", "Argent"), int(floor(h.gold))], HORIZONTAL_ALIGNMENT_LEFT, 170, 11, COL_INK)
-		for j in range(3):
-			_draw_sprite(canvas, _tex_transfert, wp + Vector2(216.0 + float(j * 24), 90.0), j, 0, 24, 24)
 
-	if h.is_shop and not h.is_factory:
-		var r_fab: int = int(GameDB.buildings[h.building_type].get("crafted_resource", -1))
-		var r_nm: String = str(GameDB.resources[r_fab].get("name", "")) if r_fab >= 0 else "Stock"
-		var s_txt: String = ("%s : %s" % [r_nm, GameDB.tr_fen("EtiquetteStockVide", "Stock vide")]) if h.stock < 1.0 else ("%s : %d / %d" % [r_nm, int(h.stock), int(h.max_stock)])
-		canvas.draw_string(font, wp + Vector2(32.0, 150.0), s_txt, HORIZONTAL_ALIGNMENT_LEFT, 180, 11, COL_INK)
+	# Under construction badge in header
+	if not h.built:
+		var uc_r := Rect2(wp + Vector2(194.0, 10.0), Vector2(88.0, 18.0))
+		_boite(canvas, uc_r, Color(0.24, 0.17, 0.06, 0.92), Color(0.92, 0.70, 0.24, 0.85), 4)
+		_texte_ombre(canvas, font, uc_r.position + Vector2(0.0, 12.5), "Building" if en else "En construction", HORIZONTAL_ALIGNMENT_CENTER, uc_r.size.x, 9, Color(1.0, 0.88, 0.52))
+
+	# 3. Integrity (HP) card
+	_boite(canvas, Rect2(wp + Vector2(10.0, 43.0), Vector2(300.0, 26.0)), Color(0.06, 0.07, 0.11, 0.78), Color(ThemeFactory.COL_GOLD_DIM, 0.35), 4)
+	_texte_ombre(canvas, font, wp + Vector2(16.0, 57.0), "%s : %d / %d" % [GameDB.tr_ui("EtiquetteVie", "Vie"), int(ceil(h.hp)), h.max_hp], HORIZONTAL_ALIGNMENT_LEFT, 160.0, 10, ThemeFactory.COL_TEXT)
+	if p.in_own_house:
+		var job_lbl: String = str(bd.get("job_f" if p.female else "job_m", ""))
+		if not job_lbl.is_empty():
+			_texte_ombre(canvas, font, wp + Vector2(174.0, 57.0), job_lbl, HORIZONTAL_ALIGNMENT_RIGHT, 130.0, 10, Color(0.96, 0.84, 0.44))
+	_draw_hp_bar(canvas, Rect2(wp + Vector2(16.0, 61.0), Vector2(288.0, 4.0)), h.hp, float(h.max_hp))
+
+	# 4. Treasury / Owner bar
+	_boite(canvas, Rect2(wp + Vector2(10.0, 73.0), Vector2(300.0, 30.0)), Color(0.06, 0.07, 0.11, 0.78), Color(ThemeFactory.COL_GOLD_DIM, 0.35), 4)
+	if p.in_own_house:
+		if _tex_gold != null:
+			_draw_inv_item_icon(canvas, _tex_gold, Rect2(wp + Vector2(16.0, 81.0), Vector2(14.0, 14.0)))
+		_texte_ombre(canvas, font, wp + Vector2(34.0, 92.0), "%s : %d" % [GameDB.tr_ui("EtiquetteArgent", "Argent"), int(floor(h.gold))], HORIZONTAL_ALIGNMENT_LEFT, 160.0, 11, Color(0.96, 0.86, 0.56))
+		var g_active: bool = p.alive and h.gold >= 1.0
+		var g_labels: Array[String] = ["1", "5", "MAX"]
 		for j in range(3):
-			_draw_sprite(canvas, _tex_transfert if p.in_own_house else _tex_commerce, wp + Vector2(216.0 + float(j * 24), 132.0), j, 0, 24, 24)
-	elif h.service_type > 0:
+			var gr_rel: Rect2 = _bld_gold_btn_rect(j)
+			var gr := Rect2(wp + gr_rel.position, gr_rel.size)
+			var g_hov: bool = _bld_hover_part == "gold_btn" and _bld_hover_col == j
+			var g_bg: Color = Color(0.28, 0.21, 0.10, 0.96) if g_hov else (Color(0.18, 0.13, 0.06, 0.92) if g_active else Color(0.08, 0.09, 0.14, 0.88))
+			var g_border: Color = ThemeFactory.COL_GOLD if g_hov else (Color(0.84, 0.66, 0.28, 0.78) if g_active else Color(0.28, 0.30, 0.38, 0.65))
+			var g_fg: Color = Color(1.0, 0.94, 0.74) if g_active else Color(0.50, 0.52, 0.56)
+			_boite(canvas, gr, g_bg, g_border, 3)
+			_texte_ombre(canvas, font, gr.position + Vector2(0.0, 14.0), g_labels[j], HORIZONTAL_ALIGNMENT_CENTER, gr.size.x, 9, g_fg)
+	else:
+		var owner_c: VendettaCharacter = sim.characters[h.id] if h.id >= 0 and h.id < sim.characters.size() else null
+		var owner_name: String = owner_c.name if owner_c != null else "-"
+		var dot_col: Color = Color(0.32, 0.68, 1.0) if (owner_c != null and owner_c.team_id == p.team_id) else Color(0.95, 0.32, 0.28)
+		canvas.draw_circle(wp + Vector2(21.0, 88.0), 3.5, dot_col)
+		_texte_ombre(canvas, font, wp + Vector2(30.0, 92.0), "%s %s" % ["Owner:" if en else "Propriétaire :", owner_name], HORIZONTAL_ALIGNMENT_LEFT, 270.0, 11, ThemeFactory.COL_TEXT)
+
+	# 5. Subtype body
+	if h.is_shop and not h.is_factory:
+		var r_fab: int = int(bd.get("crafted_resource", -1))
+		var r_dic: Dictionary = GameDB.resources[r_fab] if r_fab >= 0 and r_fab < GameDB.resources.size() else {}
+		var r_nm: String = str(r_dic.get("name", "Stock"))
+		var s_txt: String = ("%s : %s" % [r_nm, GameDB.tr_fen("EtiquetteStockVide", "Stock vide")]) if h.stock < 1.0 else ("%s : %d / %d" % [r_nm, int(h.stock), int(h.max_stock)])
+		_boite(canvas, Rect2(wp + Vector2(10.0, 108.0), Vector2(300.0, 64.0)), Color(0.06, 0.07, 0.11, 0.78), Color(ThemeFactory.COL_GOLD_DIM, 0.35), 5)
+		_boite(canvas, Rect2(wp + Vector2(16.0, 114.0), Vector2(28.0, 28.0)), Color(0.04, 0.05, 0.08, 0.92), Color(ThemeFactory.COL_GOLD_DIM, 0.65), 4)
+		if r_fab >= 0:
+			_draw_inv_item_icon(canvas, composer.get_resource_icon(r_fab), Rect2(wp + Vector2(19.0, 117.0), Vector2(22.0, 22.0)))
+		_texte_ombre(canvas, font, wp + Vector2(50.0, 128.0), s_txt, HORIZONTAL_ALIGNMENT_LEFT, 250.0, 11, ThemeFactory.COL_TEXT if h.stock >= 1.0 else ThemeFactory.COL_TEXT_DIM)
+		var s_bar := Rect2(wp + Vector2(50.0, 134.0), Vector2(252.0, 4.5))
+		_boite(canvas, s_bar, Color(0.03, 0.03, 0.05, 0.90), Color.TRANSPARENT, 2)
+		var s_ratio: float = clampf(h.stock / maxf(1.0, h.max_stock), 0.0, 1.0)
+		if s_ratio > 0.0:
+			_boite(canvas, Rect2(s_bar.position, Vector2(maxf(2.0, s_bar.size.x * s_ratio), s_bar.size.y)), Color(0.55, 0.78, 0.40) if s_ratio >= 0.99 else Color(0.92, 0.74, 0.30), Color.TRANSPARENT, 2)
+
+		var shop_buy_price: float = p.bartered_price(float(r_dic.get("sell_price", 1.0)) * float(GameDB.persos_cfg.get("buy_multiplier", 2.0)))
+		var act_lbl: String = ("Take stock:" if en else "Récupérer stock :") if p.in_own_house else (("Buy (%d):" if en else "Acheter (%d) :") % int(shop_buy_price))
+		_texte_ombre(canvas, font, wp + Vector2(16.0, 160.0), act_lbl, HORIZONTAL_ALIGNMENT_LEFT, 180.0, 10, Color(0.96, 0.84, 0.44))
+		var s_active: bool = h.built and p.alive and h.stock >= 1.0
+		var s_labels: Array[String] = ["1", "5", "MAX"]
+		for j in range(3):
+			var sr_rel: Rect2 = _bld_shop_btn_rect(j)
+			var sr := Rect2(wp + sr_rel.position, sr_rel.size)
+			var s_hov: bool = _bld_hover_part == "shop_btn" and _bld_hover_col == j
+			var s_bg: Color = Color(0.28, 0.21, 0.10, 0.96) if s_hov else (Color(0.18, 0.13, 0.06, 0.92) if s_active else Color(0.08, 0.09, 0.14, 0.88))
+			var s_border: Color = ThemeFactory.COL_GOLD if s_hov else (Color(0.84, 0.66, 0.28, 0.78) if s_active else Color(0.28, 0.30, 0.38, 0.65))
+			var s_fg: Color = Color(1.0, 0.94, 0.74) if s_active else Color(0.50, 0.52, 0.56)
+			_boite(canvas, sr, s_bg, s_border, 3)
+			_texte_ombre(canvas, font, sr.position + Vector2(0.0, 14.0), s_labels[j], HORIZONTAL_ALIGNMENT_CENTER, sr.size.x, 9, s_fg)
+
+		# Production / Recipe card
+		_boite(canvas, Rect2(wp + Vector2(10.0, 178.0), Vector2(300.0, 181.0)), Color(0.06, 0.07, 0.11, 0.72), Color(ThemeFactory.COL_GOLD_DIM, 0.35), 5)
+		_texte_ombre(canvas, font, wp + Vector2(18.0, 196.0), "Production", HORIZONTAL_ALIGNMENT_LEFT, 280.0, 11, ThemeFactory.COL_GOLD)
+		canvas.draw_line(wp + Vector2(18.0, 202.0), wp + Vector2(302.0, 202.0), Color(ThemeFactory.COL_GOLD_DIM, 0.35), 1.0)
+		var desc_s: String = str(bd.get("description", ""))
+		var y_cur: float = 218.0
+		for ln in _wrap_text(font, desc_s, 280.0, 10):
+			if y_cur > 268.0: break
+			_texte_ombre(canvas, font, wp + Vector2(18.0, y_cur), ln, HORIZONTAL_ALIGNMENT_LEFT, 280.0, 10, ThemeFactory.COL_TEXT)
+			y_cur += 14.0
+		var raw_i: int = int(r_dic.get("raw_material", -1))
+		var raw_q: float = float(r_dic.get("raw_qty", 1.0))
+		var rec_r := Rect2(wp + Vector2(18.0, 276.0), Vector2(284.0, 38.0))
+		_boite(canvas, rec_r, Color(0.04, 0.05, 0.08, 0.90), Color(ThemeFactory.COL_GOLD_DIM, 0.35), 4)
+		if raw_i >= 0 and raw_i < GameDB.resources.size():
+			var raw_nm: String = str(GameDB.resources[raw_i].get("name", ""))
+			var have_raw: float = p.get_resource(raw_i)
+			var low_raw: bool = have_raw < raw_q
+			_draw_inv_item_icon(canvas, composer.get_resource_icon(raw_i), Rect2(rec_r.position + Vector2(8.0, 9.0), Vector2(20.0, 20.0)))
+			_texte_ombre(canvas, font, rec_r.position + Vector2(32.0, 23.0), "%s (x%s)" % [raw_nm, nombre(raw_q)], HORIZONTAL_ALIGNMENT_LEFT, 106.0, 10, Color(0.96, 0.42, 0.38) if low_raw else ThemeFactory.COL_TEXT)
+			_texte_ombre(canvas, font, rec_r.position + Vector2(138.0, 23.0), "->", HORIZONTAL_ALIGNMENT_CENTER, 20.0, 11, ThemeFactory.COL_GOLD)
+			if r_fab >= 0:
+				_draw_inv_item_icon(canvas, composer.get_resource_icon(r_fab), Rect2(rec_r.position + Vector2(160.0, 9.0), Vector2(20.0, 20.0)))
+			_texte_ombre(canvas, font, rec_r.position + Vector2(184.0, 23.0), r_nm, HORIZONTAL_ALIGNMENT_LEFT, 94.0, 10, Color(0.96, 0.86, 0.56))
+		else:
+			if r_fab >= 0:
+				_draw_inv_item_icon(canvas, composer.get_resource_icon(r_fab), Rect2(rec_r.position + Vector2(8.0, 9.0), Vector2(20.0, 20.0)))
+			_texte_ombre(canvas, font, rec_r.position + Vector2(34.0, 23.0), "Self-producing" if en else "Production autonome", HORIZONTAL_ALIGNMENT_LEFT, 240.0, 10, Color(0.68, 0.90, 0.52))
+		if r_fab >= 0:
+			var base_sell: int = int(r_dic.get("sell_price", 1))
+			_texte_ombre(canvas, font, wp + Vector2(18.0, 336.0), "%s : %d" % [("Base price" if en else "Prix de base"), base_sell], HORIZONTAL_ALIGNMENT_LEFT, 280.0, 10, ThemeFactory.COL_TEXT_DIM)
+
+	elif h.service_type > 0 and h.service_type < GameDB.services.size():
 		var sd: Dictionary = GameDB.services[h.service_type]
-		if h.max_stock > 0.0:
-			var s_txt: String = "%s : %d / %d" % [str(sd.get("name", "")), int(h.stock), int(h.max_stock)]
-			canvas.draw_string(font, wp + Vector2(32.0, 150.0), s_txt, HORIZONTAL_ALIGNMENT_LEFT, 180, 11, COL_INK)
-			_draw_sprite(canvas, _tex_action, wp + Vector2(216.0, 136.0), 5, 0 if h.stock >= 1.0 else 1, 24, 24)
-			if p.auto_service:
-				canvas.draw_rect(Rect2(wp + Vector2(215.0, 135.0), Vector2(26, 26)), COL_ORANGE, false, 1.5)
-		canvas.draw_string(font, wp + Vector2(32.0, 174.0), str(sd.get("description", "")).replace("\n", " "), HORIZONTAL_ALIGNMENT_LEFT, 260, 10, COL_INK)
+		var has_stock: bool = h.max_stock > 0.0
+		var srv_h: float = 76.0 if has_stock else 38.0
+		_boite(canvas, Rect2(wp + Vector2(10.0, 108.0), Vector2(300.0, srv_h)), Color(0.06, 0.07, 0.11, 0.78), Color(ThemeFactory.COL_GOLD_DIM, 0.35), 5)
+		_texte_ombre(canvas, font, wp + Vector2(18.0, 126.0), str(sd.get("name", "")), HORIZONTAL_ALIGNMENT_LEFT, 168.0, 12, ThemeFactory.COL_GOLD)
+		if has_stock:
+			var s_txt: String = "%d / %d" % [int(h.stock), int(h.max_stock)]
+			_texte_ombre(canvas, font, wp + Vector2(190.0, 126.0), s_txt, HORIZONTAL_ALIGNMENT_RIGHT, 112.0, 10, ThemeFactory.COL_TEXT if h.stock >= 1.0 else ThemeFactory.COL_TEXT_DIM)
+			var sb_r := Rect2(wp + Vector2(18.0, 134.0), Vector2(284.0, 4.5))
+			_boite(canvas, sb_r, Color(0.03, 0.03, 0.05, 0.90), Color.TRANSPARENT, 2)
+			var sr_f: float = clampf(h.stock / maxf(1.0, h.max_stock), 0.0, 1.0)
+			if sr_f > 0.0:
+				_boite(canvas, Rect2(sb_r.position, Vector2(maxf(2.0, sb_r.size.x * sr_f), sb_r.size.y)), Color(0.45, 0.76, 0.92), Color.TRANSPARENT, 2)
+			var sp: float = float(sd.get("price", 0.0))
+			if not p.in_own_house: sp = p.bartered_price(sp)
+			if sp > 0.0:
+				if _tex_gold != null:
+					_draw_inv_item_icon(canvas, _tex_gold, Rect2(wp + Vector2(18.0, 148.0), Vector2(12.0, 12.0)))
+				_texte_ombre(canvas, font, wp + Vector2(34.0, 158.0), "%s : %d" % [GameDB.tr_ui("EtiquettePrix", "Prix"), int(sp)], HORIZONTAL_ALIGNMENT_LEFT, 150.0, 10, Color(0.96, 0.86, 0.56))
+			else:
+				_texte_ombre(canvas, font, wp + Vector2(18.0, 158.0), "Free" if en else "Gratuit", HORIZONTAL_ALIGNMENT_LEFT, 150.0, 10, Color(0.68, 0.90, 0.52))
+			_texte_ombre(canvas, font, wp + Vector2(18.0, 174.0), "Right-click: auto" if en else "Clic droit : auto", HORIZONTAL_ALIGNMENT_LEFT, 160.0, 9, ThemeFactory.COL_TEXT_DIM)
+
+			var srv_r := Rect2(wp + BLD_SERVICE_BTN_RECT.position, BLD_SERVICE_BTN_RECT.size)
+			var srv_hov: bool = _bld_hover_part == "service"
+			var srv_ok: bool = h.built and h.stock >= 1.0
+			var srv_bg: Color = Color(0.24, 0.14, 0.06, 0.95) if p.auto_service else (Color(0.24, 0.19, 0.10, 0.96) if srv_hov else (Color(0.14, 0.15, 0.22, 0.94) if srv_ok else Color(0.08, 0.09, 0.14, 0.88)))
+			var srv_border: Color = COL_ORANGE if p.auto_service else (ThemeFactory.COL_GOLD if srv_hov else (Color(ThemeFactory.COL_GOLD_DIM, 0.80) if srv_ok else Color(0.28, 0.30, 0.38, 0.65)))
+			_boite(canvas, srv_r, srv_bg, srv_border, 4, 2 if p.auto_service else 1)
+			if _tex_action != null:
+				canvas.draw_texture_rect_region(_tex_action, Rect2(srv_r.position + Vector2(6.0, 4.0), Vector2(18.0, 18.0)), Rect2(122.0, 2.0 if srv_ok else 26.0, 20.0, 20.0))
+			var srv_lbl: String = "AUTO" if p.auto_service else ("Use" if en else "Utiliser")
+			_texte_ombre(canvas, font, srv_r.position + Vector2(26.0, 17.0), srv_lbl, HORIZONTAL_ALIGNMENT_CENTER, srv_r.size.x - 32.0, 10, Color(1.0, 0.92, 0.72) if (p.auto_service or srv_hov or srv_ok) else ThemeFactory.COL_TEXT_DIM)
+
+		var desc_y0: float = 108.0 + srv_h + 6.0
+		_boite(canvas, Rect2(wp + Vector2(10.0, desc_y0), Vector2(300.0, 359.0 - desc_y0)), Color(0.06, 0.07, 0.11, 0.72), Color(ThemeFactory.COL_GOLD_DIM, 0.35), 5)
+		var ly_s: float = desc_y0 + 18.0
+		for ln in _wrap_text(font, str(sd.get("description", "")), 280.0, 10):
+			if ly_s > 322.0: break
+			_texte_ombre(canvas, font, wp + Vector2(18.0, ly_s), ln, HORIZONTAL_ALIGNMENT_LEFT, 280.0, 10, ThemeFactory.COL_TEXT)
+			ly_s += 15.0
+		var raw_s: int = int(sd.get("raw_material", -1))
+		if raw_s >= 0 and raw_s < GameDB.resources.size():
+			var raw_sq: float = float(sd.get("raw_qty", 1.0))
+			var raw_snm: String = str(GameDB.resources[raw_s].get("name", ""))
+			_draw_inv_item_icon(canvas, composer.get_resource_icon(raw_s), Rect2(wp + Vector2(18.0, 330.0), Vector2(18.0, 18.0)))
+			_texte_ombre(canvas, font, wp + Vector2(40.0, 343.0), "%s : %s (x%s)" % [("Supply" if en else "Matière"), raw_snm, nombre(raw_sq)], HORIZONTAL_ALIGNMENT_LEFT, 256.0, 10, ThemeFactory.COL_TEXT_DIM)
+
 	elif h.is_factory:
-		canvas.draw_string(font, wp + Vector2(32.0, 146.0), "%s%d / %d" % [GameDB.tr_fen("EtiquetteObjets", "Objets : "), int(h.stock), int(h.max_stock)], HORIZONTAL_ALIGNMENT_LEFT, 220, 11, COL_INK)
-		var co: Array = GameDB.buildings[h.building_type].get("crafted_objects", [])
+		# Compact stock strip
+		_boite(canvas, Rect2(wp + Vector2(10.0, 108.0), Vector2(300.0, 22.0)), Color(0.06, 0.07, 0.11, 0.78), Color(ThemeFactory.COL_GOLD_DIM, 0.35), 4)
+		_texte_ombre(canvas, font, wp + Vector2(16.0, 123.0), "%s%d / %d" % [GameDB.tr_fen("EtiquetteObjets", "Objets : "), int(h.stock), int(h.max_stock)], HORIZONTAL_ALIGNMENT_LEFT, 120.0, 10, ThemeFactory.COL_TEXT)
+		var fbar := Rect2(wp + Vector2(140.0, 116.5), Vector2(162.0, 5.0))
+		_boite(canvas, fbar, Color(0.03, 0.03, 0.05, 0.90), Color.TRANSPARENT, 2)
+		var fr_val: float = clampf(h.stock / maxf(1.0, h.max_stock), 0.0, 1.0)
+		if fr_val > 0.0:
+			_boite(canvas, Rect2(fbar.position, Vector2(maxf(2.0, fbar.size.x * fr_val), fbar.size.y)), Color(0.55, 0.78, 0.40) if fr_val >= 0.99 else Color(0.92, 0.74, 0.30), Color.TRANSPARENT, 2)
+
+		# Recessed 8-row crafted objects list well
+		_boite(canvas, Rect2(wp + Vector2(10.0, 134.0), Vector2(300.0, 225.0)), Color(0.06, 0.07, 0.11, 0.72), Color(ThemeFactory.COL_GOLD_DIM, 0.35), 5)
+		var co: Array = bd.get("crafted_objects", [])
 		var fid: int = p.fief_id
 		var cur_age: int = sim.fiefs[fid].age if fid >= 0 and fid < sim.fiefs.size() else 0
-		for row in range(8):
+		for row in range(BLD_CRAFT_ROWS):
 			var r_slot: int = row + scroll_craft
 			if r_slot >= co.size(): break
 			var oi: int = int(co[r_slot])
 			var o: Dictionary = GameDB.objects[oi]
-			var ry: float = 160.0 + float(row * 24)
-			canvas.draw_string(font, wp + Vector2(32.0, ry + 12.0), str(o.get("name_plural", o.get("name", ""))), HORIZONTAL_ALIGNMENT_LEFT, 132, 10, COL_INK)
-			canvas.draw_line(wp + Vector2(32.0, ry + 18.0), wp + Vector2(248.0, ry + 18.0), COL_INK, 1.0)
-			var itex: Texture2D = composer.get_item_icon(oi)
-			if itex != null:
-				canvas.draw_texture_rect(itex, Rect2(wp + Vector2(168.0, ry - 4.0), Vector2(24, 24)), false)
-			var st_cnt: int = h.crafted_object_stock[r_slot] if r_slot < h.crafted_object_stock.size() else 0
-			canvas.draw_string(font, wp + Vector2(200.0, ry + 12.0), "x%d" % st_cnt, HORIZONTAL_ALIGNMENT_LEFT, 32, 11, COL_INK)
+			var ry: float = BLD_CRAFT_LIST_Y + float(row) * BLD_CRAFT_ROW_H
+			var age_ok: bool = int(o.get("age", 1)) - 1 <= cur_age
+			var st_cnt: int = int(h.crafted_object_stock[r_slot]) if r_slot < h.crafted_object_stock.size() else 0
+			var q_cnt: int = 0
 			if p.in_own_house:
-				var age_ok: bool = int(o.get("age", 1)) - 1 <= cur_age
-				var can_c: bool = age_ok and p.peut_construire_objet(r_slot, h)
-				_draw_sprite(canvas, _tex_action, wp + Vector2(232.0, ry - 4.0), 1, 2 if not age_ok else (0 if can_c else 1), 24, 24)
-				var q_cnt: int = 0
 				for qi in h.craft_queue:
 					if int(qi) == r_slot: q_cnt += 1
-				if q_cnt > 0:
-					canvas.draw_string(font, wp + Vector2(242.0, ry + 12.0), "+%d" % q_cnt, HORIZONTAL_ALIGNMENT_LEFT, 24, 10, Color.WHITE)
-				if p.action == 500 and p.craft_idx == r_slot:
+			var is_crafting: bool = p.in_own_house and p.action == 500 and p.craft_idx == r_slot
+			var is_row_hov: bool = _bld_hover_row == row
+
+			var row_r := Rect2(wp + Vector2(13.0, ry), Vector2(278.0, 26.0))
+			if is_crafting or q_cnt > 0:
+				_boite(canvas, row_r, Color(0.24, 0.18, 0.08, 0.55) if not is_row_hov else Color(0.30, 0.22, 0.10, 0.72), Color(0.84, 0.66, 0.28, 0.45 if is_crafting else 0.30), 3)
+			elif is_row_hov:
+				_boite(canvas, row_r, Color(0.16, 0.18, 0.26, 0.60), Color.TRANSPARENT, 3)
+			elif row % 2 == 1:
+				_boite(canvas, row_r, Color(1.0, 1.0, 1.0, 0.025), Color.TRANSPARENT, 3)
+
+			var ico_rel: Rect2 = _bld_craft_obj_icon_rect(row)
+			var ico_r := Rect2(wp + ico_rel.position, ico_rel.size)
+			_boite(canvas, ico_r, Color(0.04, 0.05, 0.08, 0.92), Color(ThemeFactory.COL_GOLD_DIM, 0.50 if age_ok else 0.22), 3)
+			_draw_inv_item_icon(canvas, composer.get_item_icon(oi), Rect2(ico_r.position + Vector2(2.0, 1.5), Vector2(20.0, 20.0)), Color.WHITE if age_ok else Color(1.0, 1.0, 1.0, 0.45))
+
+			var nm_col: Color = ThemeFactory.COL_TEXT if age_ok else ThemeFactory.COL_TEXT_DIM
+			_texte_ombre(canvas, font, wp + Vector2(43.0, ry + 16.0), str(o.get("name_plural", o.get("name", ""))), HORIZONTAL_ALIGNMENT_LEFT, 136.0, 10, nm_col)
+			_texte_ombre(canvas, font, wp + Vector2(181.0, ry + 16.0), "x%d" % st_cnt, HORIZONTAL_ALIGNMENT_RIGHT, 34.0, 10, Color(0.96, 0.84, 0.44) if st_cnt > 0 else ThemeFactory.COL_TEXT_DIM)
+
+			if p.in_own_house:
+				var can_c: bool = age_ok and p.peut_construire_objet(r_slot, h)
+				var cb_rel: Rect2 = _bld_craft_btn_rect(row)
+				var cb := Rect2(wp + cb_rel.position, cb_rel.size)
+				var c_hov: bool = _bld_hover_part == "craft_btn" and _bld_hover_row == row
+				var c_bg: Color = Color(0.28, 0.21, 0.10, 0.96) if (c_hov or is_crafting) else (Color(0.16, 0.13, 0.07, 0.92) if can_c else Color(0.08, 0.09, 0.14, 0.88))
+				var c_border: Color = ThemeFactory.COL_GOLD if (c_hov or is_crafting) else (Color(0.84, 0.66, 0.28, 0.72) if can_c else Color(0.28, 0.30, 0.38, 0.55))
+				_boite(canvas, cb, c_bg, c_border, 3)
+				if _tex_action != null:
+					var c_src: Rect2 = Rect2(24.0, 48.0, 24.0, 24.0) if not age_ok else Rect2(26.0, 2.0 if can_c else 26.0, 20.0, 20.0)
+					canvas.draw_texture_rect_region(_tex_action, Rect2(cb.position + Vector2(4.0, 2.5), Vector2(18.0, 18.0)), c_src)
+				if is_crafting:
 					var dur: float = maxf(1.0, float(o.get("craft_duration", 100)))
-					canvas.draw_string(font, wp + Vector2(264.0, ry + 12.0), "%d%%" % clampi(int(p.craft_progress / dur * 100.0), 0, 100), HORIZONTAL_ALIGNMENT_LEFT, 36, 10, COL_INK)
-		_draw_scrollbar(canvas, wp, scroll_craft, maxi(0, co.size() - 8))
+					var pct: float = clampf(p.craft_progress / dur, 0.0, 1.0)
+					_texte_ombre(canvas, font, wp + Vector2(250.0, ry + 13.0 if q_cnt > 0 else ry + 16.0), "%d%%" % clampi(int(pct * 100.0), 0, 100), HORIZONTAL_ALIGNMENT_RIGHT, 39.0, 9, Color(1.0, 0.92, 0.56))
+					if q_cnt > 0:
+						_texte_ombre(canvas, font, wp + Vector2(250.0, ry + 23.0), "+%d" % q_cnt, HORIZONTAL_ALIGNMENT_RIGHT, 39.0, 8, Color(0.92, 0.94, 0.98))
+					if pct > 0.0:
+						canvas.draw_rect(Rect2(row_r.position.x + 2.0, row_r.end.y - 2.0, maxf(2.0, (row_r.size.x - 4.0) * pct), 2.0), Color(0.96, 0.78, 0.26, 0.92), true)
+				elif q_cnt > 0:
+					_texte_ombre(canvas, font, wp + Vector2(250.0, ry + 16.0), "+%d" % q_cnt, HORIZONTAL_ALIGNMENT_RIGHT, 39.0, 10, Color(1.0, 0.94, 0.76))
+
+		_draw_modern_scrollbar(canvas, wp, scroll_craft, co.size(), BLD_CRAFT_ROWS, _dragging_scrollbar_win == 0, BLD_CRAFT_SCROLL_UP_RECT, BLD_CRAFT_SCROLL_TRACK_RECT, BLD_CRAFT_SCROLL_DOWN_RECT, _bld_hover_part)
+
+	else:
+		# Plain house / tower info card
+		_boite(canvas, Rect2(wp + Vector2(10.0, 108.0), Vector2(300.0, 251.0)), Color(0.06, 0.07, 0.11, 0.72), Color(ThemeFactory.COL_GOLD_DIM, 0.35), 5)
+		var ly_p: float = 128.0
+		for ln in _wrap_text(font, str(bd.get("description", "")), 280.0, 10):
+			if ly_p > 300.0: break
+			_texte_ombre(canvas, font, wp + Vector2(18.0, ly_p), ln, HORIZONTAL_ALIGNMENT_LEFT, 280.0, 10, ThemeFactory.COL_TEXT)
+			ly_p += 15.0
+		if h.can_shoot:
+			var t_r := Rect2(wp + Vector2(18.0, ly_p + 6.0), Vector2(116.0, 20.0))
+			_boite(canvas, t_r, Color(0.22, 0.12, 0.10, 0.92), Color(0.90, 0.42, 0.32, 0.80), 4)
+			_texte_ombre(canvas, font, t_r.position + Vector2(0.0, 13.5), "Defense tower" if en else "Tour défensive", HORIZONTAL_ALIGNMENT_CENTER, t_r.size.x, 9, Color(1.0, 0.74, 0.68))
+		if p.in_own_house:
+			var used_hs: int = 0
+			for oi_h in h.house_inventory:
+				if oi_h >= 0:
+					used_hs += 1
+			_texte_ombre(canvas, font, wp + Vector2(18.0, 344.0), "%s : %d / %d" % [("House storage" if en else "Stock maison"), used_hs, h.house_inventory.size()], HORIZONTAL_ALIGNMENT_LEFT, 280.0, 10, ThemeFactory.COL_TEXT_DIM)
 
 
 ## What eating a resource gives, without the zeros (herbs: +0.5 Vie, beer:
@@ -1899,19 +2315,21 @@ func _draw_win_resources(canvas: CanvasItem, font: Font, wp: Vector2, p: Vendett
 			_texte_ombre(canvas, font, rr.position + Vector2(0.0, 14.0), row_labels[j], HORIZONTAL_ALIGNMENT_CENTER, rr.size.x, 9, r_fg)
 
 	# 5. Modern rounded scrollbar
-	_draw_modern_scrollbar(canvas, wp, scroll_res, GameDB.resources.size(), RES_ROWS, _dragging_scrollbar_win == 1)
+	_draw_modern_scrollbar(canvas, wp, scroll_res, GameDB.resources.size(), RES_ROWS, _dragging_scrollbar_win == 1, RES_SCROLL_UP_RECT, RES_SCROLL_TRACK_RECT, RES_SCROLL_DOWN_RECT, _res_hover_part)
 
 
-func _draw_modern_scrollbar(canvas: CanvasItem, wp: Vector2, cur: int, total: int, page_rows: int, dragging: bool) -> void:
+func _draw_modern_scrollbar(canvas: CanvasItem, wp: Vector2, cur: int, total: int, page_rows: int, dragging: bool,
+		up_rel: Rect2 = RES_SCROLL_UP_RECT, tr_rel: Rect2 = RES_SCROLL_TRACK_RECT, dn_rel: Rect2 = RES_SCROLL_DOWN_RECT,
+		hover_part: String = "") -> void:
 	var max_sc: int = maxi(0, total - page_rows)
 	if max_sc <= 0:
 		return
-	var up_r := Rect2(wp + RES_SCROLL_UP_RECT.position, RES_SCROLL_UP_RECT.size)
-	var tr_r := Rect2(wp + RES_SCROLL_TRACK_RECT.position, RES_SCROLL_TRACK_RECT.size)
-	var dn_r := Rect2(wp + RES_SCROLL_DOWN_RECT.position, RES_SCROLL_DOWN_RECT.size)
-	var up_hov: bool = _res_hover_part == "scroll_up"
-	var dn_hov: bool = _res_hover_part == "scroll_down"
-	var tr_hov: bool = dragging or _res_hover_part == "scroll_track"
+	var up_r := Rect2(wp + up_rel.position, up_rel.size)
+	var tr_r := Rect2(wp + tr_rel.position, tr_rel.size)
+	var dn_r := Rect2(wp + dn_rel.position, dn_rel.size)
+	var up_hov: bool = hover_part == "scroll_up"
+	var dn_hov: bool = hover_part == "scroll_down"
+	var tr_hov: bool = dragging or hover_part == "scroll_track"
 
 	_boite(canvas, up_r, Color(0.18, 0.20, 0.28, 0.96) if up_hov else Color(0.09, 0.10, 0.15, 0.90), ThemeFactory.COL_GOLD if up_hov else Color(ThemeFactory.COL_GOLD_DIM, 0.45), 3)
 	_boite(canvas, dn_r, Color(0.18, 0.20, 0.28, 0.96) if dn_hov else Color(0.09, 0.10, 0.15, 0.90), ThemeFactory.COL_GOLD if dn_hov else Color(ThemeFactory.COL_GOLD_DIM, 0.45), 3)
@@ -2641,12 +3059,6 @@ func _draw_win_objectives(canvas: CanvasItem, font: Font, wp: Vector2) -> void:
 		canvas.draw_string(font, wp + Vector2(32.0, y + 12.0), sim.objectives[i - 1], HORIZONTAL_ALIGNMENT_LEFT, 260, 11, COL_INK)
 		if i < n:
 			canvas.draw_line(wp + Vector2(32.0, y + 8.0), wp + Vector2(32.0 + 260.0, y + 8.0), Color.BLACK, 1.0)
-
-
-func _draw_res_icon(canvas: CanvasItem, pos: Vector2, res_idx: int) -> void:
-	var rtex: Texture2D = composer.get_resource_icon(res_idx)
-	if rtex != null:
-		canvas.draw_texture_rect(rtex, Rect2(pos, Vector2(24, 24)), false)
 
 
 static func _draw_sprite(canvas: CanvasItem, tex: Texture2D, pos: Vector2, col: int, row: int, w: int, h: int, alpha: float = 1.0) -> void:
