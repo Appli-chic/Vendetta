@@ -15,39 +15,247 @@ extends RefCounted
 const DOSSIER: String = TerrainMZ.DOSSIER
 const T: int = 48
 const Q: int = 24
-const FEUILLES: Array[String] = ["Outside_A2", "Outside_A3", "Outside_B"]
+const FEUILLES: Array[String] = ["Outside_A2", "Outside_A3", "Outside_B", "Outside_C", "Nature",
+	"Inside_A2", "Inside_B", "Inside_C", "IconSet"]
+const BELIER: String = "res://assets/images/Persos/Monstres/Beliers/Belier.png"   # the game's own ram (MZ has no sheep)
+const VACHE: String = "res://assets/images/Persos/Monstres/Vaches/Vache.png"      # and cow
 
 # A3 blocks (96x96: a 2x2-tile piece cut in 24 px quarters, edges outside)
 const TOIT_BARDEAUX := Vector2i(384, 0)     # wooden shingles
 const TOIT_TUILES := Vector2i(192, 0)       # red clay tiles
 const MUR_PLANCHES := Vector2i(384, 96)     # planks between posts
 const MUR_CREPI := Vector2i(96, 96)         # beige plaster
+const TOIT_ARDOISE := Vector2i(672, 0)      # slate blue
+const TOIT_ROSE := Vector2i(96, 0)
+const TOIT_VERT := Vector2i(0, 192)
+const TOIT_GRIS := Vector2i(192, 192)
+const TOIT_OR := Vector2i(288, 0)
+const MUR_BRIQUE_JAUNE := Vector2i(0, 96)
+const MUR_BRIQUE := Vector2i(192, 96)
+const MUR_LATTES := Vector2i(480, 96)       # upright planks
+const MUR_RONDINS := Vector2i(576, 96)
+const MUR_PIERRE_MAUVE := Vector2i(672, 96)
+const MUR_PIERRE_BLANCHE := Vector2i(0, 288)
+const MUR_BLOCS := Vector2i(96, 288)
+const MUR_PIERRE_SOMBRE := Vector2i(192, 288)
+const MUR_MOUSSE := Vector2i(288, 288)
 # A2 floor block
 const SOL_TERRE := Vector2i(96, 0)           # tinted to dirt as on the map
 const CLOTURE := Vector2i(576, 0)            # wooden fence
+const PAVES := Vector2i(288, 0)               # stone paving
+# Inside_A2 floors (their first tile is plain)
+const SOL_PLANCHES := Vector2i(0, 0)          # upright boards
+const SOL_LATTES := Vector2i(0, 144)          # long boards
+const SOL_PARQUET := Vector2i(0, 288)
+const SOL_PAVE := Vector2i(96, 0)             # grey cobbles
+const SOL_DALLES := Vector2i(96, 144)         # stone slabs
+const SOL_BRIQUES := Vector2i(96, 288)        # herringbone bricks
+const SOL_DAMIER := Vector2i(96, 432)
+const SOL_PAILLE := Vector2i(288, 0)          # woven straw
+const TAPIS_ROUGE := Vector2i(192, 432)       # red carpet, gold border (autotile)
 const TEINTE_TERRE := Color(0.78, 0.6, 0.45)
 # Outside_B tiles (x, y, w, h)
 const PORTE := Rect2i(288, 576, 48, 96)
 const FENETRE := Rect2i(0, 576, 48, 48)
-const ECHELLE := Rect2i(96, 96, 48, 96)
 const ARBRE := Rect2i(624, 144, 48, 96)
 const SOUCHE := Rect2i(576, 144, 48, 48)
 const RONDIN := Rect2i(576, 192, 48, 48)
 const BUCHES := Rect2i(480, 240, 48, 48)
 const SEMIS := Rect2i(528, 240, 48, 48)
 const BLE := Rect2i(576, 240, 48, 48)
+# the drawn part of Outside_B doors, windows and signs (they sit across tiles)
+const PORTE_BOIS := Rect2i(288, 598, 48, 48)
+const PORTE_ARC := Rect2i(96, 688, 48, 60)
+const FENETRE_PETITE := Rect2i(0, 578, 48, 40)
+const FENETRE_FLEURS := Rect2i(96, 578, 48, 44)
+const FENETRE_VOLETS := Rect2i(144, 578, 48, 40)
+const FENETRE_GRANDE := Rect2i(192, 598, 48, 48)
+const FENETRE_AUVENT := Rect2i(96, 628, 48, 34)
+const FENETRE_ARC := Rect2i(0, 688, 48, 60)
+const ENS_EPEE := Rect2i(48, 396, 48, 36)
+const ENS_ARMURE := Rect2i(144, 396, 48, 36)
+const ENS_SAC := Rect2i(192, 396, 48, 36)
+const ENS_AUBERGE := Rect2i(288, 396, 48, 36)
+const ENS_BIERE := Rect2i(336, 396, 48, 36)
+const ENS_COUVERTS := Rect2i(0, 444, 48, 36)
+const ENS_PIECE := Rect2i(144, 444, 48, 36)
+const ENS_COLLIER := Rect2i(192, 444, 48, 36)
+const ENS_MARTEAU := Rect2i(240, 444, 48, 36)
+const ENS_VIDE := Rect2i(336, 444, 48, 36)
+const TONNEAU := Rect2i(624, 48, 48, 48)
+const JARRE := Rect2i(384, 96, 48, 48)
+const SEAU := Rect2i(432, 96, 48, 48)
+const SEAU_EAU := Rect2i(480, 96, 48, 48)
+const PUITS := Rect2i(528, 48, 48, 48)
+const CAISSE := Rect2i(576, 336, 48, 48)
+const CAISSE_VIDE := Rect2i(624, 336, 48, 48)
+const CAISSE_PAIN := Rect2i(672, 288, 48, 48)
+const CAISSE_TOMATES := Rect2i(720, 288, 48, 48)
+const CAISSE_CAROTTES := Rect2i(672, 336, 48, 48)
+const CAISSE_POISSONS := Rect2i(720, 336, 48, 48)
+const FOIN := Rect2i(384, 720, 48, 48)
+# Outside_C
+const BANNIERE_BLEUE := Rect2i(0, 576, 48, 96)
+const BANNIERE_MAUVE := Rect2i(96, 576, 48, 96)
+const TOUR_RONDE := Rect2i(384, 288, 96, 240)
+const COLONNE := Rect2i(96, 0, 48, 96)
+# Nature (character frames, 48x48): the dog
+const CHIEN_GAUCHE := Rect2i(480, 48, 48, 48)
+# Belier (the game's, 24x32 frames)
+const MOUTON_GAUCHE := Rect2i(24, 32, 24, 32)
+const MOUTON_FACE := Rect2i(24, 64, 24, 32)
+const MOUTON_DROITE := Rect2i(24, 96, 24, 32)
+# Vache (the game's, same layout)
+const VACHE_GAUCHE := Rect2i(24, 32, 24, 32)
+const VACHE_FACE := Rect2i(24, 64, 24, 32)
 
-## Buildings with an MZ design: image name -> drawing function (stage, stages)
+# Objects: [sheet, region]. Inside_B (IB) / Inside_C (IC) furniture and
+# trade goods, Outside_C (C) palace pieces, Nature (N) animals.
+const IB_FOUR := ["Inside_B", Rect2i(528, 336, 48, 96)]          # brick oven and its flue
+const IB_ETAGERE_PAIN := ["Inside_B", Rect2i(384, 144, 48, 96)]
+const IB_VAISSELIER := ["Inside_B", Rect2i(576, 48, 48, 96)]
+const IB_ETAGERE_LARGE := ["Inside_B", Rect2i(672, 48, 96, 96)]
+const IB_ARMOIRE := ["Inside_B", Rect2i(480, 48, 48, 96)]
+const IB_COMMODE := ["Inside_B", Rect2i(384, 48, 48, 96)]
+const IB_ETAGERE_POTS := ["Inside_B", Rect2i(384, 336, 48, 48)]
+const IB_ETAGERE_SACS := ["Inside_B", Rect2i(384, 384, 48, 48)]
+const IB_ETAGERE_BOUTEILLES := ["Inside_B", Rect2i(432, 384, 48, 48)]
+const IB_PLAN_TRAVAIL := ["Inside_B", Rect2i(480, 432, 48, 48)]
+const IB_COMPTOIR := ["Inside_B", Rect2i(528, 432, 48, 48)]
+const IB_JARRE := ["Inside_B", Rect2i(432, 480, 48, 48)]
+const IB_SEAU := ["Inside_B", Rect2i(528, 480, 48, 48)]
+const IB_TONNEAU := ["Inside_B", Rect2i(576, 480, 48, 48)]
+const IB_BAQUET_EAU := ["Inside_B", Rect2i(432, 528, 48, 48)]
+const IB_CUVE := ["Inside_B", Rect2i(480, 528, 48, 48)]
+const IB_CUVE_VIANDE := ["Inside_B", Rect2i(528, 528, 48, 48)]
+const IB_PLANCHES := ["Inside_B", Rect2i(576, 528, 48, 48)]
+const IB_CAISSES := ["Inside_B", Rect2i(384, 576, 48, 48)]
+const IB_CAISSE := ["Inside_B", Rect2i(528, 624, 48, 48)]
+const IB_CAISSE_PAIN := ["Inside_B", Rect2i(384, 624, 48, 48)]
+const IB_CAISSE_POMMES := ["Inside_B", Rect2i(432, 624, 48, 48)]
+const IB_CAISSE_CAROTTES := ["Inside_B", Rect2i(384, 672, 48, 48)]
+const IB_TABLE_RONDE := ["Inside_B", Rect2i(672, 624, 48, 48)]
+const IB_TABOURET := ["Inside_B", Rect2i(720, 624, 48, 48)]
+const IB_SAC := ["Inside_B", Rect2i(384, 720, 48, 48)]
+const IB_SAC_FARINE := ["Inside_B", Rect2i(432, 720, 48, 48)]
+const IB_SACS := ["Inside_B", Rect2i(480, 720, 48, 48)]
+const IB_TABLE_LONGUE := ["Inside_B", Rect2i(0, 672, 96, 48)]
+const IB_TABLE := ["Inside_B", Rect2i(192, 672, 48, 48)]
+const IB_BANC := ["Inside_B", Rect2i(96, 720, 48, 48)]
+const IB_MIROIR := ["Inside_B", Rect2i(288, 672, 48, 96)]
+const IB_ROCHERS := ["Inside_B", Rect2i(144, 144, 48, 48)]
+const IC_RATELIER := ["Inside_C", Rect2i(432, 96, 48, 48)]
+const IC_OUTILS := ["Inside_C", Rect2i(480, 96, 48, 48)]          # hammer and tongs
+const IC_CASSEROLES := ["Inside_C", Rect2i(384, 48, 48, 48)]
+const IC_VIANDE := ["Inside_C", Rect2i(432, 48, 48, 48)]          # hams and sausages on a rail
+const IC_MANTEAU := ["Inside_C", Rect2i(624, 48, 48, 48)]
+const IC_ROBE_BLEUE := ["Inside_C", Rect2i(576, 48, 48, 48)]
+const IC_MANNEQUIN := ["Inside_C", Rect2i(576, 192, 48, 48)]
+const IC_MANNEQUIN_ROBE := ["Inside_C", Rect2i(672, 144, 48, 48)]
+const IC_MANNEQUIN_VERT := ["Inside_C", Rect2i(720, 192, 48, 48)]
+const IC_TONNEAU_ROBINET := ["Inside_C", Rect2i(0, 336, 48, 48)]
+const IC_CHOPES := ["Inside_C", Rect2i(240, 144, 48, 48)]
+const IC_CHOPES_ETAIN := ["Inside_C", Rect2i(288, 144, 48, 48)]
+const IC_PLANCHE_A_DECOUPER := ["Inside_C", Rect2i(240, 336, 48, 48)]
+const IC_PANIER_PAIN := ["Inside_C", Rect2i(144, 624, 48, 48)]
+const IC_PANIER_FRUITS := ["Inside_C", Rect2i(48, 624, 48, 48)]
+const IC_PANIER_POMMES := ["Inside_C", Rect2i(96, 624, 48, 48)]
+const IC_TISSU := ["Inside_C", Rect2i(192, 624, 48, 48)]          # folded cloth (and leather)
+const IC_TISSU_POIS := ["Inside_C", Rect2i(240, 624, 48, 48)]
+const IC_TISSU_ECOSSAIS := ["Inside_C", Rect2i(288, 624, 48, 48)]
+const IC_BALANCE := ["Inside_C", Rect2i(336, 624, 48, 48)]
+const IC_BOURSES := ["Inside_C", Rect2i(48, 576, 48, 48)]
+const C_TOUR_RONDE := ["Outside_C", Rect2i(384, 288, 96, 240)]
+const C_TOUR_OCTO := ["Outside_C", Rect2i(480, 288, 96, 240)]
+const C_STATUE_OR := ["Outside_C", Rect2i(336, 384, 48, 96)]
+const C_STATUE_CHEVALIER := ["Outside_C", Rect2i(0, 384, 48, 96)]
+const C_BANNIERE := ["Outside_C", Rect2i(96, 576, 48, 96)]
+const C_BANNIERE_BLEUE := ["Outside_C", Rect2i(0, 576, 48, 96)]
+const C_COLONNE := ["Outside_C", Rect2i(96, 0, 48, 96)]
+const B_VITRAIL := ["Outside_B", Rect2i(144, 686, 48, 76)]
+# IconSet symbols engraved on a blank sign
+const ICONE_BOTTE := Rect2i(416, 256, 32, 32)
+const ICONE_GANT := Rect2i(448, 256, 32, 32)
+const ICONE_MANTEAU := Rect2i(416, 288, 32, 32)
+const ICONE_PEAU := Rect2i(96, 576, 32, 32)
+const ICONE_PAIN := Rect2i(320, 512, 32, 32)
+const ICONE_VIANDE := Rect2i(96, 512, 32, 32)
+
+## Buildings with an MZ design (image name): a drawing function of their
+## own, or a shop described by data (see _boutique). A shop's "meubles" are
+## its furnishings, [object, position from the house's top-left corner],
+## in the order they come in while it is built.
 const DESSINS: Dictionary = {
 	"Scierie": "_scierie",
 	"Ferme de ble": "_ferme_ble",
+	"Ferme d'orge": "_ferme_orge",
+	"Elevage": "_elevage",
+	"Bergerie": "_bergerie",
+	"Palais": "_palais",
+	"Boucherie": {"taille": Vector2i(192, 192), "mur": MUR_PIERRE_MAUVE, "toit": TOIT_TUILES, "sol": SOL_PAVE,
+		"icone": ICONE_VIANDE, "fenetre_d": FENETRE_AUVENT,
+		"meubles": [[IC_VIANDE, Vector2i(0, 2)], [IB_PLAN_TRAVAIL, Vector2i(50, 58)], [IB_CUVE_VIANDE, Vector2i(96, 6)],
+			[IC_PLANCHE_A_DECOUPER, Vector2i(52, 50)], [IC_CASSEROLES, Vector2i(48, 2)], [IC_TONNEAU_ROBINET, Vector2i(2, 60)],
+			[IB_SEAU, Vector2i(98, 62)], [IB_CAISSE, Vector2i(16, 112)], [IB_JARRE, Vector2i(76, 114)]],
+		"chantier": [IB_CAISSES], "stock": [IC_VIANDE, IB_CUVE_VIANDE], "decor": [IB_SEAU]},
+	"Boulangerie": {"taille": Vector2i(192, 192), "mur": MUR_BRIQUE_JAUNE, "toit": TOIT_TUILES, "sol": SOL_BRIQUES,
+		"icone": ICONE_PAIN, "fenetre_d": FENETRE_AUVENT, "cour_gauche": true,
+		"meubles": [[IB_FOUR, Vector2i(0, -20)], [IB_SACS, Vector2i(98, 8)], [IB_ETAGERE_PAIN, Vector2i(48, -20)],
+			[IB_PLAN_TRAVAIL, Vector2i(50, 62)], [IC_PANIER_PAIN, Vector2i(98, 60)], [IB_SAC_FARINE, Vector2i(2, 84)],
+			[IB_TONNEAU, Vector2i(48, 112)], [IB_SAC, Vector2i(96, 112)]],
+		"chantier": [IB_SACS], "stock": [IB_CAISSE_PAIN, IC_PANIER_PAIN], "decor": [IB_SAC_FARINE]},
+	"Taverne": {"taille": Vector2i(192, 192), "mur": MUR_BRIQUE, "toit": TOIT_BARDEAUX, "sol": SOL_LATTES,
+		"enseigne": ENS_BIERE, "fenetre_g": FENETRE_FLEURS, "fenetre_d": FENETRE_GRANDE,
+		"meubles": [[IC_TONNEAU_ROBINET, Vector2i(0, 2)], [IB_TABLE_LONGUE, Vector2i(14, 62)], [IC_TONNEAU_ROBINET, Vector2i(44, 2)],
+			[IC_CHOPES, Vector2i(26, 50)], [IB_ETAGERE_BOUTEILLES, Vector2i(96, 6)], [IC_CHOPES_ETAIN, Vector2i(62, 52)],
+			[IB_TABLE_RONDE, Vector2i(94, 104)], [IB_TABOURET, Vector2i(56, 116)], [IB_TABOURET, Vector2i(8, 116)]],
+		"chantier": [IB_TONNEAU], "stock": [IC_TONNEAU_ROBINET, IB_TONNEAU], "decor": [IB_JARRE]},
+	"Magasin de vetements": {"taille": Vector2i(216, 192), "mur": MUR_CREPI, "toit": TOIT_GRIS, "sol": SOL_PLANCHES,
+		"icone": ICONE_MANTEAU, "fenetre_g": FENETRE_VOLETS, "fenetre_d": FENETRE_AUVENT,
+		"meubles": [[IC_TISSU, Vector2i(4, 74)], [IC_TISSU_POIS, Vector2i(50, 74)], [IC_TISSU_ECOSSAIS, Vector2i(96, 74)],
+			[IB_ARMOIRE, Vector2i(0, -20)], [IB_MIROIR, Vector2i(48, -20)], [IC_MANTEAU, Vector2i(96, 2)],
+			[IC_ROBE_BLEUE, Vector2i(120, 2)], [IC_MANNEQUIN, Vector2i(120, 66)], [IB_TABLE, Vector2i(44, 116)],
+			[IB_BANC, Vector2i(96, 122)]],
+		"chantier": [IC_TISSU], "stock": [IC_MANNEQUIN_ROBE, IC_MANNEQUIN_VERT], "decor": [IC_TISSU_POIS]},
+	"Atelier": {"taille": Vector2i(192, 192), "mur": MUR_BLOCS, "toit": TOIT_TUILES, "sol": SOL_PARQUET,
+		"enseigne": ENS_MARTEAU, "fenetre_d": FENETRE_GRANDE, "cour_gauche": true,
+		"meubles": [[IB_PLANCHES, Vector2i(0, 62)], [IC_RATELIER, Vector2i(0, 2)], [IB_TABLE_LONGUE, Vector2i(46, 60)],
+			[IC_OUTILS, Vector2i(48, 2)], [IC_OUTILS, Vector2i(70, 46)], [IB_CAISSES, Vector2i(96, 4)],
+			[IB_CAISSE, Vector2i(4, 112)], [IB_SEAU, Vector2i(96, 114)]],
+		"chantier": [IB_PLANCHES], "stock": [IB_CAISSES, IB_PLANCHES], "decor": [IB_TONNEAU]},
+	"Boutique": {"taille": Vector2i(192, 216), "mur": MUR_PIERRE_BLANCHE, "toit": TOIT_ROSE, "sol": SOL_DAMIER,
+		"enseigne": ENS_PIECE, "fenetre_g": FENETRE_FLEURS, "fenetre_d": FENETRE_AUVENT,
+		"meubles": [[IB_VAISSELIER, Vector2i(0, -18)], [IB_ETAGERE_LARGE, Vector2i(48, -18)], [IB_COMPTOIR, Vector2i(4, 84)],
+			[IC_BALANCE, Vector2i(4, 72)], [IC_PANIER_FRUITS, Vector2i(56, 84)], [IC_PANIER_POMMES, Vector2i(98, 84)],
+			[IC_BOURSES, Vector2i(20, 132)], [IB_CAISSE_POMMES, Vector2i(76, 136)]],
+		"chantier": [IB_CAISSES], "stock": [IB_CAISSE_POMMES, IB_CAISSE_CAROTTES], "decor": [IB_TONNEAU]},
+	"Tannerie": {"taille": Vector2i(192, 192), "mur": MUR_PIERRE_SOMBRE, "toit": TOIT_TUILES, "sol": SOL_DALLES,
+		"icone": ICONE_PEAU, "fenetre_d": FENETRE_VOLETS, "cour_gauche": true,
+		"meubles": [[IB_CUVE, Vector2i(0, 4)], [IB_BAQUET_EAU, Vector2i(48, 4)], [IC_RATELIER, Vector2i(96, 2)],
+			[IC_TISSU, Vector2i(50, 62)], [IB_TONNEAU, Vector2i(0, 60)], [IC_TISSU, Vector2i(96, 62)],
+			[IB_SEAU, Vector2i(20, 112)], [IB_CAISSE, Vector2i(80, 112)]],
+		"chantier": [IB_CUVE], "stock": [IC_TISSU, IB_BAQUET_EAU], "decor": [IB_SEAU]},
+	"Cordonnerie": {"taille": Vector2i(144, 192), "mur": MUR_LATTES, "toit": TOIT_ARDOISE, "sol": SOL_PARQUET,
+		"icone": ICONE_BOTTE,
+		"meubles": [[IB_ETAGERE_POTS, Vector2i(0, 4)], [IB_BANC, Vector2i(6, 64)], [IB_ETAGERE_SACS, Vector2i(48, 4)],
+			[IC_OUTILS, Vector2i(48, 58)], [IC_TISSU, Vector2i(4, 112)], [IB_CAISSE, Vector2i(50, 112)]],
+		"chantier": [IC_TISSU], "stock": [IB_CAISSE, IB_SAC], "decor": [IB_SEAU]},
+	"Ganterie": {"taille": Vector2i(192, 192), "mur": MUR_RONDINS, "toit": TOIT_BARDEAUX, "sol": SOL_LATTES,
+		"icone": ICONE_GANT, "fenetre_d": FENETRE_PETITE, "cour_gauche": true,
+		"meubles": [[IC_TISSU_ECOSSAIS, Vector2i(0, 4)], [IB_TABLE, Vector2i(10, 64)], [IC_TISSU, Vector2i(48, 4)],
+			[IB_COMMODE, Vector2i(96, -20)], [IB_TABOURET, Vector2i(62, 72)], [IC_TISSU_POIS, Vector2i(96, 76)],
+			[IC_BOURSES, Vector2i(24, 112)], [IB_CAISSE, Vector2i(80, 112)]],
+		"chantier": [IC_TISSU], "stock": [IC_TISSU_ECOSSAIS, IB_CAISSE], "decor": [IB_JARRE]},
 }
 
 static var _feuilles: Dictionary = {}
 static var _essaye: bool = false
 static var _cache: Dictionary = {}
-const PAS_NIVEAU: float = 1.414213562   # between two prepared sizes
-const NIVEAUX_MAX: int = 8
+const NOUVELLES_PAR_IMAGE: int = 2   # new sizes made per frame (zoom glide)
+const TAILLES_GARDEES: int = 4      # sizes kept per stage
+const ACCENTUATION: float = 0.5
+static var _image_comptee: int = -1
+static var _faites: int = 0
 
 
 ## The texture of a building's stage (the classic sheet's row `e`), sharp
@@ -56,11 +264,12 @@ const NIVEAUX_MAX: int = 8
 ## resolution, and is a texture of its own (sharing a sheet, smooth
 ## filtering bled a line of the row above into each stage).
 ##
-## Mipmaps blurred it: shown a bit smaller than its resolution (the default
-## zoom on a 1440p screen shows 192 px of sawmill in ~128 screen px), the
-## GPU blends in the half-size copy. Instead each stage exists at sizes
-## 1.41x apart (a wheel notch), each shrunk with Lanczos, and the one just
-## above the screen size is drawn with plain linear filtering.
+## Its pixels are exactly the size it takes on screen: shrunk once with
+## Lanczos, then lightly sharpened, and drawn 1:1 at a whole-pixel position
+## (the renderer aligns it). Mipmaps, or a prepared size the GPU shrinks a
+## little more, blurred the RPG Maker pixel art. While the zoom glides, at
+## most NOUVELLES_PAR_IMAGE new sizes are made per frame and the closest one
+## already made stands in; only the last few sizes are kept.
 static func etape(nom: String, w: int, h: int, lignes: int, e: int, densite: float) -> Texture2D:
 	if not DESSINS.has(nom) or w <= 0 or h <= 0 or lignes <= 0:
 		return null
@@ -70,43 +279,103 @@ static func etape(nom: String, w: int, h: int, lignes: int, e: int, densite: flo
 			return null
 		var images: Array = []
 		for i in range(lignes):
-			var img: Image = _dessiner(str(DESSINS[nom]), i, lignes)
+			var img: Image = _dessiner(DESSINS[nom], i, lignes)
 			var ph: int = roundi(float(img.get_width()) * float(h) / float(w))
 			if img.get_height() != ph:
 				img.resize(img.get_width(), ph, Image.INTERPOLATE_LANCZOS)
 			images.append(img)
-		_cache[cle] = {"images": images, "textures": {}}
+		var tailles: Array = []
+		for i in range(lignes):
+			tailles.append({})
+		_cache[cle] = {"images": images, "tailles": tailles}
 	var entree: Dictionary = _cache[cle]
 	e = clampi(e, 0, entree.images.size() - 1)
 	var base: Image = entree.images[e]
-	# the smallest size still at least `densite` pixels per world pixel
-	var niveau: int = 0
-	var base_densite: float = float(base.get_width()) / float(w)
-	while niveau < NIVEAUX_MAX and base_densite * pow(PAS_NIVEAU, -float(niveau + 1)) >= maxf(densite, 0.5):
-		niveau += 1
-	var cle_tex: Vector2i = Vector2i(e, niveau)
-	if entree.textures.has(cle_tex):
-		return entree.textures[cle_tex]
+	# the width it takes on screen, at most the drawing's own (closer in, the
+	# GPU enlarges the full drawing)
+	var lw: int = clampi(roundi(maxf(densite, 0.25) * float(w)), 1, base.get_width())
+	var tailles: Dictionary = entree.tailles[e]
+	var image_actuelle: int = Engine.get_process_frames()
+	if tailles.has(lw):
+		tailles[lw].vu = image_actuelle
+		return tailles[lw].tex
+	if image_actuelle != _image_comptee:
+		_image_comptee = image_actuelle
+		_faites = 0
+	if _faites >= NOUVELLES_PAR_IMAGE and not tailles.is_empty():
+		var proche: int = -1
+		for t in tailles:
+			if proche < 0 or absi(int(t) - lw) < absi(proche - lw):
+				proche = int(t)
+		return tailles[proche].tex
+	_faites += 1
 	var img: Image = base
-	if niveau > 0:
+	if lw < base.get_width():
 		img = base.duplicate()
-		var f: float = pow(PAS_NIVEAU, -float(niveau))
-		img.resize(maxi(1, roundi(base.get_width() * f)), maxi(1, roundi(base.get_height() * f)), Image.INTERPOLATE_LANCZOS)
+		img.resize(lw, maxi(1, roundi(float(lw) * float(h) / float(w))), Image.INTERPOLATE_LANCZOS)
+		_accentuer(img, ACCENTUATION)
 	var img_tex := ImageTexture.create_from_image(img)
 	img_tex.set_size_override(Vector2i(w, h))
 	var tex := CanvasTexture.new()
 	tex.diffuse_texture = img_tex
 	tex.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
-	entree.textures[cle_tex] = tex
+	tailles[lw] = {"tex": tex, "vu": image_actuelle}
+	# keep the sizes seen last
+	while tailles.size() > TAILLES_GARDEES:
+		var vieille: int = -1
+		for t in tailles:
+			if vieille < 0 or int(tailles[t].vu) < int(tailles[vieille].vu):
+				vieille = int(t)
+		tailles.erase(vieille)
 	return tex
 
 
-static func _dessiner(fonction: String, e: int, n: int) -> Image:
-	match fonction:
+## Unsharp mask: each pixel pushed away from a blurred copy of the image by
+## `force` (shrinking pixel art softens its 1-pixel details). Alpha untouched.
+static func _accentuer(img: Image, force: float) -> void:
+	var lw: int = img.get_width()
+	var lh: int = img.get_height()
+	if lw < 4 or lh < 4:
+		return
+	var flou: Image = img.duplicate()
+	flou.resize(maxi(1, lw / 2), maxi(1, lh / 2), Image.INTERPOLATE_BILINEAR)
+	flou.resize(lw, lh, Image.INTERPOLATE_BILINEAR)
+	var a: PackedByteArray = img.get_data()
+	var b: PackedByteArray = flou.get_data()
+	var i: int = 0
+	var n: int = a.size()
+	while i < n:
+		if a[i + 3] != 0:
+			for k in range(3):
+				a[i + k] = clampi(roundi(a[i + k] + (a[i + k] - b[i + k]) * force), 0, 255)
+		i += 4
+	img.set_data(lw, lh, false, Image.FORMAT_RGBA8, a)
+
+
+static func _dessiner(dessin: Variant, e: int, n: int) -> Image:
+	if dessin is Dictionary:
+		return _boutique(e, n, dessin)
+	match str(dessin):
 		"_ferme_ble":
-			return _ferme_ble(e, n)
+			return _ferme(e, n, TOIT_TUILES, Color.WHITE)
+		"_ferme_orge":   # paler, greener grain under a slate roof
+			return _ferme(e, n, TOIT_ARDOISE, Color(0.9, 1.0, 0.72))
+		"_elevage":
+			return _elevage(e, n)
+		"_bergerie":
+			return _bergerie(e, n)
+		"_palais":
+			return _palais(e, n)
 		_:
 			return _scierie(e, n)
+
+
+static func _image(chemin: String) -> Image:
+	var img: Image = (load(chemin) as Texture2D).get_image()
+	if img.is_compressed():
+		img.decompress()
+	img.convert(Image.FORMAT_RGBA8)
+	return img
 
 
 static func _charger() -> bool:
@@ -116,38 +385,40 @@ static func _charger() -> bool:
 			if not ResourceLoader.exists(DOSSIER + f + ".png"):
 				_feuilles.clear()
 				return false
-			var img: Image = (load(DOSSIER + f + ".png") as Texture2D).get_image()
-			if img.is_compressed():
-				img.decompress()
-			img.convert(Image.FORMAT_RGBA8)
-			_feuilles[f] = img
+			_feuilles[f] = _image(DOSSIER + f + ".png")
+		_feuilles["Belier"] = _image(BELIER)
+		_feuilles["Vache"] = _image(VACHE)
 	return not _feuilles.is_empty()
 
 
+## Building progress t in (0, 1) of a construction row (the finished rows
+## are 1): row e of `fini` construction rows
+static func _t(e: int, fini: int) -> float:
+	if e >= fini:
+		return 1.0
+	return float(e + 1) / float(fini + 1)
+
+
+## Of `n` things that come in over [debut, fin] of the progress, how many by t
+static func _parmi(t: float, debut: float, fin: float, n: int) -> int:
+	return roundi(clampf((t - debut) / maxf(0.001, fin - debut), 0.0, 1.0) * float(n))
+
+
 ## Sawmill, 4x4 tiles: the house on the right three columns (roof over a
-## plank wall), the yard on the left with the tree to fell, then its stump
-## and the cut wood. `e`: 0 cleared plot .. n-1 finished with wood.
+## plank wall) is fitted out first (boards, logs, tools), then walled and
+## roofed; the tree to fell in the yard, then its stump and the cut wood.
 static func _scierie(e: int, n: int) -> Image:
 	var c := Image.create(4 * T, 4 * T, false, Image.FORMAT_RGBA8)
-	var fini: int = n - 2   # finished, nothing in stock
-	# ground: the whole site while it is built, the yard and the door's path after
-	if e < fini:
-		_sol(c, Rect2i(0, 1, 4, 3))
-	else:
-		_sol(c, Rect2i(0, 2, 2, 2))
-	# walls rise, then the roof
-	if e == 1:
-		_bloc_a3(c, MUR_PLANCHES, Rect2i(1, 3, 3, 1))
-	elif e >= 2:
-		_bloc_a3(c, MUR_PLANCHES, Rect2i(1, 2, 3, 2))
-	if e >= 3:
-		_bloc_a3(c, TOIT_BARDEAUX, Rect2i(1, 0, 3, 2))
+	var fini: int = n - 2
+	var t: float = _t(e, fini)
+	var maison := Rect2i(T, 0, 3 * T, 4 * T)
+	_plancher(c, SOL_LATTES, Rect2i(maison.position + Vector2i(0, Q), maison.size - Vector2i(0, Q)))
+	_meubles(c, maison.position, [[IB_PLANCHES, Vector2i(2, 28)], [IC_OUTILS, Vector2i(50, 28)], [IB_PLANCHES, Vector2i(96, 28)],
+		[RONDIN, Vector2i(10, 86)], [IB_CAISSES, Vector2i(90, 86)], [BUCHES, Vector2i(50, 132)]], _parmi(t, 0.0, 0.45, 6))
+	_chantier(c, maison, 4, 4, MUR_PLANCHES, TOIT_BARDEAUX, t)
 	if e >= fini:
-		_tuile(c, PORTE, Vector2i(T + 6, 2 * T))
-		_tuile(c, FENETRE, Vector2i(3 * T - 6, 2 * T + 18))
-	if e == 1 or e == 2:
-		_tuile(c, ECHELLE, Vector2i(3 * T - 8, 2 * T - (24 if e == 2 else -24)))
-	# the yard: the tree, felled once the sawmill runs; the wood when in stock
+		_tuile(c, PORTE_BOIS, Vector2i(T + 6, 4 * T - 50))
+		_tuile(c, FENETRE_PETITE, Vector2i(3 * T - 6, 4 * T - 82))
 	if e < fini:
 		_tuile(c, ARBRE, Vector2i(0, T))
 	else:
@@ -158,77 +429,312 @@ static func _scierie(e: int, n: int) -> Image:
 	return c
 
 
-## Wheat farm, 5x5 tiles: a plastered house with a red tiled roof on the
-## right two columns, the field on the left, fenced all round once finished
-## (the fence runs through the middle of its ring of tiles), sown, then
-## golden with wheat when in stock.
-static func _ferme_ble(e: int, n: int) -> Image:
+## Farm, 5x5 tiles: the field on the left is tilled from the start (sown,
+## then grain when in stock, fenced once finished); the farmhouse on the
+## right gets its sacks and barrel first, then its walls and roof.
+static func _ferme(e: int, n: int, toit: Vector2i, teinte_grain: Color) -> Image:
 	var c := Image.create(5 * T, 5 * T, false, Image.FORMAT_RGBA8)
 	var fini: int = n - 2
-	if e < fini:
-		_sol(c, Rect2i(0, 1, 5, 4))
-	else:
-		_sol(c, Rect2i(0, 1, 3, 4))
-	if e == 1:
-		_bloc_a3(c, MUR_CREPI, Rect2i(3, 4, 2, 1))
-	elif e >= 2:
-		_bloc_a3(c, MUR_CREPI, Rect2i(3, 3, 2, 2))
-	if e >= 3:
-		_bloc_a3(c, TOIT_TUILES, Rect2i(3, 1, 2, 2))
+	var t: float = _t(e, fini)
+	_sol(c, Rect2i(0, 1, 3, 4))
+	var maison := Rect2i(3 * T, T, 2 * T, 4 * T)
+	_plancher(c, SOL_LATTES, Rect2i(maison.position + Vector2i(0, Q), maison.size - Vector2i(0, Q)))
+	_meubles(c, maison.position, [[IB_SACS, Vector2i(0, 28)], [IB_TONNEAU, Vector2i(48, 30)], [IB_SAC_FARINE, Vector2i(2, 84)],
+		[IB_CAISSE, Vector2i(48, 88)]], _parmi(t, 0.0, 0.45, 4))
+	_chantier(c, maison, 4, 4, MUR_CREPI, toit, t)
+	# the field: furrows sown as soon as it is built, the grain when in stock
+	for y in range(3):
+		for x in range(2):
+			if e >= fini or (x + y * 2) < _parmi(t, 0.0, 1.0, 6):
+				_tuile(c, BLE if e > fini else SEMIS, Vector2i(Q + x * T, T + Q + y * T), teinte_grain)
 	if e >= fini:
-		_tuile(c, PORTE, Vector2i(3 * T + 2, 3 * T))
-		_tuile(c, FENETRE, Vector2i(4 * T - 2, 3 * T + 18))
-		for y in range(3):
-			for x in range(2):
-				_tuile(c, BLE if e > fini else SEMIS, Vector2i(Q + x * T, T + Q + y * T))
-		var cloture: Dictionary = {}
-		for y in range(1, 5):
-			for x in range(3):
-				if x == 0 or x == 2 or y == 1 or y == 4:
-					cloture[Vector2i(x, y)] = true
-		_autotuile(c, CLOTURE, cloture, false)
-	if e == 1 or e == 2:
-		_tuile(c, ECHELLE, Vector2i(4 * T - 4, 3 * T - (24 if e == 2 else -24)))
+		_tuile(c, PORTE_BOIS, Vector2i(3 * T + 2, 5 * T - 50))
+		_tuile(c, FENETRE_PETITE, Vector2i(4 * T - 2, 5 * T - 82))
+		_enclos(c, Vector2i(0, T), Vector2i(3, 4))
 	return c
 
 
-static func _tuile(c: Image, src: Rect2i, pos: Vector2i) -> void:
-	c.blend_rect(_feuilles["Outside_B"], src, pos)
+## The walls and roof of a house over `r` (pixels) as it is built: the
+## frame round the room, the front wall rising, then the roof from the
+## front back; finished (t = 1) it is whole. `toit`, `murs`: quarters high.
+static func _chantier(c: Image, r: Rect2i, toit: int, murs: int, bloc_mur: Vector2i, bloc_toit: Vector2i, t: float) -> void:
+	var l: int = r.size.x / Q
+	var mq: int = _parmi(t, 0.35, 0.75, murs)
+	var tq: int = 0 if t < 1.0 else toit
+	if t < 1.0:
+		tq = _parmi(t, 0.6, 1.0, toit)
+	if t >= 0.4 and tq < toit:
+		# the frame: the back wall and both side walls, a quarter thick
+		_bloc_a3_px(c, bloc_mur, r.position, Vector2i(l, 1))
+		_bloc_a3_px(c, bloc_mur, r.position, Vector2i(1, toit + murs))
+		_bloc_a3_px(c, bloc_mur, r.position + Vector2i(r.size.x - Q, 0), Vector2i(1, toit + murs))
+	_bloc_a3_px(c, bloc_mur, r.position + Vector2i(0, (toit + murs - mq) * Q), Vector2i(l, mq))
+	_bloc_a3_px(c, bloc_toit, r.position + Vector2i(0, (toit - tq) * Q), Vector2i(l, tq))
+
+
+## The first `nombre` furnishings, [object, offset], from `origine`, cut
+## to `dans` (a tall cupboard stays inside the house)
+static func _meubles(c: Image, origine: Vector2i, liste: Array, nombre: int, dans: Rect2i = Rect2i()) -> void:
+	for i in range(mini(nombre, liste.size())):
+		_objet(c, liste[i][0], origine + Vector2i(liste[i][1]), dans)
+
+
+## An object: a Rect2i of Outside_B, or [sheet, Rect2i]
+static func _objet(c: Image, obj: Variant, pos: Vector2i, dans: Rect2i = Rect2i()) -> void:
+	var feuille: String = "Outside_B" if obj is Rect2i else str(obj[0])
+	var src: Rect2i = obj if obj is Rect2i else obj[1]
+	if dans.has_area():
+		var vu: Rect2i = Rect2i(pos, src.size).intersection(dans)
+		if not vu.has_area():
+			return
+		src = Rect2i(src.position + vu.position - pos, vu.size)
+		pos = vu.position
+	_tuile(c, src, pos, Color.WHITE, feuille)
+
+
+## An A2 floor (its autotile's plain middle repeated) over `r` (pixels)
+static func _plancher(c: Image, bloc: Vector2i, r: Rect2i, feuille: String = "Inside_A2") -> void:
+	var a2: Image = _feuilles[feuille]
+	bloc += Vector2i(Q, 3 * Q)   # the autotile's middle: plain floor
+	for y in range(r.position.y, r.end.y, T):
+		for x in range(r.position.x, r.end.x, T):
+			var w: int = mini(T, r.end.x - x)
+			var h: int = mini(T, r.end.y - y)
+			c.blit_rect(a2, Rect2i(bloc, Vector2i(w, h)), Vector2i(x, y))
+
+
+## A blank sign with an IconSet symbol burnt into it (its white glyph, dark)
+static func _enseigne_icone(c: Image, icone: Rect2i, pos: Vector2i) -> void:
+	_tuile(c, ENS_VIDE, pos)
+	var g: Image = _feuilles["IconSet"].get_region(icone)
+	for y in range(g.get_height()):
+		for x in range(g.get_width()):
+			var p: Color = g.get_pixel(x, y)
+			var blanc: float = minf(p.r, minf(p.g, p.b))
+			if blanc > 0.72 and p.a > 0.5:
+				g.set_pixel(x, y, Color(0.24, 0.13, 0.05, clampf((blanc - 0.72) / 0.2, 0.0, 1.0)))
+			else:
+				g.set_pixel(x, y, Color(0, 0, 0, 0))
+	g.resize(22, 22, Image.INTERPOLATE_LANCZOS)
+	c.blend_rect(g, Rect2i(0, 0, 22, 22), pos + Vector2i(13, 7))
+
+
+## A shop or workshop from its description: a house on the canvas's width
+## less a yard of one tile (right, or left with "cour_gauche"), a roof down to
+## two tiles above the ground over a two-tile wall. Built from the inside:
+## its floor and trade furnishings come in, then the walls and the roof;
+## door, windows and sign once finished; the yard holds the material while
+## it is built, its "decor" once finished and its goods when it has some.
+static func _boutique(e: int, n: int, d: Dictionary) -> Image:
+	var taille: Vector2i = d.taille
+	var c := Image.create(taille.x, taille.y, false, Image.FORMAT_RGBA8)
+	var fini: int = n - 2
+	var t: float = _t(e, fini)
+	var gauche: bool = bool(d.get("cour_gauche", false))
+	var x0: int = T if gauche else 0
+	var largeur: int = taille.x - T
+	var bas: int = taille.y
+	var murs: int = 4
+	var toit: int = (bas - murs * Q - Q) / Q   # a quarter of sky above
+	var haut: int = bas - (toit + murs) * Q
+	var cour_x: int = 0 if gauche else taille.x - T
+	var maison := Rect2i(x0, haut, largeur, bas - haut)
+	if t < 1.0:
+		_plancher(c, d.sol, maison)
+		var liste: Array = d.get("meubles", [])
+		_meubles(c, maison.position, liste, maxi(1, _parmi(t, 0.0, 0.45, liste.size())), maison)
+	_chantier(c, maison, toit, murs, d.mur, d.toit, t)
+	if e >= fini:
+		var porte_x: int = x0 + largeur / 2 - Q
+		_tuile(c, PORTE_BOIS, Vector2i(porte_x, bas - 50))
+		var fg: Rect2i = d.get("fenetre_g", FENETRE_PETITE)
+		var fd: Rect2i = d.get("fenetre_d", FENETRE_PETITE)
+		if largeur >= 4 * T - Q:   # room for a window each side of the door
+			_tuile(c, fg, Vector2i(x0 + 6, bas - 82))
+			_tuile(c, fd, Vector2i(x0 + largeur - T - 6, bas - 82))
+		elif largeur >= 3 * T:
+			_tuile(c, fd, Vector2i(x0 + largeur - T - 2, bas - 82))
+		if d.has("enseigne"):
+			_tuile(c, d.enseigne, Vector2i(porte_x, bas - 4 * Q + 4))
+		elif d.has("icone"):
+			_enseigne_icone(c, d.icone, Vector2i(porte_x, bas - 4 * Q + 4))
+		if e == fini:
+			for item in d.get("decor", []):
+				_objet(c, item, Vector2i(cour_x, bas - T - 2))
+	else:
+		for item in d.get("chantier", []):
+			_objet(c, item, Vector2i(cour_x, bas - T - 2))
+	if e > fini:
+		# the goods: in the yard, then before the house's far corner
+		var stock: Array = d.get("stock", [])
+		if stock.size() > 0:
+			_objet(c, stock[0], Vector2i(cour_x, bas - T - 2))
+		if stock.size() > 1:
+			var coin_x: int = x0 + largeur - T - 2 if gauche else x0 + 2
+			_objet(c, stock[1], Vector2i(coin_x, bas - T + 4))
+	return c
+
+
+## Livestock farm, 4x4 tiles: a log barn on the right (straw, hay and
+## trough first), the pen on the left whose fence goes up post by post,
+## its cows when in stock (the game's sprite, whole pixels: MZ has none)
+static func _elevage(e: int, n: int) -> Image:
+	var c := Image.create(4 * T, 4 * T, false, Image.FORMAT_RGBA8)
+	var fini: int = n - 2
+	var t: float = _t(e, fini)
+	_sol(c, Rect2i(0, 0, 2, 2), Vector2i(Q, 3 * Q))
+	var grange := Rect2i(5 * Q, 2 * Q, 3 * Q, 6 * Q)
+	_plancher(c, SOL_PAILLE, Rect2i(grange.position + Vector2i(0, Q), grange.size - Vector2i(0, Q)))
+	_meubles(c, grange.position, [[FOIN, Vector2i(10, 26)], [IB_SAC, Vector2i(14, 80)]], _parmi(t, 0.0, 0.4, 2))
+	_chantier(c, grange, 3, 3, MUR_RONDINS, TOIT_TUILES, t)
+	if t >= 0.2:
+		_tuile(c, SEAU_EAU, Vector2i(14, 64))
+	if e >= fini:
+		_tuile(c, PORTE_BOIS, Vector2i(5 * Q + 12, 4 * T - 50))
+		if e > fini:
+			# one drinking at the trough, one facing out
+			_tuile(c, VACHE_GAUCHE, Vector2i(30, 44), Color.WHITE, "Vache", 3)
+			_tuile(c, VACHE_FACE, Vector2i(60, 84), Color.WHITE, "Vache", 3)
+	_enclos(c, Vector2i(0, T), Vector2i(3, 3), _parmi(t, 0.0, 1.0, 8))
+	return c
+
+
+## Sheepfold, 6x6 tiles: a stone hut on the left (straw, hay first), the
+## pasture's fence going up post by post, its rams (the game's sprite, whole
+## pixels) and the dog once it runs
+static func _bergerie(e: int, n: int) -> Image:
+	var c := Image.create(6 * T, 6 * T, false, Image.FORMAT_RGBA8)
+	var fini: int = n - 2
+	var t: float = _t(e, fini)
+	var hutte := Rect2i(0, T + Q, 2 * T, 8 * Q)
+	_plancher(c, SOL_PAILLE, Rect2i(hutte.position + Vector2i(0, Q), hutte.size - Vector2i(0, Q)))
+	_meubles(c, hutte.position, [[FOIN, Vector2i(4, 30)], [IB_SAC, Vector2i(48, 30)], [IB_SEAU, Vector2i(24, 100)]], _parmi(t, 0.0, 0.4, 3))
+	_chantier(c, hutte, 4, 4, MUR_PIERRE_MAUVE, TOIT_ARDOISE, t)
+	if t >= 0.2:
+		_tuile(c, FOIN, Vector2i(2 * T + 18, 2 * T))
+		_tuile(c, SEAU_EAU, Vector2i(2 * T + 18, 4 * T + 4))
+	if e >= fini:
+		_tuile(c, PORTE_BOIS, Vector2i(Q, 4 * T + Q - 50))
+		# (a ram's body fills about x 6..66, y 30..84 of its 72x96 frame)
+		var moutons: Array = [[MOUTON_DROITE, Vector2i(128, 20)], [MOUTON_FACE, Vector2i(190, 120)]]
+		if e > fini:
+			moutons += [[MOUTON_GAUCHE, Vector2i(198, 34)], [MOUTON_DROITE, Vector2i(124, 120)]]
+		for m in moutons:
+			_tuile(c, m[0], m[1], Color.WHITE, "Belier", 3)
+		_tuile(c, CHIEN_GAUCHE, Vector2i(164, 204), Color.WHITE, "Nature")
+	_enclos(c, Vector2i(2 * T, 0), Vector2i(4, 6), _parmi(t, 0.0, 1.0, 16))
+	return c
+
+
+## Palace, 8x10 tiles (128x160): a white hall under a slate roof, its
+## octagonal keep rising behind, two great round towers before its wings, a
+## paved court with a red carpet to the gate between gold statues, columns
+## and banners. Its single construction row: the court laid, the hall's
+## floor and walls half up, the towers' lower half.
+static func _palais(e: int, n: int) -> Image:
+	var W: int = 8 * T
+	var H: int = 10 * T
+	var c := Image.create(W, H, false, Image.FORMAT_RGBA8)
+	var fini: int = n - 1   # nothing in stock: the last row is the finished palace
+	var hall := Rect2i(T, 2 * T, 6 * T, 6 * T)   # roof 7 quarters, walls 5
+	var facade: int = hall.end.y                 # the hall's front, at the court
+	_plancher(c, PAVES, Rect2i(2 * T, facade, 4 * T, H - facade), "Outside_A2")
+	if e >= fini:
+		_objet(c, C_TOUR_OCTO, Vector2i(3 * T, 0))
+		var tapis: Dictionary = {}
+		for y in range(facade / T, H / T):
+			tapis[Vector2i(3, y)] = true
+			tapis[Vector2i(4, y)] = true
+		_autotuile(c, TAPIS_ROUGE, tapis, false, Vector2i.ZERO, "Inside_A2", false)
+		_bloc_a3_px(c, MUR_BLOCS, hall.position + Vector2i(0, 7 * Q), Vector2i(12, 5))
+		_bloc_a3_px(c, TOIT_ARDOISE, hall.position, Vector2i(12, 7))
+		# the front: stained glass, banners round the gate, columns
+		_objet(c, B_VITRAIL, Vector2i(2 * T + 2, facade - 92))
+		_objet(c, B_VITRAIL, Vector2i(5 * T - 2, facade - 92))
+		_objet(c, C_BANNIERE, Vector2i(3 * T - 4, facade - 112))
+		_objet(c, C_BANNIERE, Vector2i(4 * T + 4, facade - 112))
+		_tuile(c, PORTE_ARC, Vector2i(4 * T - Q, facade - 62))
+		_objet(c, C_COLONNE, Vector2i(3 * T - 26, facade - 98))
+		_objet(c, C_COLONNE, Vector2i(4 * T + 26, facade - 98))
+		_objet(c, C_TOUR_RONDE, Vector2i(0, H - 240))
+		_objet(c, C_TOUR_RONDE, Vector2i(W - 96, H - 240))
+		_objet(c, C_STATUE_OR, Vector2i(2 * T + 4, H - 98))
+		_objet(c, C_STATUE_OR, Vector2i(5 * T - 4, H - 98))
+	else:
+		_plancher(c, SOL_DALLES, Rect2i(hall.position + Vector2i(0, 2 * T), Vector2i(hall.size.x, 4 * T)))
+		_bloc_a3_px(c, MUR_BLOCS, hall.position + Vector2i(0, 9 * Q), Vector2i(12, 3))
+		_bloc_a3_px(c, MUR_BLOCS, hall.position + Vector2i(0, 4 * Q), Vector2i(1, 8))
+		_bloc_a3_px(c, MUR_BLOCS, hall.position + Vector2i(11 * Q, 4 * Q), Vector2i(1, 8))
+		_bloc_a3_px(c, MUR_BLOCS, hall.position + Vector2i(0, 4 * Q), Vector2i(12, 1))
+		# the towers' lower half, stone and timber waiting
+		var tour: Rect2i = C_TOUR_RONDE[1]
+		var bas_tour := Rect2i(tour.position + Vector2i(0, 120), Vector2i(96, 120))
+		_tuile(c, bas_tour, Vector2i(0, H - 120), Color.WHITE, "Outside_C")
+		_tuile(c, bas_tour, Vector2i(W - 96, H - 120), Color.WHITE, "Outside_C")
+		_objet(c, IB_ROCHERS, Vector2i(2 * T + 8, H - T - 4))
+		_objet(c, IB_CAISSES, Vector2i(5 * T - 8, H - T - 2))
+		_objet(c, IB_PLANCHES, Vector2i(3 * T + 24, 5 * T))
+		_objet(c, IB_ROCHERS, Vector2i(4 * T + 8, 6 * T))
+	return c
+
+
+static func _tuile(c: Image, src: Rect2i, pos: Vector2i, teinte: Color = Color.WHITE, feuille: String = "Outside_B", echelle: int = 1) -> void:
+	var f: Image = _feuilles[feuille]
+	if teinte == Color.WHITE and echelle == 1:
+		c.blend_rect(f, src, pos)
+		return
+	var m: Image = f.get_region(src)
+	if teinte != Color.WHITE:
+		for y in range(m.get_height()):
+			for x in range(m.get_width()):
+				var p: Color = m.get_pixel(x, y)
+				m.set_pixel(x, y, Color(p.r * teinte.r, p.g * teinte.g, p.b * teinte.b, p.a))
+	if echelle != 1:   # small game sprites: whole pixels, as the map shows them
+		m.resize(m.get_width() * echelle, m.get_height() * echelle, Image.INTERPOLATE_NEAREST)
+	c.blend_rect(m, Rect2i(Vector2i.ZERO, m.get_size()), pos)
 
 
 ## An A3 roof or wall over a rectangle of tiles: each 24 px quarter comes from
 ## the block's edge column/row on the rectangle's edges, its middle elsewhere
 static func _bloc_a3(c: Image, bloc: Vector2i, r: Rect2i) -> void:
-	var nx: int = r.size.x * 2
-	var ny: int = r.size.y * 2
+	_bloc_a3_px(c, bloc, r.position * T, r.size * 2)
+
+
+## The same at a pixel position, `quarts` 24 px quarters wide and high
+static func _bloc_a3_px(c: Image, bloc: Vector2i, pos: Vector2i, quarts: Vector2i) -> void:
+	var nx: int = quarts.x
+	var ny: int = quarts.y
+	if nx <= 0 or ny <= 0:
+		return
 	for qy in range(ny):
 		for qx in range(nx):
 			var sx: int = 0 if qx == 0 else (3 if qx == nx - 1 else 1 + qx % 2)
 			var sy: int = 0 if qy == 0 else (3 if qy == ny - 1 else 1 + qy % 2)
 			c.blend_rect(_feuilles["Outside_A3"], Rect2i(bloc + Vector2i(sx, sy) * Q, Vector2i(Q, Q)),
-				r.position * T + Vector2i(qx, qy) * Q)
+				pos + Vector2i(qx, qy) * Q)
 
 
 ## Bare earth over a rectangle of tiles, with the floor autotile's ragged edges
-static func _sol(c: Image, r: Rect2i) -> void:
+static func _sol(c: Image, r: Rect2i, origine: Vector2i = Vector2i.ZERO) -> void:
 	var cellules: Dictionary = {}
 	for ty in range(r.position.y, r.end.y):
 		for tx in range(r.position.x, r.end.x):
 			cellules[Vector2i(tx, ty)] = true
-	_autotuile(c, SOL_TERRE, cellules, true)
+	_autotuile(c, SOL_TERRE, cellules, true, origine)
 
 
 ## An A2 autotile over a set of tiles, each joined to its neighbours in the
 ## set. `terre`: tint it to the map's dirt and drop its own grass rim;
 ## otherwise it is a fence, joined only to its straight neighbours.
-static func _autotuile(c: Image, bloc: Vector2i, cellules: Dictionary, terre: bool) -> void:
-	var a2: Image = _feuilles["Outside_A2"]
+static func _autotuile(c: Image, bloc: Vector2i, cellules: Dictionary, terre: bool, origine: Vector2i = Vector2i.ZERO,
+		feuille: String = "Outside_A2", cloture: bool = true) -> void:
+	var a2: Image = _feuilles[feuille]
 	const VOISINS: Array = [[Vector2i(0, -1), 1], [Vector2i(0, 1), 2], [Vector2i(-1, 0), 4], [Vector2i(1, 0), 8],
 		[Vector2i(-1, -1), 16], [Vector2i(1, -1), 32], [Vector2i(-1, 1), 64], [Vector2i(1, 1), 128]]
 	for cel in cellules:
 		var m: int = 0
 		for v in VOISINS:
-			if cellules.has(cel + v[0]) and (terre or int(v[1]) < 16):
+			if cellules.has(cel + v[0]) and (terre or not cloture or int(v[1]) < 16):
 				m |= int(v[1])
 		var k: int = TerrainMZ._cle(m)
 		for coin in range(3, -1, -1):
@@ -236,6 +742,13 @@ static func _autotuile(c: Image, bloc: Vector2i, cellules: Dictionary, terre: bo
 			k /= 5
 			var q: Vector2i = TerrainMZ.QUARTS[coin][look]
 			var morceau: Image = a2.get_region(Rect2i(bloc + q * Q, Vector2i(Q, Q)))
+			if cloture and not terre:
+				# a fence: drop its half-transparent black shadow, a dark
+				# rectangle over whatever stands in the pen
+				for y in range(Q):
+					for x in range(Q):
+						if morceau.get_pixel(x, y).a < 0.9:
+							morceau.set_pixel(x, y, Color(0, 0, 0, 0))
 			if terre:
 				for y in range(Q):
 					for x in range(Q):
@@ -246,4 +759,23 @@ static func _autotuile(c: Image, bloc: Vector2i, cellules: Dictionary, terre: bo
 							morceau.set_pixel(x, y, Color(0, 0, 0, 0))  # its own grass rim: the map's grass shows instead
 						else:
 							morceau.set_pixel(x, y, Color(p.r * TEINTE_TERRE.r, p.g * TEINTE_TERRE.g, p.b * TEINTE_TERRE.b, p.a))
-			c.blend_rect(morceau, Rect2i(0, 0, Q, Q), cel * T + Vector2i((coin % 2) * Q, (coin / 2) * Q))
+			c.blend_rect(morceau, Rect2i(0, 0, Q, Q), origine + cel * T + Vector2i((coin % 2) * Q, (coin / 2) * Q))
+
+
+## A fence all round a block of `taille` tiles at `origine` (pixels): it runs
+## through the middle of its ring of tiles
+static func _enclos(c: Image, origine: Vector2i, taille: Vector2i, nombre: int = 1 << 20) -> void:
+	# the ring, clockwise from the top-left corner: the first `nombre` posts
+	var anneau: Array = []
+	for x in range(taille.x):
+		anneau.append(Vector2i(x, 0))
+	for y in range(1, taille.y):
+		anneau.append(Vector2i(taille.x - 1, y))
+	for x in range(taille.x - 2, -1, -1):
+		anneau.append(Vector2i(x, taille.y - 1))
+	for y in range(taille.y - 2, 0, -1):
+		anneau.append(Vector2i(0, y))
+	var cellules: Dictionary = {}
+	for i in range(mini(nombre, anneau.size())):
+		cellules[anneau[i]] = true
+	_autotuile(c, CLOTURE, cellules, false, origine)

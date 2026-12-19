@@ -917,9 +917,11 @@ func _draw() -> void:
 		var stages: int = int(bd.get("build_stages", 5))
 		var mz: Texture2D = composer.get_building_stage_tex(bt, stages, get_screen_transform().get_scale().x)
 		if mz != null:
-			draw_texture_rect(mz, Rect2(float(bpos.x), float(bpos.y), float(bw), float(bh)), false, tint)
+			draw_texture_rect(mz, _au_pixel_ecran(Rect2(float(bpos.x), float(bpos.y), float(bw), float(bh))), false, tint)
 		elif btex != null:
-			draw_texture_rect_region(btex, Rect2(float(bpos.x), float(bpos.y), float(bw), float(bh)), Rect2(0.0, float(stages * bh), float(bw), float(bh)), tint)
+			var ch: float = float(btex.get_height()) / float(stages + 1)
+			var cw: float = float(btex.get_width()) / float(maxi(1, int(bd.get("anim_frames", 1))))
+			draw_texture_rect_region(btex, Rect2(float(bpos.x), float(bpos.y), float(bw), float(bh)), Rect2(0.0, float(stages) * ch, cw, ch), tint)
 		dessiner_cadre_placement(self, Rect2(float(bpos.x), float(bpos.y), float(bw), float(bh)), valid)
 
 	# 13. Selection box (Afficher_CadreSelection_Soldats: white = left, red = right)
@@ -962,16 +964,29 @@ func _draw_castle(cs: VendettaBuilding, font: Font) -> void:
 	draw_string(font, Vector2(float(cs.x), float(cs.y - 4)), fief.name, HORIZONTAL_ALIGNMENT_LEFT, -1, 11, Color(1.0, 0.92, 0.65))
 
 
+## A rect whose top-left corner falls on a whole screen pixel: an image
+## made at its on-screen size is then drawn 1:1 (half a pixel off, linear
+## filtering spread every edge over two pixels)
+func _au_pixel_ecran(r: Rect2) -> Rect2:
+	var t: Transform2D = get_screen_transform()
+	return Rect2(t.affine_inverse() * (t * r.position).round(), r.size)
+
+
 func _draw_house(h: VendettaBuilding, _font: Font) -> void:
 	var mz: Texture2D = composer.get_building_stage_tex(h.building_type, h.get_visual_state(), get_screen_transform().get_scale().x)
 	var btex: Texture2D = null if mz != null else composer.get_building_tex(h.building_type)
 	if mz != null:
-		draw_texture_rect(mz, Rect2(float(h.x), float(h.y), float(h.width), float(h.height)), false)
+		draw_texture_rect(mz, _au_pixel_ecran(Rect2(float(h.x), float(h.y), float(h.width), float(h.height))), false)
 	elif btex != null:
-		var state: int = h.get_visual_state()
-		var max_rows: int = maxi(1, int(btex.get_height()) / maxi(1, h.height))
-		state = clampi(state, 0, max_rows - 1)
-		draw_texture_rect_region(btex, Rect2(float(h.x), float(h.y), float(h.width), float(h.height)), Rect2(float(h.anim_frame * h.width), float(state * h.height), float(h.width), float(h.height)))
+		# the classic sheet's own cell size (a building's footprint may have
+		# grown since: the Palais), one row per stage, one column per frame
+		var bd: Dictionary = GameDB.buildings[h.building_type]
+		var rows: int = maxi(1, int(bd.get("build_stages", 0)) + 1)
+		var cols: int = maxi(1, int(bd.get("anim_frames", 1)))
+		var cw: float = float(btex.get_width()) / float(cols)
+		var ch: float = float(btex.get_height()) / float(rows)
+		var state: int = clampi(h.get_visual_state(), 0, rows - 1)
+		draw_texture_rect_region(btex, Rect2(float(h.x), float(h.y), float(h.width), float(h.height)), Rect2(float(h.anim_frame) * cw, float(state) * ch, cw, ch))
 	if h.effective_hp() < float(h.max_hp):
 		_draw_hp_bar(float(h.x), float(h.y + h.height + 1), float(h.width), 4.0, h.effective_hp(), float(h.max_hp))
 
