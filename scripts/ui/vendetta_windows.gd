@@ -48,6 +48,13 @@ const INV_COLS: int = 8
 const INV_GOLD_RECT := Rect2(120.0, 7.0, 158.0, 24.0)
 const HOUSE_INV_TOGGLE_RECT := Rect2(208.0, 194.0, 98.0, 22.0)
 
+const RES_ROWS: int = 11
+const RES_LIST_Y: float = 78.0
+const RES_ROW_H: float = 25.0
+const RES_SCROLL_UP_RECT := Rect2(294.0, 78.0, 12.0, 16.0)
+const RES_SCROLL_TRACK_RECT := Rect2(294.0, 96.0, 12.0, 238.0)
+const RES_SCROLL_DOWN_RECT := Rect2(294.0, 336.0, 12.0, 16.0)
+
 const COL_INK: Color = Color(0.06, 0.05, 0.04, 1.0)
 const COL_DARK_RED: Color = Color(0.55, 0.0, 0.0, 1.0)
 const COL_ORANGE: Color = Color(1.0, 0.5, 0.0, 1.0)
@@ -132,11 +139,42 @@ var _dragging_map_cam: bool = false
 var _live_drag_win_idx: int = -1
 var _live_drag_offset: Vector2 = Vector2.ZERO
 var _inv_hover_part: String = ""
+var _res_hover_part: String = ""
+var _res_hover_row: int = -1
+var _res_hover_col: int = -1
 var _boites: Dictionary = {}
 
 
+static func _is_modern_window(wi: int) -> bool:
+	return wi == 1 or wi == 4
+
+
 static func _btn_close_pos(wi: int) -> Vector2:
-	return Vector2(288.0, 7.0) if wi == 4 else Vector2(BTN_CLOSE_X, BTN_CLOSE_Y)
+	return Vector2(288.0, 7.0) if _is_modern_window(wi) else Vector2(BTN_CLOSE_X, BTN_CLOSE_Y)
+
+
+static func _res_bulk_rect(j: int) -> Rect2:
+	match j:
+		0: return Rect2(180.0, 46.0, 38.0, 20.0)
+		1: return Rect2(221.0, 46.0, 38.0, 20.0)
+		_: return Rect2(262.0, 46.0, 42.0, 20.0)
+
+
+static func _res_eat_rect(row: int) -> Rect2:
+	return Rect2(176.0, RES_LIST_Y + float(row) * RES_ROW_H + 1.5, 22.0, 21.0)
+
+
+static func _res_row_btn_rect(row: int, j: int) -> Rect2:
+	var xs: Array[float] = [202.0, 230.0, 258.0]
+	var ws: Array[float] = [26.0, 26.0, 31.0]
+	return Rect2(xs[j], RES_LIST_Y + float(row) * RES_ROW_H + 1.5, ws[j], 21.0)
+
+
+static func _res_scroll_from_y(ly: float, max_sc: int) -> int:
+	if max_sc <= 0:
+		return 0
+	var frac: float = clampf((ly - RES_SCROLL_TRACK_RECT.position.y) / maxf(1.0, RES_SCROLL_TRACK_RECT.size.y), 0.0, 1.0)
+	return clampi(int(round(frac * float(max_sc))), 0, max_sc)
 
 
 static func _inv_grid_slot_pos(si: int) -> Vector2:
@@ -291,6 +329,7 @@ func close_all() -> void:
 		ij.fermer_toutes_les_fenetres()
 	dragging_win_idx = -1
 	_live_drag_win_idx = -1
+	_dragging_scrollbar_win = -1
 
 
 func is_window_visible(win_idx: int) -> bool:
@@ -367,6 +406,13 @@ func handle_mouse_motion(mpos: Vector2) -> void:
 			)
 		else:
 			_live_drag_win_idx = -1
+	if _dragging_scrollbar_win == 1:
+		if is_window_visible(1):
+			var max_sc: int = maxi(0, GameDB.resources.size() - RES_ROWS)
+			scroll_res = _res_scroll_from_y(mpos.y - win_pos[1].y, max_sc)
+			scroll_castle_res = scroll_res
+		else:
+			_dragging_scrollbar_win = -1
 	if _dragging_map_cam and is_window_visible(6):
 		_pan_from_map_pos(mpos - win_pos[6])
 
@@ -473,7 +519,7 @@ func handle_mouse_button(mpos: Vector2, btn: int, pressed: bool, ctrl: bool, shi
 				toggle_info_button(8 if wi == 7 else wi)
 				sim.sfx_requested.emit(GameDB.get_click_sound())
 			return {"consumed": true, "action": ""}
-		if wi != 4 and Rect2(BTN_MOVE_X, BTN_MOVE_Y, 24.0, 24.0).has_point(lp):
+		if not _is_modern_window(wi) and Rect2(BTN_MOVE_X, BTN_MOVE_Y, 24.0, 24.0).has_point(lp):
 			if btn == MOUSE_BUTTON_LEFT:
 				dragging_win_idx = wi
 			elif btn == MOUSE_BUTTON_RIGHT:
@@ -596,35 +642,48 @@ func _bouton_fabriquer_actif(p: VendettaCharacter, h: VendettaBuilding, i: int) 
 func _click_win_resources(lp: Vector2, btn: int, _ctrl: bool, p: VendettaCharacter) -> void:
 	var gauche: bool = btn == MOUSE_BUTTON_LEFT
 	var droit: bool = btn == MOUSE_BUTTON_RIGHT
-	# Gold box (32, 54, 100x24) -> LMB take 100, RMB take all
-	if Rect2(32.0, 54.0, 100.0, 24.0).has_point(lp):
+	# Gold pill -> LMB take 100, RMB take all
+	if INV_GOLD_RECT.has_point(lp):
 		ij.bouton_argent_prendre(gauche, droit)
 		return
 	# Own house: gold deposit; elsewhere: the three "all resources" buttons
 	for j in range(3):
-		if Rect2(216.0 + float(j * 24), 48.0, 24.0, 24.0).has_point(lp):
+		if _res_bulk_rect(j).has_point(lp):
 			if p.in_own_house and not _occupied_is_market(p):
 				if gauche:
 					ij.bouton_transfert_argent_perso(j)
 			elif gauche or droit:
 				ij.bouton_commerce_global(j, droit)
 			return
-	var max_sc: int = maxi(0, GameDB.resources.size() - 11)
-	scroll_res = _click_scrollbar(lp, btn, scroll_res, max_sc)
-	scroll_castle_res = scroll_res
+	var max_sc: int = maxi(0, GameDB.resources.size() - RES_ROWS)
+	if max_sc > 0:
+		if RES_SCROLL_UP_RECT.has_point(lp):
+			if gauche:
+				scroll_res = maxi(0, scroll_res - 1)
+				scroll_castle_res = scroll_res
+			return
+		if RES_SCROLL_DOWN_RECT.has_point(lp):
+			if gauche:
+				scroll_res = mini(max_sc, scroll_res + 1)
+				scroll_castle_res = scroll_res
+			return
+		if RES_SCROLL_TRACK_RECT.has_point(lp):
+			if gauche:
+				scroll_res = _res_scroll_from_y(lp.y, max_sc)
+				scroll_castle_res = scroll_res
+				_dragging_scrollbar_win = 1
+			return
 	var sm: VendettaBuilding = sim.get_house(p.id)
-	var shop_res: int = int(GameDB.buildings[sm.building_type].get("crafted_resource", -1)) if p.in_own_house and sm.is_shop and sm.max_stock > 0.0 and sm.building_type >= 0 else -1
-	for row in range(11):
+	var shop_res: int = int(GameDB.buildings[sm.building_type].get("crafted_resource", -1)) if p.in_own_house and sm != null and sm.is_shop and sm.max_stock > 0.0 and sm.building_type >= 0 else -1
+	for row in range(RES_ROWS):
 		var r_idx: int = row + scroll_res
 		if r_idx >= GameDB.resources.size(): break
-		var ry: float = 88.0 + float(row * 24)
-		# Eat button (184, ry-6, 24x24) for edible resources
-		if bool(GameDB.resources[r_idx].get("edible", false)) and Rect2(32.0 + 152.0, ry - 6.0, 24.0, 24.0).has_point(lp):
+		if bool(GameDB.resources[r_idx].get("edible", false)) and _res_eat_rect(row).has_point(lp):
 			if gauche:
 				ij.bouton_manger(r_idx)
 			return
 		for j in range(3):
-			if Rect2(32.0 + 184.0 + float(j * 24), ry - 6.0, 24.0, 24.0).has_point(lp):
+			if _res_row_btn_rect(row, j).has_point(lp):
 				if shop_res == r_idx:
 					# BoutonsTransfertStockPerso cover the trade buttons of the product row
 					if gauche:
@@ -632,6 +691,12 @@ func _click_win_resources(lp: Vector2, btn: int, _ctrl: bool, p: VendettaCharact
 				elif gauche or droit:
 					ij.bouton_commerce_perso(r_idx, j, droit)
 				return
+	if gauche:
+		_live_drag_win_idx = 1
+		_live_drag_offset = lp
+	elif droit and lp.y < 38.0:
+		win_pos[1] = DEFAULT_POS[1]
+		clamp_to_viewport()
 
 
 func _occupied_is_market(p: VendettaCharacter) -> bool:
@@ -694,7 +759,7 @@ func position_element(nom: String, a: int, b: int) -> Vector2i:
 		"manger":
 			var r: int = _ressource_mangeable(a)
 			var ligne: int = r - scroll_res
-			return Vector2i(win_pos[1] + Vector2(32.0 + 152.0, 88.0 + float(ligne * 24) - 6.0))
+			return Vector2i(win_pos[1] + _res_eat_rect(ligne).position)
 		"transfert_stock_maison":
 			return Vector2i(win_pos[0] + Vector2(216.0 + float(a * 24), 132.0))
 		"fabriquer":
@@ -702,6 +767,9 @@ func position_element(nom: String, a: int, b: int) -> Vector2i:
 		"objets_maison":
 			return Vector2i(win_pos[0] + Vector2(32.0 + 136.0, 160.0 + float((a - scroll_craft) * 24) - 6.0))
 		"defilement":
+			if a == 1:
+				var sp: Vector2 = RES_SCROLL_UP_RECT.position if b == 0 else (RES_SCROLL_DOWN_RECT.position if b == 1 else RES_SCROLL_TRACK_RECT.position)
+				return Vector2i(win_pos[1] + sp)
 			var y: float = SCROLL_UP_Y if b == 0 else (SCROLL_DOWN_Y if b == 1 else SCROLL_TRACK_Y)
 			return Vector2i(win_pos[clampi(a, 0, win_pos.size() - 1)] + Vector2(SCROLL_X, y))
 		"inventaire":
@@ -804,6 +872,9 @@ func update_hover(mpos: Vector2, alt: bool, shift: bool) -> String:
 	hovered_house_slot = -1
 	confirm_hover = -1
 	_inv_hover_part = ""
+	_res_hover_part = ""
+	_res_hover_row = -1
+	_res_hover_col = -1
 	current_tooltip = ""
 
 	if _live_drag_win_idx >= 0:
@@ -836,9 +907,11 @@ func update_hover(mpos: Vector2, alt: bool, shift: bool) -> String:
 		if Rect2(_btn_close_pos(wi), Vector2(24.0, 24.0)).has_point(lp):
 			if wi == 4:
 				_inv_hover_part = "close"
+			elif wi == 1:
+				_res_hover_part = "close"
 			current_tooltip = GameDB.tr_fen("BoutonFermerEtiquette", "Fermer (espace)")
 			return current_tooltip
-		if wi != 4 and Rect2(BTN_MOVE_X, BTN_MOVE_Y, 24.0, 24.0).has_point(lp):
+		if not _is_modern_window(wi) and Rect2(BTN_MOVE_X, BTN_MOVE_Y, 24.0, 24.0).has_point(lp):
 			current_tooltip = GameDB.tr_fen("BoutonDeplacerEtiquette", "Déplacer fenêtre")
 			return current_tooltip
 		match wi:
@@ -964,26 +1037,50 @@ func info_bulle_commerce(r: int, j: int, achat: bool, p: VendettaCharacter) -> S
 
 
 func _hover_win_resources(lp: Vector2, p: VendettaCharacter) -> String:
-	if Rect2(32.0, 54.0, 100.0, 24.0).has_point(lp):
+	if INV_GOLD_RECT.has_point(lp):
+		_res_hover_part = "gold"
 		return GameDB.tr_fen("ArgentBoutonsPrendreEtiquette", "Prendre Argent")
 	var m_cible: VendettaBuilding = sim.get_house(p.target_house_id)
 	var in_trade: bool = p.in_own_castle or p.in_other_castle or (m_cible != null and m_cible.is_market)
 	for j in range(3):
-		if Rect2(216.0 + float(j * 24), 48.0, 24.0, 24.0).has_point(lp):
+		if _res_bulk_rect(j).has_point(lp):
+			_res_hover_part = "bulk"
+			_res_hover_col = j
 			if p.in_own_house and not _occupied_is_market(p):
 				return GameDB.tr_fen("BoutonTransferArgentPerso%dEtiquette" % (j + 1), "Déposer argent")
 			var base_i: int = (3 - j) if in_trade else (6 - j)
 			return GameDB.tr_fen("BoutonsRessourcesTotalEtiquette%d" % base_i, "")
-	for row in range(11):
+	if GameDB.resources.size() > RES_ROWS:
+		if RES_SCROLL_UP_RECT.has_point(lp):
+			_res_hover_part = "scroll_up"
+			return ""
+		if RES_SCROLL_DOWN_RECT.has_point(lp):
+			_res_hover_part = "scroll_down"
+			return ""
+		if RES_SCROLL_TRACK_RECT.has_point(lp):
+			_res_hover_part = "scroll_track"
+			return ""
+	var sm: VendettaBuilding = sim.get_house(p.id)
+	var shop_res: int = int(GameDB.buildings[sm.building_type].get("crafted_resource", -1)) if p.in_own_house and sm != null and sm.is_shop and sm.max_stock > 0.0 and sm.building_type >= 0 else -1
+	for row in range(RES_ROWS):
 		var r_idx: int = row + scroll_res
 		if r_idx >= GameDB.resources.size(): break
-		var ry: float = 88.0 + float(row * 24)
-		if bool(GameDB.resources[r_idx].get("edible", false)) and Rect2(32.0 + 152.0, ry - 6.0, 24.0, 24.0).has_point(lp):
+		var ry: float = RES_LIST_Y + float(row) * RES_ROW_H
+		if lp.y >= ry and lp.y < ry + RES_ROW_H and lp.x >= 12.0 and lp.x <= 292.0:
+			_res_hover_row = row
+		if bool(GameDB.resources[r_idx].get("edible", false)) and _res_eat_rect(row).has_point(lp):
+			_res_hover_part = "eat"
 			var rd: Dictionary = GameDB.resources[r_idx]
 			return "%s (%s)%s" % [str(rd.get("name", "")), GameDB.tr_ui("EtiquetteMangeable", "Manger"), gains_ressource(rd)]
 		for j in range(3):
-			if Rect2(32.0 + 184.0 + float(j * 24), ry - 6.0, 24.0, 24.0).has_point(lp):
+			if _res_row_btn_rect(row, j).has_point(lp):
+				_res_hover_part = "row_btn"
+				_res_hover_col = j
+				if p.in_own_house and shop_res == r_idx:
+					return GameDB.tr_fen("BoutonTransferStockPerso%dEtiquette" % (j + 1), "Déposer stock")
 				return info_bulle_commerce(r_idx, j, false, p)
+	if lp.y < 38.0:
+		_res_hover_part = "header"
 	return ""
 
 
@@ -1322,39 +1419,169 @@ func _can_afford_craft(p: VendettaCharacter, o: Dictionary) -> bool:
 
 
 func _draw_win_resources(canvas: CanvasItem, font: Font, wp: Vector2, p: VendettaCharacter) -> void:
-	if _tex_defaut != null: canvas.draw_texture(_tex_defaut, wp)
 	var m_cible: VendettaBuilding = sim.get_house(p.target_house_id)
 	var in_trade: bool = p.in_own_castle or p.in_other_castle or (m_cible != null and m_cible.is_market)
+	var in_own_non_market: bool = p.in_own_house and not _occupied_is_market(p)
+	var en: bool = GameDB.lang_idx == 1
+	var is_live_drag: bool = _live_drag_win_idx == 1
+
+	# 1. Outer dark-slate & gold frame with soft drop shadow
+	_boite(canvas, Rect2(wp + Vector2(2.0, 3.0), Vector2(WIN_W, WIN_H)), Color(0.0, 0.0, 0.0, 0.35), Color.TRANSPARENT, 7)
+	_boite(canvas, Rect2(wp, Vector2(WIN_W, WIN_H)), Color(ThemeFactory.COL_PANEL, 0.94), ThemeFactory.COL_GOLD if is_live_drag else Color(ThemeFactory.COL_GOLD_DIM, 0.95), 6)
+
+	# 2. Header band: title, gold pill & close button (drag anywhere empty to move)
+	var header_bg: Color = Color(0.10, 0.11, 0.17, 0.92) if (is_live_drag or _res_hover_part == "header") else Color(0.06, 0.07, 0.11, 0.85)
+	_boite(canvas, Rect2(wp + Vector2(1.0, 1.0), Vector2(WIN_W - 2.0, 37.0)), header_bg, Color.TRANSPARENT, 5)
+	canvas.draw_line(wp + Vector2(8.0, 38.0), wp + Vector2(WIN_W - 8.0, 38.0), Color(ThemeFactory.COL_GOLD_DIM, 0.55), 1.0)
 	var title: String = GameDB.tr_iface("TitreFenetreVente", "Vendre") if in_trade else GameDB.tr_iface("TitreFenetreRessources", "Ressources")
-	_draw_chrome(canvas, font, wp, title)
+	_texte_ombre(canvas, font, wp + Vector2(12.0, 24.0), title, HORIZONTAL_ALIGNMENT_LEFT, 102.0, 13, ThemeFactory.COL_GOLD)
 
-	canvas.draw_string(font, wp + Vector2(32.0, 66.0), "%s : %d" % [GameDB.tr_ui("EtiquetteArgent", "Argent"), int(floor(p.gold))], HORIZONTAL_ALIGNMENT_LEFT, 160, 11, COL_INK)
+	var gold_rect := Rect2(wp + INV_GOLD_RECT.position, INV_GOLD_RECT.size)
+	var gold_hov: bool = _res_hover_part == "gold"
+	_boite(canvas, gold_rect, Color(0.04, 0.05, 0.08, 0.92), ThemeFactory.COL_GOLD if gold_hov else Color(ThemeFactory.COL_GOLD_DIM, 0.6), 4)
+	if _tex_gold != null:
+		_draw_inv_item_icon(canvas, _tex_gold, Rect2(gold_rect.position + Vector2(6.0, 5.0), Vector2(14.0, 14.0)))
+	_texte_ombre(canvas, font, gold_rect.position + Vector2(24.0, 16.0), "%s : %d" % [GameDB.tr_ui("EtiquetteArgent", "Argent"), int(floor(p.gold))], HORIZONTAL_ALIGNMENT_LEFT, 128.0, 11, Color(1.0, 0.94, 0.72) if gold_hov else Color(0.96, 0.86, 0.56))
+	_draw_modern_close_btn(canvas, Rect2(wp + _btn_close_pos(1), Vector2(24.0, 24.0)), _res_hover_part == "close")
+
+	# 3. Bulk action sub-bar (own-house gold deposit, bulk sell, or bulk take)
+	_boite(canvas, Rect2(wp + Vector2(10.0, 43.0), Vector2(300.0, 26.0)), Color(0.06, 0.07, 0.11, 0.78), Color(ThemeFactory.COL_GOLD_DIM, 0.35), 4)
+	var bulk_lbl: String
+	var bulk_lbl_col: Color
+	var bulk_btns: Array[String]
+	var warm_bulk: bool = in_own_non_market or in_trade
+	if in_own_non_market:
+		bulk_lbl = "Deposit gold:" if en else "Déposer argent :"
+		bulk_lbl_col = Color(0.96, 0.82, 0.44)
+		bulk_btns = ["1", "5", "MAX"]
+	elif in_trade:
+		bulk_lbl = "Sell all:" if en else "Vendre tout :"
+		bulk_lbl_col = Color(0.96, 0.82, 0.44)
+		bulk_btns = [">20", "I&C", "All" if en else "Tout"]
+	else:
+		bulk_lbl = "Take all:" if en else "Prendre tout :"
+		bulk_lbl_col = ThemeFactory.COL_TEXT_DIM
+		bulk_btns = [">20", "I&C", "All" if en else "Tout"]
+	_texte_ombre(canvas, font, wp + Vector2(16.0, 60.0), bulk_lbl, HORIZONTAL_ALIGNMENT_LEFT, 160.0, 10, bulk_lbl_col)
 	for j in range(3):
-		if p.in_own_house and not _occupied_is_market(p):
-			_draw_sprite(canvas, _tex_transfert, wp + Vector2(216.0 + float(j * 24), 48.0), 3 + j, 0, 24, 24)
-		else:
-			_draw_sprite(canvas, _tex_commerce, wp + Vector2(216.0 + float(j * 24), 48.0), 6 + j, 0 if p.alive else 1, 24, 24)
+		var br_rel: Rect2 = _res_bulk_rect(j)
+		var br := Rect2(wp + br_rel.position, br_rel.size)
+		var b_hov: bool = _res_hover_part == "bulk" and _res_hover_col == j
+		var b_bg: Color = (Color(0.26, 0.20, 0.10, 0.96) if warm_bulk else Color(0.18, 0.20, 0.28, 0.96)) if b_hov else (Color(0.16, 0.12, 0.06, 0.92) if warm_bulk else Color(0.09, 0.10, 0.15, 0.92))
+		var b_border: Color = ThemeFactory.COL_GOLD if b_hov else (Color(0.84, 0.66, 0.28, 0.72) if warm_bulk else Color(0.32, 0.34, 0.44, 0.8))
+		var b_fg: Color = Color(1.0, 0.94, 0.74) if (b_hov or warm_bulk) else ThemeFactory.COL_TEXT
+		_boite(canvas, br, b_bg, b_border, 3)
+		_texte_ombre(canvas, font, br.position + Vector2(0.0, 14.0), bulk_btns[j], HORIZONTAL_ALIGNMENT_CENTER, br.size.x, 10, b_fg)
 
+	# 4. Resource list well (11 visible rows)
+	_boite(canvas, Rect2(wp + Vector2(10.0, 73.0), Vector2(300.0, 286.0)), Color(0.06, 0.07, 0.11, 0.72), Color(ThemeFactory.COL_GOLD_DIM, 0.35), 5)
 	var h: VendettaBuilding = sim.get_house(p.id) if p.in_own_house else null
-	var shop_res: int = int(GameDB.buildings[h.building_type].get("crafted_resource", -1)) if h != null and h.is_shop and h.building_type >= 0 else -1
-	for row in range(11):
+	var shop_res: int = int(GameDB.buildings[h.building_type].get("crafted_resource", -1)) if h != null and h.is_shop and h.max_stock > 0.0 and h.building_type >= 0 else -1
+	var row_labels: Array[String] = ["1", "5", "MAX"]
+	for row in range(RES_ROWS):
 		var ri: int = row + scroll_res
 		if ri >= GameDB.resources.size(): break
 		var rd: Dictionary = GameDB.resources[ri]
-		var ry: float = 88.0 + float(row * 24)
-		var lbl: String = ("%s : %d" % [GameDB.tr_ui("EtiquettePrix", "Prix"), int(rd.get("sell_price", 1))]) if in_trade else (str(rd.get("name", "")) + " :")
-		canvas.draw_string(font, wp + Vector2(32.0, ry + 12.0), lbl, HORIZONTAL_ALIGNMENT_LEFT, 72, 11, COL_INK)
-		_draw_res_icon(canvas, wp + Vector2(104.0, ry - 6.0), ri)
-		canvas.draw_string(font, wp + Vector2(136.0, ry + 12.0), "%d/%d" % [int(p.get_resource(ri)), int(p.max_resources(ri))], HORIZONTAL_ALIGNMENT_LEFT, 48, 10, COL_INK)
-		canvas.draw_line(wp + Vector2(32.0, ry + 18.0), wp + Vector2(248.0, ry + 18.0), COL_INK, 1.0)
+		var ry: float = RES_LIST_Y + float(row) * RES_ROW_H
+		var cur_q: float = p.get_resource(ri)
+		var max_q: float = maxf(1.0, p.max_resources(ri))
+		var sel_q: float = float(p.selected_resources.get(ri, 0.0))
+		var is_shop_row: bool = p.in_own_house and shop_res == ri
+		var is_row_hov: bool = _res_hover_row == row
+
+		var row_r := Rect2(wp + Vector2(13.0, ry), Vector2(278.0, RES_ROW_H - 1.0))
+		if is_shop_row or sel_q > 0.0:
+			_boite(canvas, row_r, Color(0.24, 0.18, 0.08, 0.55) if not is_row_hov else Color(0.30, 0.22, 0.10, 0.72), Color(0.84, 0.66, 0.28, 0.35), 3)
+		elif is_row_hov:
+			_boite(canvas, row_r, Color(0.16, 0.18, 0.26, 0.60), Color.TRANSPARENT, 3)
+		elif row % 2 == 1:
+			_boite(canvas, row_r, Color(1.0, 1.0, 1.0, 0.025), Color.TRANSPARENT, 3)
+
+		# Icon
+		_draw_inv_item_icon(canvas, composer.get_resource_icon(ri), Rect2(wp + Vector2(16.0, ry + 3.0), Vector2(18.0, 18.0)))
+
+		# Name (normal) or sell price (trade)
+		var lbl: String = ("%s : %d" % [GameDB.tr_ui("EtiquettePrix", "Prix"), int(rd.get("sell_price", 1))]) if in_trade else str(rd.get("name", ""))
+		var lbl_col: Color = Color(0.96, 0.82, 0.44) if in_trade else (ThemeFactory.COL_TEXT if cur_q >= 1.0 else ThemeFactory.COL_TEXT_DIM)
+		_texte_ombre(canvas, font, wp + Vector2(37.0, ry + 15.0), lbl, HORIZONTAL_ALIGNMENT_LEFT, 84.0, 10, lbl_col)
+
+		# Quantity + mini capacity bar
+		var ratio: float = clampf(cur_q / max_q, 0.0, 1.0)
+		var is_full: bool = cur_q >= max_q
+		var qty_col: Color = Color(0.68, 0.90, 0.52) if is_full else (Color(1.0, 0.96, 0.86) if cur_q >= 1.0 else ThemeFactory.COL_TEXT_DIM)
+		_texte_ombre(canvas, font, wp + Vector2(123.0, ry + 14.0), "%d/%d" % [int(cur_q), int(max_q)], HORIZONTAL_ALIGNMENT_RIGHT, 50.0, 10, qty_col)
+		var bar_r := Rect2(wp + Vector2(123.0, ry + 17.5), Vector2(50.0, 3.0))
+		_boite(canvas, bar_r, Color(0.03, 0.03, 0.05, 0.9), Color.TRANSPARENT, 1)
+		if ratio > 0.0:
+			var bar_col: Color = Color(0.55, 0.78, 0.40) if is_full else Color(0.92, 0.74, 0.30)
+			_boite(canvas, Rect2(bar_r.position, Vector2(maxf(2.0, bar_r.size.x * ratio), bar_r.size.y)), bar_col, Color.TRANSPARENT, 1)
+
+		# Eat button (edible resources only)
 		if bool(rd.get("edible", false)):
-			_draw_sprite(canvas, _tex_action, wp + Vector2(184.0, ry - 6.0), 0, 0 if p.alive else 1, 24, 24)
+			var er_rel: Rect2 = _res_eat_rect(row)
+			var er := Rect2(wp + er_rel.position, er_rel.size)
+			var e_hov: bool = _res_hover_part == "eat" and _res_hover_row == row
+			var e_bg: Color = Color(0.18, 0.24, 0.14, 0.96) if e_hov else Color(0.09, 0.11, 0.15, 0.92)
+			var e_border: Color = Color(0.68, 0.88, 0.48, 0.95) if e_hov else Color(0.32, 0.38, 0.30, 0.80)
+			_boite(canvas, er, e_bg, e_border, 3)
+			if _tex_action != null:
+				var e_src_y: float = 2.0 if p.alive else 26.0
+				canvas.draw_texture_rect_region(_tex_action, Rect2(er.position + Vector2(3.5, 3.0), Vector2(15.0, 15.0)), Rect2(2.0, e_src_y, 20.0, 20.0))
+
+		# 3 per-row action pills (1, 5, MAX)
+		var active_row: bool = p.alive and (cur_q >= 1.0 or sel_q > 0.0)
 		for j in range(3):
-			if p.in_own_house and shop_res == ri:
-				_draw_sprite(canvas, _tex_transfert, wp + Vector2(216.0 + float(j * 24), ry - 6.0), 3 + j, 0, 24, 24)
+			var rr_rel: Rect2 = _res_row_btn_rect(row, j)
+			var rr := Rect2(wp + rr_rel.position, rr_rel.size)
+			var r_hov: bool = _res_hover_part == "row_btn" and _res_hover_row == row and _res_hover_col == j
+			var r_bg: Color
+			var r_border: Color
+			var r_fg: Color
+			if is_shop_row:
+				r_bg = Color(0.28, 0.21, 0.10, 0.96) if r_hov else Color(0.18, 0.13, 0.06, 0.92)
+				r_border = ThemeFactory.COL_GOLD if r_hov else Color(0.84, 0.66, 0.28, 0.78)
+				r_fg = Color(1.0, 0.94, 0.74) if active_row else Color(0.68, 0.60, 0.42)
+			elif in_trade:
+				r_bg = Color(0.24, 0.19, 0.10, 0.96) if r_hov else Color(0.12, 0.11, 0.10, 0.92)
+				r_border = ThemeFactory.COL_GOLD if r_hov else Color(ThemeFactory.COL_GOLD_DIM, 0.70)
+				r_fg = Color(1.0, 0.92, 0.66) if active_row else Color(0.55, 0.52, 0.45)
 			else:
-				_draw_sprite(canvas, _tex_commerce, wp + Vector2(216.0 + float(j * 24), ry - 6.0), j + (3 if in_trade else 0), 0 if p.alive else 1, 24, 24)
-	_draw_scrollbar(canvas, wp, scroll_res, maxi(0, GameDB.resources.size() - 11))
+				r_bg = Color(0.18, 0.20, 0.28, 0.96) if r_hov else Color(0.08, 0.09, 0.14, 0.92)
+				r_border = ThemeFactory.COL_GOLD if r_hov else Color(0.28, 0.30, 0.40, 0.80)
+				r_fg = ThemeFactory.COL_TEXT if active_row else Color(0.46, 0.48, 0.54)
+			_boite(canvas, rr, r_bg, r_border, 3)
+			_texte_ombre(canvas, font, rr.position + Vector2(0.0, 14.0), row_labels[j], HORIZONTAL_ALIGNMENT_CENTER, rr.size.x, 9, r_fg)
+
+	# 5. Modern rounded scrollbar
+	_draw_modern_scrollbar(canvas, wp, scroll_res, GameDB.resources.size(), RES_ROWS, _dragging_scrollbar_win == 1)
+
+
+func _draw_modern_scrollbar(canvas: CanvasItem, wp: Vector2, cur: int, total: int, page_rows: int, dragging: bool) -> void:
+	var max_sc: int = maxi(0, total - page_rows)
+	if max_sc <= 0:
+		return
+	var up_r := Rect2(wp + RES_SCROLL_UP_RECT.position, RES_SCROLL_UP_RECT.size)
+	var tr_r := Rect2(wp + RES_SCROLL_TRACK_RECT.position, RES_SCROLL_TRACK_RECT.size)
+	var dn_r := Rect2(wp + RES_SCROLL_DOWN_RECT.position, RES_SCROLL_DOWN_RECT.size)
+	var up_hov: bool = _res_hover_part == "scroll_up"
+	var dn_hov: bool = _res_hover_part == "scroll_down"
+	var tr_hov: bool = dragging or _res_hover_part == "scroll_track"
+
+	_boite(canvas, up_r, Color(0.18, 0.20, 0.28, 0.96) if up_hov else Color(0.09, 0.10, 0.15, 0.90), ThemeFactory.COL_GOLD if up_hov else Color(ThemeFactory.COL_GOLD_DIM, 0.45), 3)
+	_boite(canvas, dn_r, Color(0.18, 0.20, 0.28, 0.96) if dn_hov else Color(0.09, 0.10, 0.15, 0.90), ThemeFactory.COL_GOLD if dn_hov else Color(ThemeFactory.COL_GOLD_DIM, 0.45), 3)
+	var up_c: Vector2 = up_r.get_center()
+	var dn_c: Vector2 = dn_r.get_center()
+	var uc: Color = ThemeFactory.COL_GOLD if up_hov else ThemeFactory.COL_TEXT_DIM
+	var dc: Color = ThemeFactory.COL_GOLD if dn_hov else ThemeFactory.COL_TEXT_DIM
+	canvas.draw_polygon(PackedVector2Array([up_c + Vector2(0.0, -3.0), up_c + Vector2(-3.5, 2.5), up_c + Vector2(3.5, 2.5)]), PackedColorArray([uc, uc, uc]))
+	canvas.draw_polygon(PackedVector2Array([dn_c + Vector2(0.0, 3.0), dn_c + Vector2(-3.5, -2.5), dn_c + Vector2(3.5, -2.5)]), PackedColorArray([dc, dc, dc]))
+
+	_boite(canvas, tr_r, Color(0.04, 0.05, 0.08, 0.90), Color(ThemeFactory.COL_GOLD_DIM, 0.30), 3)
+	var thumb_h: float = maxf(24.0, tr_r.size.y * float(page_rows) / float(maxi(1, total)))
+	var frac: float = clampf(float(cur) / float(max_sc), 0.0, 1.0)
+	var thumb_y: float = tr_r.position.y + (tr_r.size.y - thumb_h) * frac
+	var thumb_r := Rect2(tr_r.position.x + 1.0, thumb_y, tr_r.size.x - 2.0, thumb_h)
+	_boite(canvas, thumb_r, Color(0.84, 0.69, 0.30, 0.85) if tr_hov else Color(0.45, 0.39, 0.24, 0.85), ThemeFactory.COL_GOLD if tr_hov else Color(ThemeFactory.COL_GOLD_DIM, 0.70), 3)
 
 
 func _draw_win_character(canvas: CanvasItem, font: Font, wp: Vector2, p: VendettaCharacter) -> void:
@@ -1501,7 +1728,7 @@ func _draw_inv_item_icon(canvas: CanvasItem, tex: Texture2D, box: Rect2, mod: Co
 	canvas.draw_texture_rect(tex, Rect2(box.position + (box.size - sz) * 0.5, sz), false, mod)
 
 
-func _draw_inv_close_btn(canvas: CanvasItem, r: Rect2, hovered: bool) -> void:
+func _draw_modern_close_btn(canvas: CanvasItem, r: Rect2, hovered: bool) -> void:
 	var bg: Color = Color(0.24, 0.14, 0.14, 0.96) if hovered else Color(0.11, 0.12, 0.18, 0.92)
 	var border: Color = Color(0.95, 0.45, 0.38, 0.95) if hovered else Color(ThemeFactory.COL_GOLD_DIM, 0.65)
 	_boite(canvas, r, bg, border, 4)
@@ -1630,7 +1857,7 @@ func _draw_win_inventory(canvas: CanvasItem, font: Font, wp: Vector2, p: Vendett
 		_draw_inv_item_icon(canvas, _tex_gold, Rect2(gold_rect.position + Vector2(6.0, 5.0), Vector2(14.0, 14.0)))
 	_texte_ombre(canvas, font, gold_rect.position + Vector2(24.0, 16.0), "%s : %d" % [GameDB.tr_ui("EtiquetteArgent", "Argent"), int(floor(p.gold))], HORIZONTAL_ALIGNMENT_LEFT, 128.0, 11, Color(1.0, 0.94, 0.72) if gold_hov else Color(0.96, 0.86, 0.56))
 
-	_draw_inv_close_btn(canvas, Rect2(wp + _btn_close_pos(4), Vector2(24.0, 24.0)), _inv_hover_part == "close")
+	_draw_modern_close_btn(canvas, Rect2(wp + _btn_close_pos(4), Vector2(24.0, 24.0)), _inv_hover_part == "close")
 
 	# 3. Equipment stage with subtle silhouette
 	_boite(canvas, Rect2(wp + Vector2(14.0, 44.0), Vector2(292.0, 146.0)), Color(0.06, 0.07, 0.11, 0.72), Color(ThemeFactory.COL_GOLD_DIM, 0.35), 5)

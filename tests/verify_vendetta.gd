@@ -2027,6 +2027,161 @@ func _test_scenes_instantiation() -> void:
 		if hi != null and not hi.house_inventory.is_empty():
 			hi.house_inventory[0] = sauve_hinv0
 		vhud.windows.win_pos[4] = sauve_wp4
+
+		# Resources window (win_idx = 1): rendering, tooltips, scrollbar drag, live drag & position_element
+		var pr: VendettaCharacter = gw_inst.sim.get_player()
+		var hr: VendettaBuilding = gw_inst.sim.get_house(pr.id)
+		var rs_saved_p := {
+			"alive": pr.alive,
+			"in_own_house": pr.in_own_house,
+			"in_own_castle": pr.in_own_castle,
+			"in_other_castle": pr.in_other_castle,
+			"in_other_house": pr.in_other_house,
+			"resources": pr.resources.duplicate(),
+			"selected_resources": pr.selected_resources.duplicate(),
+		}
+		var rs_saved_h := {
+			"building_type": hr.building_type if hr != null else 0,
+			"is_shop": hr.is_shop if hr != null else false,
+			"max_stock": hr.max_stock if hr != null else 0.0,
+			"is_market": hr.is_market if hr != null else false,
+		}
+		var rs_saved_infos: Array[bool] = vhud.ij.boutons_infos.duplicate()
+		var rs_saved_wp1: Vector2 = vhud.windows.win_pos[1]
+		var rs_saved_sc: Array[int] = [vhud.windows.scroll_res, vhud.windows.scroll_castle_res]
+
+		var shop_bt: int = -1
+		var shop_res: int = -1
+		for bi in range(GameDB.buildings.size()):
+			var rf: int = int(GameDB.buildings[bi].get("crafted_resource", -1))
+			if rf >= 0 and bool(GameDB.buildings[bi].get("is_shop", false)) and float(GameDB.buildings[bi].get("max_stock", 0.0)) > 0.0:
+				shop_bt = bi
+				shop_res = rf
+				break
+		pr.alive = true
+		pr.in_own_house = false
+		pr.in_own_castle = false
+		pr.in_other_castle = false
+		pr.in_other_house = false
+		if GameDB.resources.size() > 0:
+			pr.resources[0] = 3.0
+			pr.selected_resources[0] = 1.0
+		var res_dessine := [0]
+		var dessiner_res := func() -> void:
+			vhud.windows.scroll_res = 0
+			pr.in_own_castle = false
+			pr.in_own_house = false
+			vhud.windows._draw_win_resources(vhud, ThemeDB.fallback_font, Vector2.ZERO, pr)
+			pr.in_own_castle = true
+			vhud.windows._draw_win_resources(vhud, ThemeDB.fallback_font, Vector2.ZERO, pr)
+			pr.in_own_castle = false
+			if hr != null and shop_bt >= 0:
+				pr.in_own_house = true
+				hr.building_type = shop_bt
+				hr.is_shop = true
+				hr.is_market = false
+				hr.max_stock = 40.0
+				vhud.windows._draw_win_resources(vhud, ThemeDB.fallback_font, Vector2.ZERO, pr)
+			res_dessine[0] += 1
+		vhud.draw.connect(dessiner_res)
+		vhud.queue_redraw()
+		await get_tree().process_frame
+		await get_tree().process_frame
+		vhud.draw.disconnect(dessiner_res)
+		_assert(res_dessine[0] > 0, "The resources window draws normal, trade and own-shop modes")
+
+		for bi in range(vhud.ij.boutons_infos.size()):
+			vhud.ij.boutons_infos[bi] = (bi == 1)
+		vhud.windows.win_pos[1] = Vector2(140.0, 60.0)
+		var wp1: Vector2 = vhud.windows.win_pos[1]
+		vhud.windows.scroll_res = 0
+		vhud.windows.scroll_castle_res = 0
+		pr.in_own_castle = false
+		pr.in_other_castle = false
+		pr.in_other_house = false
+		pr.in_own_house = false
+
+		# position_element hooks
+		var r_manger0: int = vhud.windows._ressource_mangeable(0)
+		if r_manger0 >= 0 and r_manger0 < VendettaWindows.RES_ROWS:
+			_assert(vhud.windows.position_element("manger", 0, 0) == Vector2i(wp1 + VendettaWindows._res_eat_rect(r_manger0).position), "position_element manger matches modern eat button")
+		_assert(vhud.windows.position_element("defilement", 1, 0) == Vector2i(wp1 + VendettaWindows.RES_SCROLL_UP_RECT.position), "position_element defilement up matches win 1")
+		_assert(vhud.windows.position_element("defilement", 1, 1) == Vector2i(wp1 + VendettaWindows.RES_SCROLL_DOWN_RECT.position), "position_element defilement down matches win 1")
+		_assert(vhud.windows.position_element("defilement", 1, 2) == Vector2i(wp1 + VendettaWindows.RES_SCROLL_TRACK_RECT.position), "position_element defilement track matches win 1")
+
+		# Tooltips: gold pill, close, bulk (outside / trade / own house), eat, row button (normal / own shop)
+		_assert(vhud.windows.update_hover(wp1 + VendettaWindows.INV_GOLD_RECT.get_center(), false, false) == GameDB.tr_fen("ArgentBoutonsPrendreEtiquette", "Prendre Argent"), "Resources gold pill tooltip matches")
+		_assert(vhud.windows.update_hover(wp1 + VendettaWindows._btn_close_pos(1) + Vector2(12.0, 12.0), false, false) == GameDB.tr_fen("BoutonFermerEtiquette", "Fermer (espace)"), "Resources close button tooltip matches")
+		_assert(vhud.windows.update_hover(wp1 + VendettaWindows._res_bulk_rect(2).get_center(), false, false) == GameDB.tr_fen("BoutonsRessourcesTotalEtiquette4", ""), "Resources bulk take-all tooltip matches")
+		pr.in_own_castle = true
+		_assert(vhud.windows.update_hover(wp1 + VendettaWindows._res_bulk_rect(2).get_center(), false, false) == GameDB.tr_fen("BoutonsRessourcesTotalEtiquette1", ""), "Resources bulk sell-all tooltip matches")
+		pr.in_own_castle = false
+		if r_manger0 >= 0 and r_manger0 < VendettaWindows.RES_ROWS:
+			var tt_eat: String = vhud.windows.update_hover(wp1 + VendettaWindows._res_eat_rect(r_manger0).get_center(), false, false)
+			_assert(tt_eat.contains(GameDB.tr_ui("EtiquetteMangeable", "Manger")), "Eat button tooltip shows Manger (%s)" % tt_eat)
+		_assert(vhud.windows.update_hover(wp1 + VendettaWindows._res_row_btn_rect(0, 0).get_center(), false, false) == vhud.windows.info_bulle_commerce(0, 0, false, pr), "Resources row button tooltip matches")
+		if hr != null and shop_bt >= 0:
+			pr.in_own_house = true
+			hr.building_type = shop_bt
+			hr.is_shop = true
+			hr.is_market = false
+			hr.max_stock = 40.0
+			_assert(vhud.windows.update_hover(wp1 + VendettaWindows._res_bulk_rect(0).get_center(), false, false) == GameDB.tr_fen("BoutonTransferArgentPerso1Etiquette", "Déposer argent"), "Own house bulk gold deposit tooltip matches")
+			vhud.windows.scroll_res = clampi(shop_res, 0, maxi(0, GameDB.resources.size() - VendettaWindows.RES_ROWS))
+			var shop_row: int = shop_res - vhud.windows.scroll_res
+			_assert(vhud.windows.update_hover(wp1 + VendettaWindows._res_row_btn_rect(shop_row, 0).get_center(), false, false) == GameDB.tr_fen("BoutonTransferStockPerso1Etiquette", "Déposer stock"), "Own shop stock deposit row tooltip matches")
+			pr.in_own_house = false
+
+		# Scrollbar click & thumb drag update both scroll_res and scroll_castle_res
+		vhud.windows.scroll_res = 0
+		vhud.windows.scroll_castle_res = 0
+		var max_rsc: int = maxi(0, GameDB.resources.size() - VendettaWindows.RES_ROWS)
+		if max_rsc > 0:
+			vhud.windows.handle_mouse_button(wp1 + VendettaWindows.RES_SCROLL_DOWN_RECT.get_center(), MOUSE_BUTTON_LEFT, true, false, false)
+			_assert(vhud.windows.scroll_res == 1 and vhud.windows.scroll_castle_res == 1, "Resources scrollbar down increments both scroll offsets")
+			vhud.windows.handle_mouse_button(wp1 + VendettaWindows.RES_SCROLL_UP_RECT.get_center(), MOUSE_BUTTON_LEFT, true, false, false)
+			_assert(vhud.windows.scroll_res == 0 and vhud.windows.scroll_castle_res == 0, "Resources scrollbar up decrements both scroll offsets")
+			var tr_bot: Vector2 = wp1 + Vector2(VendettaWindows.RES_SCROLL_TRACK_RECT.get_center().x, VendettaWindows.RES_SCROLL_TRACK_RECT.end.y - 2.0)
+			vhud.windows.handle_mouse_button(wp1 + VendettaWindows.RES_SCROLL_TRACK_RECT.get_center(), MOUSE_BUTTON_LEFT, true, false, false)
+			_assert(vhud.windows._dragging_scrollbar_win == 1, "LMB on resources scrollbar track starts drag")
+			vhud.windows.handle_mouse_motion(tr_bot)
+			_assert(vhud.windows.scroll_res == max_rsc and vhud.windows.scroll_castle_res == max_rsc, "Dragging resources scrollbar thumb updates both offsets")
+			vhud.windows.handle_mouse_button(tr_bot, MOUSE_BUTTON_LEFT, false, false, false)
+			_assert(vhud.windows._dragging_scrollbar_win == -1, "Releasing scrollbar thumb stops drag")
+
+		# Continuous live drag & RMB reset on window 1 header
+		var rdrag_start: Vector2 = wp1 + Vector2(40.0, 18.0)
+		vhud.windows.handle_mouse_button(rdrag_start, MOUSE_BUTTON_LEFT, true, false, false)
+		_assert(vhud.windows._live_drag_win_idx == 1, "LMB on resources header starts live drag")
+		vhud.windows.handle_mouse_motion(rdrag_start + Vector2(30.0, 20.0))
+		_assert(vhud.windows.win_pos[1].is_equal_approx(wp1 + Vector2(30.0, 20.0)), "Mouse motion continuously moves resources window")
+		_assert(vhud.windows.update_hover(rdrag_start + Vector2(30.0, 20.0), false, false).is_empty(), "Hover tooltips suppressed while live-dragging resources")
+		vhud.windows.handle_mouse_button(rdrag_start + Vector2(30.0, 20.0), MOUSE_BUTTON_LEFT, false, false, false)
+		_assert(vhud.windows._live_drag_win_idx == -1, "LMB release ends resources live drag")
+		vhud.windows.handle_mouse_button(vhud.windows.win_pos[1] + Vector2(40.0, 18.0), MOUSE_BUTTON_RIGHT, true, false, false)
+		var vp_r: Vector2 = vhud.windows._vp_size()
+		var expected_r_reset := Vector2(clampf(VendettaWindows.DEFAULT_POS[1].x, 0.0, maxf(0.0, vp_r.x - VendettaWindows.WIN_W)), clampf(VendettaWindows.DEFAULT_POS[1].y, 0.0, maxf(0.0, vp_r.y - VendettaWindows.WIN_H)))
+		_assert(vhud.windows.win_pos[1].is_equal_approx(expected_r_reset), "RMB on resources header resets position to DEFAULT_POS[1]")
+
+		# Restore resources test state
+		pr.alive = bool(rs_saved_p["alive"])
+		pr.in_own_house = bool(rs_saved_p["in_own_house"])
+		pr.in_own_castle = bool(rs_saved_p["in_own_castle"])
+		pr.in_other_castle = bool(rs_saved_p["in_other_castle"])
+		pr.in_other_house = bool(rs_saved_p["in_other_house"])
+		pr.resources = rs_saved_p["resources"]
+		pr.selected_resources = rs_saved_p["selected_resources"]
+		if hr != null:
+			hr.building_type = int(rs_saved_h["building_type"])
+			hr.is_shop = bool(rs_saved_h["is_shop"])
+			hr.max_stock = float(rs_saved_h["max_stock"])
+			hr.is_market = bool(rs_saved_h["is_market"])
+		vhud.ij.boutons_infos = rs_saved_infos
+		vhud.windows.win_pos[1] = rs_saved_wp1
+		vhud.windows.scroll_res = rs_saved_sc[0]
+		vhud.windows.scroll_castle_res = rs_saved_sc[1]
+		vhud.windows._live_drag_win_idx = -1
+		vhud.windows._dragging_scrollbar_win = -1
 		# Bag objects say how to sell them in a castle (EtiquetteObjetVendre)
 		var arc: int = -1
 		for k in GameDB.objects.size():
