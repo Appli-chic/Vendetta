@@ -66,17 +66,19 @@ const BLD_CRAFT_SCROLL_DOWN_RECT := Rect2(294.0, 338.0, 12.0, 16.0)
 
 const CHAR_RES_RECT := Rect2(10.0, 318.0, 300.0, 41.0)
 
+const SKILLS_ROWS: int = 13
+const SKILLS_LIST_Y: float = 96.0
+const SKILLS_ROW_H: float = 20.0
+const SKILLS_SCROLL_UP_RECT := Rect2(294.0, 96.0, 12.0, 16.0)
+const SKILLS_SCROLL_TRACK_RECT := Rect2(294.0, 114.0, 12.0, 224.0)
+const SKILLS_SCROLL_DOWN_RECT := Rect2(294.0, 340.0, 12.0, 16.0)
+
 const COL_INK: Color = Color(0.06, 0.05, 0.04, 1.0)
-const COL_DARK_RED: Color = Color(0.55, 0.0, 0.0, 1.0)
 const COL_ORANGE: Color = Color(1.0, 0.5, 0.0, 1.0)
-## Behind the character and skills windows: their slots are dithered holes
-## (the VB colour key) through which the XP bars show
-const COL_FOND_CASES: Color = Color(0.75, 0.72, 0.66)
 
 ## Title slot of each frame texture, measured on the images; the title is
 ## centred in it (VB wrote it from (128, 32), off centre in every frame)
 const TITRE_DEFAUT := Rect2(16, 16, 232, 32)       # open parchment, left of the button box
-const TITRE_COMPETENCES := Rect2(90, 34, 159, 21)
 const TAILLE_TITRE: int = 12
 
 var composer: AppearanceComposer
@@ -128,14 +130,10 @@ var dialogue_open: bool:
 
 # Cached Textures
 var _tex_defaut: Texture2D
-var _tex_comp: Texture2D
 var _tex_confirm: Texture2D
 var _tex_action: Texture2D
-var _tex_comp_btns: Texture2D
-var _tex_defilement: Texture2D
 var _tex_menu: Texture2D
 var _tex_gold: Texture2D
-var _fond_comp: Texture2D
 var _map_terrain_tex: Texture2D
 var map_expanded: bool = true
 var map_show_resources: bool = false
@@ -156,6 +154,9 @@ var _bld_hover_row: int = -1
 var _bld_hover_col: int = -1
 var _char_hover_part: String = ""
 var _char_hover_row: int = -1
+var _skills_hover_part: String = ""
+var _skills_hover_row: int = -1
+var _skills_hover_col: int = -1
 var _inv_hover_part: String = ""
 var _res_hover_part: String = ""
 var _res_hover_row: int = -1
@@ -166,7 +167,7 @@ var _boites: Dictionary = {}
 
 
 static func _is_modern_window(wi: int) -> bool:
-	return wi == 0 or wi == 1 or wi == 2 or wi == 4 or wi == 6
+	return wi == 0 or wi == 1 or wi == 2 or wi == 3 or wi == 4 or wi == 6
 
 
 func win_size(wi: int) -> Vector2:
@@ -300,6 +301,14 @@ static func _bld_craft_btn_rect(row: int) -> Rect2:
 	return Rect2(222.0, BLD_CRAFT_LIST_Y + float(row) * BLD_CRAFT_ROW_H + 1.5, 26.0, 23.0)
 
 
+static func _skills_btn_rect(i: int) -> Rect2:
+	match i:
+		0: return Rect2(52.0, 46.0, 36.0, 20.0)
+		1: return Rect2(91.0, 46.0, 38.0, 20.0)
+		2: return Rect2(132.0, 46.0, 38.0, 20.0)
+		_: return Rect2(204.0, 46.0, 100.0, 20.0)
+
+
 static func _wrap_text(font: Font, text: String, max_w: float, font_size: int) -> Array[String]:
 	var lines: Array[String] = []
 	var cleaned: String = text.replace("#", "\n")
@@ -335,63 +344,10 @@ func init_assets(p_composer: AppearanceComposer) -> void:
 	for p in DEFAULT_POS:
 		win_pos.append(p)
 	_tex_defaut = composer.get_tex("Fenetres/Fenetre-Defaut")
-	_tex_comp = composer.get_tex("Fenetres/Fenetre-Competences")
 	_tex_confirm = composer.get_tex("Fenetres/Fenêtre-Confirmation")
 	_tex_action = composer.get_tex("Boutons/Action")
-	_tex_comp_btns = composer.get_tex("Boutons/Competences")
-	_tex_defilement = composer.get_tex("Boutons/Defilement")
 	_tex_menu = composer.get_tex("Boutons/Menu")
 	_tex_gold = composer.get_tex("Ressources/Or")
-	_fond_comp = fond_des_cases(_tex_comp, COL_FOND_CASES)
-
-
-## A texture of `couleur` covering the inside of a window frame: every pixel
-## except the transparent ones reachable from the image border. Drawn under
-## the frame it fills the dithered slots and nothing around the frame's
-## outline (cut-out corners, the gap right of the slots).
-static func fond_des_cases(cadre: Texture2D, couleur: Color) -> Texture2D:
-	if cadre == null:
-		return null
-	var im: Image = cadre.get_image()
-	if im == null:
-		return null
-	im = im.duplicate()
-	if im.is_compressed():
-		im.decompress()
-	im.convert(Image.FORMAT_RGBA8)
-	var w: int = im.get_width()
-	var h: int = im.get_height()
-	var src: PackedByteArray = im.get_data()
-	var dehors := PackedByteArray()
-	dehors.resize(w * h)
-	var pile := PackedInt32Array()
-	for x in w:
-		pile.append(x)
-		pile.append((h - 1) * w + x)
-	for y in h:
-		pile.append(y * w)
-		pile.append(y * w + w - 1)
-	while not pile.is_empty():
-		var i: int = pile[pile.size() - 1]
-		pile.resize(pile.size() - 1)
-		if dehors[i] == 1 or src[i * 4 + 3] >= 128:
-			continue
-		dehors[i] = 1
-		var px: int = i % w
-		if px > 0: pile.append(i - 1)
-		if px < w - 1: pile.append(i + 1)
-		if i >= w: pile.append(i - w)
-		if i + w < w * h: pile.append(i + w)
-	var dst := PackedByteArray()
-	dst.resize(w * h * 4)
-	var c: PackedByteArray = PackedByteArray([couleur.r8, couleur.g8, couleur.b8, 255])
-	for i in w * h:
-		if dehors[i] == 0:
-			dst[i * 4] = c[0]
-			dst[i * 4 + 1] = c[1]
-			dst[i * 4 + 2] = c[2]
-			dst[i * 4 + 3] = 255
-	return ImageTexture.create_from_image(Image.create_from_data(w, h, false, Image.FORMAT_RGBA8, dst))
 
 
 func _vp_size() -> Vector2:
@@ -576,6 +532,12 @@ func handle_mouse_motion(mpos: Vector2) -> void:
 			scroll_castle_res = scroll_res
 		else:
 			_dragging_scrollbar_win = -1
+	elif _dragging_scrollbar_win == 3:
+		if is_window_visible(3):
+			var max_sk: int = maxi(0, _tab_comp().size() - SKILLS_ROWS)
+			scroll_skills = _scroll_from_y(mpos.y - win_pos[3].y, SKILLS_SCROLL_TRACK_RECT, max_sk)
+		else:
+			_dragging_scrollbar_win = -1
 	if _dragging_map_cam and is_window_visible(6):
 		_pan_from_map_pos(mpos - win_pos[6])
 	if _map_lmb_down:
@@ -644,7 +606,7 @@ func handle_mouse_wheel(mpos: Vector2, dir: int) -> bool:
 			scroll_res = mini(max_res, scroll_res + 1)
 		scroll_castle_res = scroll_res
 	if is_window_visible(3):
-		scroll_skills = clampi(scroll_skills - dir, 0, maxi(0, _tab_comp().size() - 1 - COMPETENCES_LIGNES))
+		scroll_skills = clampi(scroll_skills - dir, 0, maxi(0, _tab_comp().size() - SKILLS_ROWS))
 	return true
 
 
@@ -755,19 +717,6 @@ func handle_mouse_button(mpos: Vector2, btn: int, pressed: bool, ctrl: bool, shi
 		return {"consumed": true, "action": ""}
 
 	return {"consumed": false, "action": ""}
-
-
-func _click_scrollbar(lp: Vector2, btn: int, cur_scroll: int, max_scroll: int) -> int:
-	if btn != MOUSE_BUTTON_LEFT or max_scroll <= 0:
-		return cur_scroll
-	if Rect2(SCROLL_X, SCROLL_UP_Y, 16.0, 44.0).has_point(lp):
-		return maxi(0, cur_scroll - 1)
-	if Rect2(SCROLL_X, SCROLL_DOWN_Y, 16.0, 44.0).has_point(lp):
-		return mini(max_scroll, cur_scroll + 1)
-	if Rect2(SCROLL_X, SCROLL_TRACK_Y, 16.0, 198.0).has_point(lp):
-		var frac: float = clampf((lp.y - SCROLL_TRACK_Y) / 182.0, 0.0, 1.0)
-		return clampi(int(round(frac * float(max_scroll))), 0, max_scroll)
-	return cur_scroll
 
 
 ## Window 0 (building / castle) buttons -> InterfaceJoueur (Interieur_Boutons)
@@ -966,15 +915,34 @@ func _click_win_character(lp: Vector2, btn: int) -> void:
 
 
 ## Window 3: sort buttons 0..2 and "show all" (3)
-func _click_win_skills(lp: Vector2, btn: int, p: VendettaCharacter) -> void:
-	var btn_x: Array[float] = [43.0, 75.0, 106.0, 146.0]
+func _click_win_skills(lp: Vector2, btn: int, _p: VendettaCharacter) -> void:
 	for i in range(4):
-		if Rect2(btn_x[i], 61.0, 28.0, 16.0).has_point(lp):
+		if _skills_btn_rect(i).has_point(lp):
 			if btn == MOUSE_BUTTON_LEFT or btn == MOUSE_BUTTON_RIGHT:
 				if ij.bouton_competences(i):
 					scroll_skills = 0
 			return
-	scroll_skills = _click_scrollbar(lp, btn, scroll_skills, maxi(0, _tab_comp().size() - 1 - COMPETENCES_LIGNES))
+	var max_sc: int = maxi(0, _tab_comp().size() - SKILLS_ROWS)
+	if max_sc > 0:
+		if SKILLS_SCROLL_UP_RECT.has_point(lp):
+			if btn == MOUSE_BUTTON_LEFT:
+				scroll_skills = maxi(0, scroll_skills - 1)
+			return
+		if SKILLS_SCROLL_DOWN_RECT.has_point(lp):
+			if btn == MOUSE_BUTTON_LEFT:
+				scroll_skills = mini(max_sc, scroll_skills + 1)
+			return
+		if SKILLS_SCROLL_TRACK_RECT.has_point(lp):
+			if btn == MOUSE_BUTTON_LEFT:
+				scroll_skills = _scroll_from_y(lp.y, SKILLS_SCROLL_TRACK_RECT, max_sc)
+				_dragging_scrollbar_win = 3
+			return
+	if btn == MOUSE_BUTTON_LEFT:
+		_live_drag_win_idx = 3
+		_live_drag_offset = lp
+	elif btn == MOUSE_BUTTON_RIGHT and lp.y < 38.0:
+		win_pos[3] = DEFAULT_POS[3]
+		clamp_to_viewport()
 
 
 ## Window 4: inventory, house inventory (Bascule) and equipment slots
@@ -1031,6 +999,9 @@ func position_element(nom: String, a: int, b: int) -> Vector2i:
 			if a == 1:
 				var sp: Vector2 = RES_SCROLL_UP_RECT.position if b == 0 else (RES_SCROLL_DOWN_RECT.position if b == 1 else RES_SCROLL_TRACK_RECT.position)
 				return Vector2i(win_pos[1] + sp)
+			if a == 3:
+				var sp3: Vector2 = SKILLS_SCROLL_UP_RECT.position if b == 0 else (SKILLS_SCROLL_DOWN_RECT.position if b == 1 else SKILLS_SCROLL_TRACK_RECT.position)
+				return Vector2i(win_pos[3] + sp3)
 			var y: float = SCROLL_UP_Y if b == 0 else (SCROLL_DOWN_Y if b == 1 else SCROLL_TRACK_Y)
 			return Vector2i(win_pos[clampi(a, 0, win_pos.size() - 1)] + Vector2(SCROLL_X, y))
 		"inventaire":
@@ -1231,6 +1202,9 @@ func update_hover(mpos: Vector2, alt: bool, shift: bool) -> String:
 	_bld_hover_col = -1
 	_char_hover_part = ""
 	_char_hover_row = -1
+	_skills_hover_part = ""
+	_skills_hover_row = -1
+	_skills_hover_col = -1
 	_inv_hover_part = ""
 	_res_hover_part = ""
 	_res_hover_row = -1
@@ -1272,6 +1246,8 @@ func update_hover(mpos: Vector2, alt: bool, shift: bool) -> String:
 				_bld_hover_part = "close"
 			elif wi == 2:
 				_char_hover_part = "close"
+			elif wi == 3:
+				_skills_hover_part = "close"
 			elif wi == 4:
 				_inv_hover_part = "close"
 			elif wi == 1:
@@ -1510,10 +1486,28 @@ func _hover_win_character(lp: Vector2, p: VendettaCharacter) -> String:
 
 
 func _hover_win_skills(lp: Vector2) -> String:
-	var btn_x: Array[float] = [43.0, 75.0, 106.0, 146.0]
 	for i in range(4):
-		if Rect2(btn_x[i], 61.0, 28.0, 16.0).has_point(lp):
+		if _skills_btn_rect(i).has_point(lp):
+			_skills_hover_part = "btn"
+			_skills_hover_col = i
 			return GameDB.tr_fen("BoutonCompetence%dEtiquette" % (i + 1), "")
+	if _tab_comp().size() > SKILLS_ROWS:
+		if SKILLS_SCROLL_UP_RECT.has_point(lp):
+			_skills_hover_part = "scroll_up"
+			return ""
+		if SKILLS_SCROLL_DOWN_RECT.has_point(lp):
+			_skills_hover_part = "scroll_down"
+			return ""
+		if SKILLS_SCROLL_TRACK_RECT.has_point(lp):
+			_skills_hover_part = "scroll_track"
+			return ""
+	for row in range(SKILLS_ROWS):
+		var ry: float = SKILLS_LIST_Y + float(row) * SKILLS_ROW_H
+		if lp.x >= 12.0 and lp.x <= 292.0 and lp.y >= ry and lp.y < ry + SKILLS_ROW_H:
+			_skills_hover_row = row
+			return ""
+	if lp.y < 38.0:
+		_skills_hover_part = "header"
 	return ""
 
 
@@ -1801,17 +1795,6 @@ static func position_titre(font: Font, title: String, zone: Rect2) -> Vector2:
 	var x: float = zone.position.x + maxf(4.0, (zone.size.x - largeur) * 0.5)
 	var y: float = zone.get_center().y + (font.get_ascent(TAILLE_TITRE) - font.get_descent(TAILLE_TITRE)) * 0.5
 	return Vector2(roundf(x), roundf(y))
-
-
-func _draw_scrollbar(canvas: CanvasItem, wp: Vector2, cur: int, max_val: int) -> void:
-	if _tex_defilement == null or max_val <= 0:
-		return
-	canvas.draw_texture_rect_region(_tex_defilement, Rect2(wp + Vector2(SCROLL_X, SCROLL_UP_Y), Vector2(16, 44)), Rect2(0, 0, 16, 44))
-	canvas.draw_texture_rect_region(_tex_defilement, Rect2(wp + Vector2(SCROLL_X, SCROLL_DOWN_Y), Vector2(16, 44)), Rect2(16, 0, 16, 44))
-	canvas.draw_texture_rect_region(_tex_defilement, Rect2(wp + Vector2(SCROLL_X, SCROLL_TRACK_Y), Vector2(16, 198)), Rect2(32, 0, 16, 198))
-	var frac: float = clampf(float(cur) / float(maxi(1, max_val)), 0.0, 1.0)
-	var thumb_y: float = SCROLL_TRACK_Y + (198.0 - 16.0) * frac
-	canvas.draw_texture_rect_region(_tex_defilement, Rect2(wp + Vector2(SCROLL_X, thumb_y), Vector2(16, 16)), Rect2(48, 0, 16, 16))
 
 
 func _draw_hp_bar(canvas: CanvasItem, r: Rect2, cur: float, max_v: float) -> void:
@@ -2505,53 +2488,107 @@ func _draw_win_character(canvas: CanvasItem, font: Font, wp: Vector2, p: Vendett
 			canvas.draw_rect(Rect2(chip_r.position.x + 3.0, chip_r.end.y - 2.5, chip_r.size.x - 6.0, 2.0), ind_col, true)
 
 
-const COMPETENCES_LIGNES: int = 15                 # CompetencesNombreLignes (rows 0..15)
-const COMPETENCE_COULEUR: Color = Color8(128, 0, 0)  # CompetenceCouleurActive / CompetenceBonusCouleur (&H80&)
-
-
 ## TabComp of ClsInterface (Actualiser_Competences)
 func _tab_comp() -> Array[Dictionary]:
 	return ij.tab_comp if ij != null else ([] as Array[Dictionary])
 
 
 func _draw_win_skills(canvas: CanvasItem, font: Font, wp: Vector2, _p: VendettaCharacter) -> void:
+	var en: bool = GameDB.lang_idx == 1
 	var rows: Array[Dictionary] = _tab_comp()
-	if _fond_comp != null: canvas.draw_texture(_fond_comp, wp)
-	# Afficher_InfosCompetences1 (under the window): Afficher_Barre_Statut NivPlus,
-	# a black 81x17 box and the white part from x+1 to x+81*NivPlus
-	for y in range(COMPETENCES_LIGNES + 1):
-		var si: int = y + scroll_skills
-		if si >= rows.size(): break
-		var pos := wp + Vector2(32.0 + 183.0, 86.0 + float(y * 16))
-		canvas.draw_rect(Rect2(pos, Vector2(81.0, 17.0)), Color.BLACK, true)
-		var w: float = 81.0 * float(rows[si]["niv_plus"]) - 1.0
-		if w > 0.0:
-			canvas.draw_rect(Rect2(pos + Vector2(1.0, 1.0), Vector2(w, 16.0)), Color.WHITE, true)
+	scroll_skills = clampi(scroll_skills, 0, maxi(0, rows.size() - SKILLS_ROWS))
+	var is_live_drag: bool = _live_drag_win_idx == 3
 
-	if _tex_comp != null: canvas.draw_texture(_tex_comp, wp)
-	_draw_chrome(canvas, font, wp, GameDB.tr_iface("TitreFenetreCompetences", "Compétences"), TITRE_COMPETENCES)
-	canvas.draw_string(font, wp + Vector2(244.0, 70.0), GameDB.tr_ui("EtiquetteNivPlus", "Niv+"), HORIZONTAL_ALIGNMENT_LEFT, 50, 10, COL_INK)
+	# 1. Outer dark-slate & gold frame with soft drop shadow
+	_boite(canvas, Rect2(wp + Vector2(2.0, 3.0), Vector2(WIN_W, WIN_H)), Color(0.0, 0.0, 0.0, 0.35), Color.TRANSPARENT, 7)
+	_boite(canvas, Rect2(wp, Vector2(WIN_W, WIN_H)), Color(ThemeFactory.COL_PANEL, 0.94), ThemeFactory.COL_GOLD if is_live_drag else Color(ThemeFactory.COL_GOLD_DIM, 0.95), 6)
 
-	var btn_x: Array[float] = [43.0, 75.0, 106.0, 146.0]
-	for i in range(4):
-		var on: bool = skills_show_all if i == 3 else (skills_sort_mode == i)
-		_draw_sprite(canvas, _tex_comp_btns, wp + Vector2(btn_x[i], 61.0), i, 1 if on else 0, 28, 16)
+	# 2. Header band: title, skill count & close button (drag anywhere empty to move)
+	var header_bg: Color = Color(0.10, 0.11, 0.17, 0.92) if (is_live_drag or _skills_hover_part == "header") else Color(0.06, 0.07, 0.11, 0.85)
+	_boite(canvas, Rect2(wp + Vector2(1.0, 1.0), Vector2(WIN_W - 2.0, 37.0)), header_bg, Color.TRANSPARENT, 5)
+	canvas.draw_line(wp + Vector2(8.0, 38.0), wp + Vector2(WIN_W - 8.0, 38.0), Color(ThemeFactory.COL_GOLD_DIM, 0.55), 1.0)
+	_texte_ombre(canvas, font, wp + Vector2(12.0, 24.0), GameDB.tr_iface("TitreFenetreCompetences", "Compétences"), HORIZONTAL_ALIGNMENT_LEFT, 214.0, 13, ThemeFactory.COL_GOLD)
+	_texte_ombre(canvas, font, wp + Vector2(228.0, 23.0), "%d" % rows.size(), HORIZONTAL_ALIGNMENT_RIGHT, 52.0, 10, ThemeFactory.COL_TEXT_DIM)
+	_draw_modern_close_btn(canvas, Rect2(wp + _btn_close_pos(3), Vector2(24.0, 24.0)), _skills_hover_part == "close")
 
-	# Afficher_InfosCompetences2: name (active colour), value right-aligned on
-	# CompetenceLargeurTexte * Len(Str(Valeur)) (Str keeps a sign space), Niv+ %
-	for y in range(COMPETENCES_LIGNES + 1):
-		var si: int = y + scroll_skills
+	# 3. Sort & Filter bar (y = 43..69)
+	_boite(canvas, Rect2(wp + Vector2(10.0, 43.0), Vector2(300.0, 26.0)), Color(0.06, 0.07, 0.11, 0.78), Color(ThemeFactory.COL_GOLD_DIM, 0.35), 4)
+	_texte_ombre(canvas, font, wp + Vector2(16.0, 60.0), "Sort:" if en else "Tri :", HORIZONTAL_ALIGNMENT_LEFT, 34.0, 10, ThemeFactory.COL_TEXT_DIM)
+	var sort_lbls: Array[String] = ["---", "A-Z", "0-9"]
+	for i in range(3):
+		var br_rel: Rect2 = _skills_btn_rect(i)
+		var br := Rect2(wp + br_rel.position, br_rel.size)
+		var b_on: bool = skills_sort_mode == i
+		var b_hov: bool = _skills_hover_part == "btn" and _skills_hover_col == i
+		var b_bg: Color = (Color(0.26, 0.20, 0.10, 0.96) if b_on else Color(0.16, 0.18, 0.26, 0.95)) if b_hov else (Color(0.18, 0.14, 0.07, 0.94) if b_on else Color(0.08, 0.09, 0.14, 0.90))
+		var b_bd: Color = ThemeFactory.COL_GOLD if (b_on or b_hov) else Color(0.28, 0.30, 0.40, 0.78)
+		var b_fg: Color = Color(1.0, 0.94, 0.72) if (b_on or b_hov) else ThemeFactory.COL_TEXT_DIM
+		_boite(canvas, br, b_bg, b_bd, 3)
+		_texte_ombre(canvas, font, br.position + Vector2(0.0, 14.0), sort_lbls[i], HORIZONTAL_ALIGNMENT_CENTER, br.size.x, 9, b_fg)
+
+	var all_rel: Rect2 = _skills_btn_rect(3)
+	var all_r := Rect2(wp + all_rel.position, all_rel.size)
+	var all_on: bool = skills_show_all
+	var all_hov: bool = _skills_hover_part == "btn" and _skills_hover_col == 3
+	var all_bg: Color = (Color(0.26, 0.20, 0.10, 0.96) if all_on else Color(0.16, 0.18, 0.26, 0.95)) if all_hov else (Color(0.18, 0.14, 0.07, 0.94) if all_on else Color(0.08, 0.09, 0.14, 0.90))
+	var all_bd: Color = ThemeFactory.COL_GOLD if (all_on or all_hov) else Color(0.28, 0.30, 0.40, 0.78)
+	var all_fg: Color = Color(1.0, 0.94, 0.72) if (all_on or all_hov) else ThemeFactory.COL_TEXT_DIM
+	_boite(canvas, all_r, all_bg, all_bd, 3)
+	var dot_col: Color = Color(0.96, 0.80, 0.32) if all_on else Color(0.55, 0.58, 0.66, 0.45)
+	canvas.draw_circle(Vector2(all_r.position.x + 10.0, all_r.get_center().y), 2.8, dot_col)
+	_texte_ombre(canvas, font, all_r.position + Vector2(18.0, 14.0), "View all" if en else "Toutes", HORIZONTAL_ALIGNMENT_CENTER, all_r.size.x - 22.0, 9, all_fg)
+
+	# 4. Skills list well (y = 73..359)
+	_boite(canvas, Rect2(wp + Vector2(10.0, 73.0), Vector2(300.0, 286.0)), Color(0.06, 0.07, 0.11, 0.72), Color(ThemeFactory.COL_GOLD_DIM, 0.35), 5)
+	_texte_ombre(canvas, font, wp + Vector2(18.0, 88.0), "Skill" if en else "Compétence", HORIZONTAL_ALIGNMENT_LEFT, 130.0, 9, ThemeFactory.COL_GOLD_DIM)
+	_texte_ombre(canvas, font, wp + Vector2(152.0, 88.0), "Lvl" if en else "Niv.", HORIZONTAL_ALIGNMENT_RIGHT, 36.0, 9, ThemeFactory.COL_GOLD_DIM)
+	_texte_ombre(canvas, font, wp + Vector2(194.0, 88.0), GameDB.tr_ui("EtiquetteNivPlus", "Niv+"), HORIZONTAL_ALIGNMENT_RIGHT, 94.0, 9, ThemeFactory.COL_GOLD_DIM)
+	canvas.draw_line(wp + Vector2(14.0, 93.0), wp + Vector2(290.0, 93.0), Color(ThemeFactory.COL_GOLD_DIM, 0.28), 1.0)
+
+	if rows.is_empty():
+		_texte_ombre(canvas, font, wp + Vector2(18.0, 195.0), "No trained skills yet" if en else "Aucune compétence développée", HORIZONTAL_ALIGNMENT_CENTER, 268.0, 10, ThemeFactory.COL_TEXT_DIM)
+		_texte_ombre(canvas, font, wp + Vector2(18.0, 214.0), "Enable 'View all' to see all" if en else "Cliquez sur « Toutes » pour tout voir", HORIZONTAL_ALIGNMENT_CENTER, 268.0, 9, Color(0.62, 0.64, 0.72, 0.78))
+		return
+
+	for row in range(SKILLS_ROWS):
+		var si: int = row + scroll_skills
 		if si >= rows.size(): break
 		var r: Dictionary = rows[si]
-		var ry: float = 86.0 + float(y * 16)
-		canvas.draw_string(font, wp + Vector2(32.0, ry + 12.0), str(r["nom"]), HORIZONTAL_ALIGNMENT_LEFT, 150, 10, COMPETENCE_COULEUR if bool(r["active"]) else COL_INK)
-		var v: int = int(r["valeur"])
-		var len_str: int = str(v).length() + (1 if v >= 0 else 0)
-		canvas.draw_string(font, wp + Vector2(32.0 + 184.0 - 8.0 * float(len_str), ry + 12.0), str(v), HORIZONTAL_ALIGNMENT_LEFT, -1, 10, COMPETENCE_COULEUR if bool(r["bonus"]) else COL_INK)
-		var np: int = int(floor(float(r["niv_plus"]) * 100.0))   # Format(Int(NivPlus * 100), "00")
-		canvas.draw_string(font, wp + Vector2(32.0 + 208.0, ry + 12.0), ("-" if np < 0 else "") + "%02d" % absi(np) + "%", HORIZONTAL_ALIGNMENT_LEFT, 40, 10, COL_INK)
-	if rows.size() > COMPETENCES_LIGNES + 1:
-		_draw_scrollbar(canvas, wp, scroll_skills, rows.size() - 1 - COMPETENCES_LIGNES)
+		var ry: float = SKILLS_LIST_Y + float(row) * SKILLS_ROW_H
+		var is_act: bool = bool(r["active"])
+		var is_bon: bool = bool(r["bonus"])
+		var val: int = int(r["valeur"])
+		var np_f: float = float(r["niv_plus"])
+
+		var row_r := Rect2(wp + Vector2(13.0, ry), Vector2(278.0, 19.0))
+		if is_act:
+			_boite(canvas, row_r, Color(0.24, 0.18, 0.08, 0.65) if _skills_hover_row != row else Color(0.30, 0.22, 0.10, 0.78), Color(ThemeFactory.COL_GOLD, 0.55), 3)
+			canvas.draw_rect(Rect2(wp + Vector2(15.0, ry + 3.5), Vector2(3.0, 12.0)), ThemeFactory.COL_GOLD, true)
+		elif _skills_hover_row == row:
+			_boite(canvas, row_r, Color(0.16, 0.18, 0.26, 0.60), Color.TRANSPARENT, 3)
+		elif row % 2 == 1:
+			_boite(canvas, row_r, Color(1.0, 1.0, 1.0, 0.025), Color.TRANSPARENT, 3)
+
+		var clean_name: String = str(r["nom"]).trim_suffix(" :")
+		var nm_col: Color = Color(1.0, 0.92, 0.56) if is_act else (ThemeFactory.COL_TEXT if (val > 0 or np_f > 0.0) else ThemeFactory.COL_TEXT_DIM)
+		_texte_ombre(canvas, font, wp + Vector2(21.0, ry + 13.0), clean_name, HORIZONTAL_ALIGNMENT_LEFT, 131.0, 10, nm_col)
+
+		var val_col: Color = Color(0.56, 0.92, 0.56) if is_bon else (Color(1.0, 0.96, 0.86) if val > 0 else ThemeFactory.COL_TEXT_DIM)
+		_texte_ombre(canvas, font, wp + Vector2(154.0, ry + 13.0), str(val), HORIZONTAL_ALIGNMENT_RIGHT, 34.0, 10, val_col)
+
+		var bar_r := Rect2(wp + Vector2(194.0, ry + 6.0), Vector2(60.0, 7.0))
+		_boite(canvas, bar_r, Color(0.03, 0.04, 0.06, 0.92), Color(ThemeFactory.COL_GOLD_DIM, 0.18), 3)
+		var prog: float = clampf(np_f, 0.0, 1.0)
+		if prog > 0.0:
+			var fill_col: Color = Color(0.98, 0.82, 0.30) if is_act else Color(0.80, 0.66, 0.30)
+			_boite(canvas, Rect2(bar_r.position, Vector2(maxf(2.0, bar_r.size.x * prog), bar_r.size.y)), fill_col, Color.TRANSPARENT, 3)
+
+		var np_pct: int = int(floor(np_f * 100.0))
+		var pct_txt: String = ("-" if np_pct < 0 else "") + "%02d%%" % absi(np_pct)
+		_texte_ombre(canvas, font, wp + Vector2(256.0, ry + 13.0), pct_txt, HORIZONTAL_ALIGNMENT_RIGHT, 32.0, 9, Color(1.0, 0.92, 0.56) if is_act else ThemeFactory.COL_TEXT_DIM)
+
+	# 5. Modern rounded draggable scrollbar
+	_draw_modern_scrollbar(canvas, wp, scroll_skills, rows.size(), SKILLS_ROWS, _dragging_scrollbar_win == 3, SKILLS_SCROLL_UP_RECT, SKILLS_SCROLL_TRACK_RECT, SKILLS_SCROLL_DOWN_RECT, _skills_hover_part)
 
 
 func _boite(canvas: CanvasItem, r: Rect2, fond: Color, bord: Color, rayon: int, bord_w: int = 1) -> void:

@@ -2695,6 +2695,101 @@ func _test_scenes_instantiation() -> void:
 		vhud.ij.boutons_infos = c_saved_infos
 		vhud.windows.win_pos[2] = c_saved_wp2
 		vhud.windows._live_drag_win_idx = -1
+
+		# Skills window (win_idx = 3): empty/populated render, sort/filter pills, tooltips, scrollbar drag, position_element, live drag & RMB reset
+		var ps3: VendettaCharacter = gw_inst.sim.get_player()
+		var s_saved_infos: Array[bool] = vhud.ij.boutons_infos.duplicate()
+		var s_saved_wp3: Vector2 = vhud.windows.win_pos[3]
+		var s_saved_sc: int = vhud.windows.scroll_skills
+		var s_saved_tri: int = vhud.ij.competences_tri
+		var s_saved_all: bool = vhud.ij.competences_toutes
+		var s_saved_tab: Array[Dictionary] = vhud.ij.tab_comp.duplicate(true)
+
+		var mock_skills: Array[Dictionary] = []
+		mock_skills.append({"nom": "Épée :", "valeur": 25, "active": true, "bonus": true, "niv_plus": 0.65})
+		mock_skills.append({"nom": "Minage :", "valeur": 12, "active": false, "bonus": false, "niv_plus": 0.30})
+		mock_skills.append({"nom": "Forge :", "valeur": 0, "active": false, "bonus": false, "niv_plus": 0.0})
+		for si_k in range(18):
+			mock_skills.append({"nom": "Skill %d :" % si_k, "valeur": si_k, "active": false, "bonus": false, "niv_plus": 0.1})
+
+		var s_dessine := [0]
+		var dessiner_skills := func() -> void:
+			vhud.ij.tab_comp.clear()
+			vhud.windows._draw_win_skills(vhud, ThemeDB.fallback_font, Vector2.ZERO, ps3)
+			vhud.ij.tab_comp = mock_skills.duplicate(true)
+			vhud.windows._draw_win_skills(vhud, ThemeDB.fallback_font, Vector2.ZERO, ps3)
+			s_dessine[0] += 1
+		vhud.draw.connect(dessiner_skills)
+		vhud.queue_redraw()
+		await get_tree().process_frame
+		await get_tree().process_frame
+		vhud.draw.disconnect(dessiner_skills)
+		_assert(s_dessine[0] > 0, "Window 3 draws empty and populated skills views")
+
+		for bi in range(vhud.ij.boutons_infos.size()):
+			vhud.ij.boutons_infos[bi] = (bi == 3)
+		var wp3 := Vector2(140.0, 60.0)
+		vhud.windows.win_pos[3] = wp3
+		vhud.ij.tab_comp = mock_skills.duplicate(true)
+		vhud.windows.scroll_skills = 0
+		_assert(vhud.windows.update_hover(wp3 + VendettaWindows._btn_close_pos(3) + Vector2(12.0, 12.0), false, false) == GameDB.tr_fen("BoutonFermerEtiquette", "Fermer (espace)"), "Skills close button tooltip matches")
+		for i_sb in range(4):
+			var exp_tt: String = GameDB.tr_fen("BoutonCompetence%dEtiquette" % (i_sb + 1), "")
+			var got_tt: String = vhud.windows.update_hover(wp3 + VendettaWindows._skills_btn_rect(i_sb).get_center(), false, false)
+			_assert(got_tt == exp_tt, "Skills pill %d tooltip matches (%s vs %s)" % [i_sb, got_tt, exp_tt])
+
+		# Sort pills update sort mode & reset scroll; View all pill toggles skills_show_all
+		vhud.windows.scroll_skills = 2
+		vhud.ij.competences_tri = 0
+		vhud.windows.handle_mouse_button(wp3 + VendettaWindows._skills_btn_rect(1).get_center(), MOUSE_BUTTON_LEFT, true, false, false)
+		_assert(vhud.windows.skills_sort_mode == 1 and vhud.windows.scroll_skills == 0, "Clicking A-Z sort pill updates sort mode and resets scroll_skills")
+		vhud.windows.handle_mouse_button(wp3 + VendettaWindows._skills_btn_rect(2).get_center(), MOUSE_BUTTON_LEFT, true, false, false)
+		_assert(vhud.windows.skills_sort_mode == 2, "Clicking 0-9 sort pill updates sort mode")
+		var before_all: bool = vhud.windows.skills_show_all
+		vhud.windows.handle_mouse_button(wp3 + VendettaWindows._skills_btn_rect(3).get_center(), MOUSE_BUTTON_LEFT, true, false, false)
+		_assert(vhud.windows.skills_show_all != before_all, "Clicking View all pill toggles skills_show_all")
+
+		# Re-populate mock rows for scrollbar test (since bouton_competences rebuilt tab_comp)
+		vhud.ij.tab_comp = mock_skills.duplicate(true)
+		vhud.windows.scroll_skills = 0
+		_assert(vhud.windows.position_element("defilement", 3, 0) == Vector2i(wp3 + VendettaWindows.SKILLS_SCROLL_UP_RECT.position), "position_element defilement up matches skills window")
+		_assert(vhud.windows.position_element("defilement", 3, 1) == Vector2i(wp3 + VendettaWindows.SKILLS_SCROLL_DOWN_RECT.position), "position_element defilement down matches skills window")
+		_assert(vhud.windows.position_element("defilement", 3, 2) == Vector2i(wp3 + VendettaWindows.SKILLS_SCROLL_TRACK_RECT.position), "position_element defilement track matches skills window")
+		vhud.windows.handle_mouse_button(wp3 + VendettaWindows.SKILLS_SCROLL_DOWN_RECT.get_center(), MOUSE_BUTTON_LEFT, true, false, false)
+		_assert(vhud.windows.scroll_skills == 1, "Skills scrollbar down increments scroll_skills")
+		vhud.windows.handle_mouse_button(wp3 + VendettaWindows.SKILLS_SCROLL_UP_RECT.get_center(), MOUSE_BUTTON_LEFT, true, false, false)
+		_assert(vhud.windows.scroll_skills == 0, "Skills scrollbar up decrements scroll_skills")
+		var max_sk_t: int = mock_skills.size() - VendettaWindows.SKILLS_ROWS
+		vhud.windows.handle_mouse_button(wp3 + VendettaWindows.SKILLS_SCROLL_TRACK_RECT.position + Vector2(6.0, 20.0), MOUSE_BUTTON_LEFT, true, false, false)
+		_assert(vhud.windows._dragging_scrollbar_win == 3, "LMB on skills scrollbar track starts drag")
+		vhud.windows.handle_mouse_motion(wp3 + Vector2(298.0, VendettaWindows.SKILLS_SCROLL_TRACK_RECT.end.y))
+		_assert(vhud.windows.scroll_skills == max_sk_t, "Dragging skills scrollbar thumb updates scroll_skills")
+		vhud.windows.handle_mouse_button(wp3 + Vector2(298.0, VendettaWindows.SKILLS_SCROLL_TRACK_RECT.end.y), MOUSE_BUTTON_LEFT, false, false, false)
+		_assert(vhud.windows._dragging_scrollbar_win == -1, "Releasing LMB ends skills scrollbar drag")
+
+		# Continuous live drag & RMB reset on skills window header
+		var sdrag_start: Vector2 = wp3 + Vector2(40.0, 18.0)
+		vhud.windows.handle_mouse_button(sdrag_start, MOUSE_BUTTON_LEFT, true, false, false)
+		_assert(vhud.windows._live_drag_win_idx == 3, "LMB on skills header starts live drag")
+		vhud.windows.handle_mouse_motion(sdrag_start + Vector2(26.0, 18.0))
+		_assert(vhud.windows.win_pos[3].is_equal_approx(wp3 + Vector2(26.0, 18.0)), "Mouse motion continuously moves skills window")
+		_assert(vhud.windows.update_hover(sdrag_start + Vector2(26.0, 18.0), false, false).is_empty(), "Hover tooltips suppressed while live-dragging skills window")
+		vhud.windows.handle_mouse_button(sdrag_start + Vector2(26.0, 18.0), MOUSE_BUTTON_LEFT, false, false, false)
+		_assert(vhud.windows._live_drag_win_idx == -1, "LMB release ends skills live drag")
+		vhud.windows.handle_mouse_button(vhud.windows.win_pos[3] + Vector2(40.0, 18.0), MOUSE_BUTTON_RIGHT, true, false, false)
+		var vp_s: Vector2 = vhud.windows._vp_size()
+		var expected_s_reset := Vector2(clampf(VendettaWindows.DEFAULT_POS[3].x, 0.0, maxf(0.0, vp_s.x - VendettaWindows.WIN_W)), clampf(VendettaWindows.DEFAULT_POS[3].y, 0.0, maxf(0.0, vp_s.y - VendettaWindows.WIN_H)))
+		_assert(vhud.windows.win_pos[3].is_equal_approx(expected_s_reset), "RMB on skills header resets position to DEFAULT_POS[3]")
+
+		# Restore skills test state
+		vhud.ij.boutons_infos = s_saved_infos
+		vhud.windows.win_pos[3] = s_saved_wp3
+		vhud.windows.scroll_skills = s_saved_sc
+		vhud.ij.competences_tri = s_saved_tri
+		vhud.ij.competences_toutes = s_saved_all
+		vhud.ij.tab_comp = s_saved_tab
+		vhud.windows._live_drag_win_idx = -1
+		vhud.windows._dragging_scrollbar_win = -1
 		# Bag objects say how to sell them in a castle (EtiquetteObjetVendre)
 		var arc: int = -1
 		for k in GameDB.objects.size():
