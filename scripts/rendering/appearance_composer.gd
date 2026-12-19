@@ -103,10 +103,26 @@ func get_decor_tex(decor_type: int) -> Texture2D:
 
 
 ## teinte: modulate of every layer (above 1 brightens, for the hit flash)
+## One sprite layer cut at the waterline: above it as is, below it faint and
+## blue (seen through the water)
+static func _dessiner_couche(canvas: CanvasItem, tex: Texture2D, pos: Vector2, src: Rect2, mod: Color, ligne_eau: float) -> void:
+	var hors_eau: float = clampf(ligne_eau - pos.y, 0.0, src.size.y)
+	if hors_eau > 0.0:
+		canvas.draw_texture_rect_region(tex, Rect2(pos, Vector2(src.size.x, hors_eau)), Rect2(src.position, Vector2(src.size.x, hors_eau)), mod)
+	var dessous: float = src.size.y - hors_eau
+	if dessous > 0.0:
+		var sous_eau := Color(mod.r * 0.45, mod.g * 0.65, mod.b * 0.95, mod.a * 0.3)
+		canvas.draw_texture_rect_region(tex, Rect2(pos + Vector2(0.0, hors_eau), Vector2(src.size.x, dessous)),
+			Rect2(src.position + Vector2(0.0, hors_eau), Vector2(src.size.x, dessous)), sous_eau)
+
+
 func draw_character(canvas: CanvasItem, c: VendettaCharacter, screen_pos: Vector2, alpha: float = 1.0, water_clip_y: int = 0, teinte: Color = Color.WHITE) -> void:
 	var col: int = 1 if c.walk_step == 3 else clampi(c.walk_step, 0, 2)
 	var row: int = clampi(c.facing - 1, 0, 3)
 	var mod := Color(teinte.r, teinte.g, teinte.b, alpha)
+	# In the water: one waterline for every layer (mount, body, equipment);
+	# what is under it shows faintly, tinted by the water
+	var ligne_eau: float = screen_pos.y + float(c.height - water_clip_y) if water_clip_y > 0 else INF
 
 	var mount_tex: Texture2D = null
 	var mount_fg: bool = false
@@ -142,8 +158,7 @@ func draw_character(canvas: CanvasItem, c: VendettaCharacter, screen_pos: Vector
 	var draw_mount := func() -> void:
 		if mount_tex != null:
 			var m_pos := Vector2(screen_pos.x - float(mount_w - c.width) * 0.5, screen_pos.y - float(mount_h - c.height) * 0.5)
-			var src := Rect2(float(col * mount_w), float(row * mount_h), float(mount_w), float(maxi(4, mount_h - water_clip_y)))
-			canvas.draw_texture_rect_region(mount_tex, Rect2(m_pos, src.size), src, mod)
+			_dessiner_couche(canvas, mount_tex, m_pos, Rect2(float(col * mount_w), float(row * mount_h), float(mount_w), float(mount_h)), mod, ligne_eau)
 
 	if mount_tex != null and not mount_fg:
 		draw_mount.call()
@@ -160,8 +175,7 @@ func draw_character(canvas: CanvasItem, c: VendettaCharacter, screen_pos: Vector
 				continue
 			var tex: Texture2D = get_tex("Apparences/" + str(dirs[i]).replace("\\", "/") + "/" + fname)
 			if tex != null:
-				var src := Rect2(float(rider_col * c.width), float(row * c.height), float(c.width), float(maxi(4, c.height - water_clip_y)))
-				canvas.draw_texture_rect_region(tex, Rect2(rider_pos, src.size), src, mod)
+				_dessiner_couche(canvas, tex, rider_pos, Rect2(float(rider_col * c.width), float(row * c.height), float(c.width), float(c.height)), mod, ligne_eau)
 	else:
 		var pdir: String = str(r.get("appearance_path_f", "") if c.female else r.get("appearance_path_m", ""))
 		var tex: Texture2D = null
@@ -178,8 +192,7 @@ func draw_character(canvas: CanvasItem, c: VendettaCharacter, screen_pos: Vector
 			if not files.is_empty():
 				tex = get_tex(norm + "/" + files[0])
 		if tex != null:
-			var src := Rect2(float(rider_col * c.width), float(row * c.height), float(c.width), float(maxi(4, c.height - water_clip_y)))
-			canvas.draw_texture_rect_region(tex, Rect2(rider_pos, src.size), src, mod)
+			_dessiner_couche(canvas, tex, rider_pos, Rect2(float(rider_col * c.width), float(row * c.height), float(c.width), float(c.height)), mod, ligne_eau)
 
 	# Draw non-mount equipment overlays (hats, robes, etc.): AffApparence only,
 	# a fixed sprite (AffPerso) shows the sprite and the mount alone
@@ -192,8 +205,7 @@ func draw_character(canvas: CanvasItem, c: VendettaCharacter, screen_pos: Vector
 			continue
 		var tex: Texture2D = _resolve_overlay_tex(str(ov.get("sub_dir", "")), str(ov.get("file", "")))
 		if tex != null:
-			var src := Rect2(float(rider_col * c.width), float(row * c.height), float(c.width), float(maxi(4, c.height - water_clip_y)))
-			canvas.draw_texture_rect_region(tex, Rect2(rider_pos, src.size), src, mod)
+			_dessiner_couche(canvas, tex, rider_pos, Rect2(float(rider_col * c.width), float(row * c.height), float(c.width), float(c.height)), mod, ligne_eau)
 
 	if mount_tex != null and mount_fg:
 		draw_mount.call()

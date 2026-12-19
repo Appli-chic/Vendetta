@@ -327,10 +327,8 @@ func _remplir_cadres() -> void:
 	_case(2, "CheckModeFenetre", _tl("Plein écran", "Full screen"))
 	var res: Array = []
 	for r in OptionsJeu.resolutions():
-		if r == Vector2i.ZERO:
-			res.append(_tl("Automatique", "Automatic"))
-		elif r == ecran:
-			res.append("%d * %d (%s)" % [r.x, r.y, _tl("écran", "screen")])
+		if r == Vector2i.ZERO:   # the screen's own size (the default)
+			res.append("%d * %d (%s)" % [ecran.x, ecran.y, _tl("écran", "screen")])
 		else:
 			res.append("%d * %d" % [r.x, r.y])
 	_liste(2, "ComboResolution", _tl("Résolution :", "Resolution:"), res)

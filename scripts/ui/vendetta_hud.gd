@@ -892,6 +892,15 @@ func _draw_status_bars_and_action(font: Font, p: VendettaCharacter) -> void:
 	var pools: Array[float] = [p.hp_regen_pool, p.energy_regen_pool, p.magic_regen_pool, p.morale_regen_pool]
 	var by0: float = _vp_h() - 77.0
 	var ys: Array[float] = [by0, by0 + 18.0, by0 + 36.0, by0 + 54.0]
+	# one hue per characteristic (life, energy, magic, morale)
+	var teintes: Array[Color] = [Color(0.82, 0.16, 0.14), Color(0.92, 0.66, 0.12), Color(0.22, 0.46, 0.95), Color(0.30, 0.72, 0.30)]
+	var t_ms: float = float(Time.get_ticks_msec()) / 1000.0
+	if ij.affiche("BarresStatut"):
+		# the frame: the menus' dark panel with its gold edge
+		var cadre := Rect2(2.0, by0 - 5.0, 146.0, 80.0)
+		draw_rect(cadre, Color(ThemeFactory.COL_PANEL, 0.82), true)
+		draw_rect(cadre, ThemeFactory.COL_GOLD_DIM, false, 1.0)
+		draw_rect(cadre.grow(-2.0), Color(ThemeFactory.COL_GOLD, 0.25), false, 1.0)
 	for si in range(4 if ij.affiche("BarresStatut") else 0):
 		var bx: float = 7.0
 		var by: float = ys[si]
@@ -901,21 +910,46 @@ func _draw_status_bars_and_action(font: Font, p: VendettaCharacter) -> void:
 		var cv: float = clampf(cur_v[si], 0.0, mv)
 		var r1: float = cv / mv
 		var r2: float = clampf((cv + pools[si]) / mv, r1, 1.0)
-		var col: Color = Color(0.1, 0.72, 0.18) if r1 > 0.5 else (Color(0.92, 0.55, 0.05) if r1 > 0.25 else (Color(0.88, 0.12, 0.12) if r1 > 0.1 else Color(0.5, 0.04, 0.04)))
-		draw_rect(Rect2(bx, by, bw, bh), Color.BLACK, true)
-		if r2 > r1:
-			draw_rect(Rect2(bx, by, bw * r2, bh), col.lightened(0.3), true)
-		draw_rect(Rect2(bx, by, bw * r1, bh), col, true)
-		var border_col: Color = Color(1.0, 0.5, 0.0) if p.auto_restore[si] else Color(0.75, 0.75, 0.75)
+		var col: Color = teintes[si]
+		if r1 <= 0.25:   # low: pulses towards red
+			col = col.lerp(Color(1.0, 0.1, 0.05), 0.35 + 0.35 * (0.5 + 0.5 * sin(t_ms * 6.0)))
+		draw_rect(Rect2(bx, by, bw, bh), Color(0.03, 0.03, 0.05, 0.92), true)   # empty groove
+		draw_rect(Rect2(bx, by, bw, 2.0), Color(0, 0, 0, 0.5), true)            # its inner shadow
+		if r2 > r1:   # what the regeneration pool will add
+			_barre_degrade(Rect2(bx, by, bw * r2, bh), Color(col, 0.38))
+		if r1 > 0.0:
+			_barre_degrade(Rect2(bx, by, maxf(1.0, bw * r1), bh), col)
+		var border_col: Color = Color(1.0, 0.5, 0.0) if p.auto_restore[si] else Color(ThemeFactory.COL_GOLD_DIM, 0.9)
 		draw_rect(Rect2(bx - 1, by - 1, bw + 2, bh + 2), border_col, false, 1.0)
 		if p.auto_restore[si]:
 			var tx: float = bx + bw * p.auto_restore_thresholds[si]
 			draw_rect(Rect2(tx, by, 2.0, bh), border_col, true)
-		draw_string(font, Vector2(10.0, by + 12.0), labels[si], HORIZONTAL_ALIGNMENT_LEFT, 90, 11, Color.WHITE)
-		draw_string(font, Vector2(44.0, by + 12.0), "%d / %d" % [int(cv), int(mv)], HORIZONTAL_ALIGNMENT_RIGHT, 96, 10, Color.WHITE)
+		_texte_ombre(font, Vector2(11.0, by + 12.0), labels[si], HORIZONTAL_ALIGNMENT_LEFT, 90, 11, Color.WHITE)
+		_texte_ombre(font, Vector2(44.0, by + 12.0), "%d / %d" % [int(cv), int(mv)], HORIZONTAL_ALIGNMENT_RIGHT, 95, 10, Color(1, 0.97, 0.88))
 
 	if ij.affiche("Action"):
-		draw_string(font, Vector2(152.0, _vp_h() - 11.0), p.get_action_status_text(sim), HORIZONTAL_ALIGNMENT_LEFT, 480, 12, Color.WHITE)
+		var act: String = p.get_action_status_text(sim)
+		if act != "":
+			var lg: float = font.get_string_size(act, HORIZONTAL_ALIGNMENT_LEFT, -1, 12).x
+			var fond := Rect2(148.0, _vp_h() - 25.0, lg + 14.0, 19.0)
+			draw_rect(fond, Color(ThemeFactory.COL_PANEL, 0.7), true)
+			draw_rect(fond, Color(ThemeFactory.COL_GOLD_DIM, 0.7), false, 1.0)
+			_texte_ombre(font, Vector2(155.0, _vp_h() - 11.0), act, HORIZONTAL_ALIGNMENT_LEFT, 480, 12, Color.WHITE)
+
+
+## A filled bar: lighter at the top, darker below, a shine along its top
+func _barre_degrade(r: Rect2, col: Color) -> void:
+	var haut: Color = col.lightened(0.28)
+	var bas: Color = col.darkened(0.35)
+	draw_polygon(PackedVector2Array([r.position, Vector2(r.end.x, r.position.y), r.end, Vector2(r.position.x, r.end.y)]),
+		PackedColorArray([haut, haut, bas, bas]))
+	draw_rect(Rect2(r.position.x, r.position.y + 1.0, r.size.x, 1.0), Color(1, 1, 1, 0.35 * col.a), true)
+	draw_rect(Rect2(r.end.x - 1.0, r.position.y, 1.0, r.size.y), Color(1, 1, 1, 0.25 * col.a), true)
+
+
+func _texte_ombre(font: Font, pos: Vector2, t: String, al: HorizontalAlignment, w: float, taille: int, col: Color) -> void:
+	draw_string(font, pos + Vector2(1, 1), t, al, w, taille, Color(0, 0, 0, 0.75))
+	draw_string(font, pos, t, al, w, taille, col)
 
 
 func _draw_stats_bottom_right(font: Font, p: VendettaCharacter) -> void:

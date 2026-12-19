@@ -759,17 +759,17 @@ func _draw() -> void:
 		if p.is_in_combat():
 			sel_col = Color(1.0, 0.1, 0.1, 0.95)
 		elif not p.is_idle():
-			sel_col = Color(0.0, 0.15, 0.85, 0.95)
+			sel_col = Color(0.35, 0.6, 1.0, 0.95)
 		if p.in_own_house or p.in_other_house:
 			var hid: int = p.id if p.in_own_house else p.target_house_id
 			var oh: VendettaBuilding = sim.get_house(hid)
 			if oh != null and oh.is_visible():
-				draw_rect(Rect2(float(oh.x), float(oh.y), float(oh.width), float(oh.height)), sel_col, false, 1.5)
+				_cadre_batiment_occupe(Rect2(float(oh.x), float(oh.y), float(oh.width), float(oh.height)), sel_col)
 		elif p.in_own_castle or p.in_other_castle:
 			var cid: int = p.fief_id if p.in_own_castle else p.target_castle_id
 			var ocs: VendettaBuilding = sim.get_castle(cid)
 			if ocs != null and ocs.is_visible():
-				draw_rect(Rect2(float(ocs.x), float(ocs.y), float(ocs.width), float(ocs.height)), sel_col, false, 1.5)
+				_cadre_batiment_occupe(Rect2(float(ocs.x), float(ocs.y), float(ocs.width), float(ocs.height)), sel_col)
 
 	# 8. Characters and projectiles (Afficher_Persos), over every building
 	for item in _persos_a_dessiner(view_rect):
@@ -889,17 +889,21 @@ func _draw_character_entity(c: VendettaCharacter, player: VendettaCharacter, _fo
 		draw_mesh(_maillage_ombre, null, Transform2D(0.0, Vector2(rx, maxf(3.0, rx * 0.36)), 0.0, centre),
 			Color(1.0, 1.0, 1.0, 0.22 if vole else 0.38))
 
+	# in the water the rings lie flat on its surface, at the waterline
+	var dans_eau: bool = water_clip > 0
+	var centre_anneau: Vector2 = Vector2(feet.x, pos.y + float(c.height - water_clip)) if dans_eau else feet
+	var ecrase: float = 0.45 if dans_eau else 1.0
 	if c.is_player:
 		var pcol := Color(1.0, 1.0, 1.0, 0.9)  # Idle = White
 		if c.is_in_combat():
 			pcol = Color(1.0, 0.1, 0.1, 0.95)  # Combat = Red
 		elif not c.is_idle():
 			pcol = Color(0.0, 0.15, 0.85, 0.95)  # Moving/Working = Blue
-		draw_arc(feet, 11.0, 0.0, TAU, 32, pcol, 1.5, true)
+		_anneau(centre_anneau, 11.0, ecrase, pcol)
 	elif ij != null and ij.armee_selectionnee and ij.soldats_selectionnes.has(c.id):
-		draw_arc(feet, 10.0, 0.0, TAU, 32, Color(0.2, 0.9, 1.0, 0.9), 1.5, true)
+		_anneau(centre_anneau, 10.0, ecrase, Color(0.2, 0.9, 1.0, 0.9))
 	elif player != null and player.action == VendettaCharacter.ACTION_ATTACK_CHAR and player.target_char_id == c.id:
-		draw_arc(feet, 11.0, 0.0, TAU, 32, Color(1.0, 0.2, 0.2, 0.9), 1.5, true)
+		_anneau(centre_anneau, 11.0, ecrase, Color(1.0, 0.2, 0.2, 0.9))
 
 	var alpha: float = 1.0 if c.alive else 0.45
 	var teinte := Color.WHITE
@@ -909,6 +913,8 @@ func _draw_character_entity(c: VendettaCharacter, player: VendettaCharacter, _fo
 		var k: float = clampf(float(flash) / DUREE_FLASH, 0.0, 1.0)
 		teinte = Color(1.0 + 2.2 * k, 1.0 + 1.1 * k, 1.0 + 1.1 * k)
 	composer.draw_character(self, c, pos, alpha, water_clip, teinte)
+	if dans_eau:
+		_remous(c, Vector2(feet.x, pos.y + float(c.height - water_clip)))
 
 	# 3 compact bars BELOW character when < max (HP green/red, Attack red, Defense blue)
 	if c.alive and not c.is_projectile:
@@ -923,6 +929,34 @@ func _draw_character_entity(c: VendettaCharacter, player: VendettaCharacter, _fo
 			_draw_hp_bar(pos.x, by_off, float(c.width), 3.0, c.defense, float(c.bonus_max_defense), Color(0.15, 0.45, 1.0))
 	elif not c.alive and c.action == VendettaCharacter.ACTION_RESURRECT:
 		_draw_hp_bar(pos.x, pos.y - 6.0, float(c.width), 3.0, 100.0 - c.resurrection_timer, 100.0, Color(0.95, 0.95, 1.0))
+
+
+## A ring round a character's feet; flattened (ecrase < 1) on the water
+func _anneau(centre: Vector2, rayon: float, ecrase: float, col: Color) -> void:
+	if ecrase >= 1.0:
+		draw_arc(centre, rayon, 0.0, TAU, 32, col, 1.5, true)
+		return
+	draw_set_transform(centre, 0.0, Vector2(1.0, ecrase))
+	draw_arc(Vector2.ZERO, rayon + 2.0, 0.0, TAU, 32, col, 1.5 / ecrase * 0.7, true)
+	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+
+
+## Ripples where a character meets the water: a light line at the waterline
+## and rings spreading out and fading (wider, more of them while it moves)
+func _remous(c: VendettaCharacter, centre: Vector2) -> void:
+	var t: float = float(Time.get_ticks_msec()) / 1000.0 + float(c.id) * 0.37
+	var bouge: bool = not c.is_idle()
+	var demi: float = float(c.width) * 0.38
+	draw_set_transform(centre, 0.0, Vector2(1.0, 0.4))
+	# the line where the body enters the water
+	draw_arc(Vector2.ZERO, demi, 0.0, TAU, 28, Color(0.85, 0.95, 1.0, 0.55), 2.0, true)
+	var n: int = 3 if bouge else 2
+	var periode: float = 0.9 if bouge else 1.6
+	for i in range(n):
+		var k: float = fmod(t / periode + float(i) / float(n), 1.0)
+		var r: float = demi + k * (10.0 if bouge else 6.0)
+		draw_arc(Vector2.ZERO, r, 0.0, TAU, 32, Color(0.8, 0.92, 1.0, 0.45 * (1.0 - k)), 1.6, true)
+	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 
 
 # ------------------------------------------------------------ effect glow
@@ -999,15 +1033,47 @@ func _draw_hp_bar(bx: float, by: float, bw: float, bh: float, cur: float, max_v:
 		elif ratio > 0.25: col = Color(0.95, 0.6, 0.1)
 		elif ratio > 0.1: col = Color(0.95, 0.2, 0.2)
 		else: col = Color(0.55, 0.05, 0.05)
-	draw_rect(Rect2(bx, by, bw, bh), Color(0.08, 0.08, 0.08, 0.85), true)
-	draw_rect(Rect2(bx, by, bw * ratio, bh), col, true)
+	draw_rect(Rect2(bx - 1.0, by - 1.0, bw + 2.0, bh + 2.0), Color(0, 0, 0, 0.7), true)   # outline
+	draw_rect(Rect2(bx, by, bw, bh), Color(0.06, 0.06, 0.08, 0.9), true)                    # groove
+	if ratio > 0.0:
+		_remplir_barre(Rect2(bx, by, bw * ratio, bh), col, false)
 
 
 func _draw_vertical_bar(bx: float, by: float, bw: float, bh: float, cur: float, max_v: float, fill_col: Color) -> void:
 	var ratio: float = clampf(cur / maxf(1.0, max_v), 0.0, 1.0)
-	draw_rect(Rect2(bx, by, bw, bh), Color(0.08, 0.08, 0.08, 0.85), true)
+	draw_rect(Rect2(bx - 1.0, by - 1.0, bw + 2.0, bh + 2.0), Color(0, 0, 0, 0.7), true)
+	draw_rect(Rect2(bx, by, bw, bh), Color(0.06, 0.06, 0.08, 0.9), true)
 	var fill_h: float = bh * ratio
-	draw_rect(Rect2(bx, by + bh - fill_h, bw, fill_h), fill_col, true)
+	if fill_h > 0.0:
+		_remplir_barre(Rect2(bx, by + bh - fill_h, bw, fill_h), fill_col, true)
+
+
+## A bar's filling: lighter on its leading side, a shine along it
+func _remplir_barre(r: Rect2, col: Color, vertical: bool) -> void:
+	var clair: Color = col.lightened(0.3)
+	var sombre: Color = col.darkened(0.3)
+	var pts := PackedVector2Array([r.position, Vector2(r.end.x, r.position.y), r.end, Vector2(r.position.x, r.end.y)])
+	if vertical:   # left to right: light then dark
+		draw_polygon(pts, PackedColorArray([clair, sombre, sombre, clair]))
+		draw_rect(Rect2(r.position.x, r.position.y, 1.0, r.size.y), Color(1, 1, 1, 0.3), true)
+	else:          # top to bottom
+		draw_polygon(pts, PackedColorArray([clair, clair, sombre, sombre]))
+		draw_rect(Rect2(r.position.x, r.position.y, r.size.x, 1.0), Color(1, 1, 1, 0.3), true)
+
+
+## Afficher_CadreSelection: the building the player is in, a soft outline
+## and corner brackets in the state's colour
+func _cadre_batiment_occupe(r: Rect2, col: Color) -> void:
+	draw_rect(r.grow(1.0), Color(0, 0, 0, 0.35), false, 1.0)
+	draw_rect(r, Color(col, 0.45), false, 1.0)
+	var k: float = minf(12.0, minf(r.size.x, r.size.y) / 3.0)
+	var coins: Array[Vector2] = [r.position, Vector2(r.end.x, r.position.y), r.end, Vector2(r.position.x, r.end.y)]
+	for i in range(4):
+		var o: Vector2 = coins[i]
+		var sx: float = 1.0 if i == 0 or i == 3 else -1.0
+		var sy: float = 1.0 if i < 2 else -1.0
+		draw_line(o, o + Vector2(k * sx, 0.0), col, 2.5)
+		draw_line(o, o + Vector2(0.0, k * sy), col, 2.5)
 
 
 func _draw_player_work_bar(p: VendettaCharacter) -> void:
@@ -1024,18 +1090,18 @@ func _draw_player_work_bar(p: VendettaCharacter) -> void:
 		match p.action:
 			2:
 				var pp: Vector2 = position_affichee(p)
-				_draw_hp_bar(pp.x, pp.y - 5.0, float(p.width), 5.0, p.get_ressource(r), p.get_max_ressources(r), Color.WHITE)
+				_draw_hp_bar(pp.x, pp.y - 6.0, float(p.width), 5.0, p.get_ressource(r), p.get_max_ressources(r), Color(0.95, 0.78, 0.32))
 			102:
-				_draw_hp_bar(float(h.x), float(h.y) - 5.0, float(h.width), 5.0, p.get_ressource(r), p.get_max_ressources(r), Color.WHITE)
+				_draw_hp_bar(float(h.x), float(h.y) - 6.0, float(h.width), 5.0, p.get_ressource(r), p.get_max_ressources(r), Color(0.95, 0.78, 0.32))
 				var mp: int = int(VB.res(r).get("raw_material", -1))
 				if mp >= 0:
-					_draw_vertical_bar(float(h.x) - 5.0, float(h.y), 5.0, float(h.height), p.get_ressource(mp), p.get_max_ressources(mp), Color.WHITE)
+					_draw_vertical_bar(float(h.x) - 7.0, float(h.y), 5.0, float(h.height), p.get_ressource(mp), p.get_max_ressources(mp), Color(0.85, 0.52, 0.28))
 	elif p.action == 500:
 		var co: Array = VB.bat(h.building_type).get("crafted_objects", [])
 		var oi: int = int(co[p.craft_idx]) if p.craft_idx >= 0 and p.craft_idx < co.size() else -1
-		_draw_hp_bar(float(h.x), float(h.y) - 5.0, float(h.width), 5.0, p.craft_progress, float(VB.of(oi, "craft_duration", 1)), Color.WHITE)
+		_draw_hp_bar(float(h.x), float(h.y) - 6.0, float(h.width), 5.0, p.craft_progress, float(VB.of(oi, "craft_duration", 1)), Color(0.95, 0.78, 0.32))
 	if p.in_own_house and h.max_stock > 0.0:
-		_draw_vertical_bar(float(h.x + h.width), float(h.y), 5.0, float(h.height), h.get_stock(), h.max_stock, Color.WHITE)
+		_draw_vertical_bar(float(h.x + h.width) + 2.0, float(h.y), 5.0, float(h.height), h.get_stock(), h.max_stock, Color(0.93, 0.89, 0.78))
 
 
 ## AffTemps.Afficher. The Temps images are a screen door (12.5 to 50 % of

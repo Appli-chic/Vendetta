@@ -117,8 +117,7 @@ static func charger() -> Dictionary:
 	v["CheckJouerMusiques"] = bool(SaveManager.settings.get("music_enabled", true))
 	v["ComboLangues"] = int(SaveManager.settings.get("language", 0))
 	v["CheckModeFenetre"] = bool(SaveManager.settings.get("fullscreen", true))
-	var taille := Vector2i(int(SaveManager.settings.get("window_width", 0)), int(SaveManager.settings.get("window_height", 0)))
-	v["ComboResolution"] = maxi(0, resolutions().find(taille))
+	v["ComboResolution"] = maxi(0, resolutions().find(SaveManager.resolution()))
 	v["ComboEchelleInterface"] = clampi(int(SaveManager.settings.get("ui_scale", 0)), 0, DisplaySettings.MAX_SCALE)
 	v["CheckVSync"] = bool(SaveManager.settings.get("vsync", false))
 	var fps: int = int(SaveManager.settings.get("max_fps", 0))
@@ -167,11 +166,15 @@ static func appliquer(v: Dictionary) -> void:
 	SaveManager.recharger_options()
 
 
-## Window sizes of ComboResolution: index 0 (ZERO) is "maximized", then the
-## sizes that fit on this screen (VB listed Ecran.ini's five 4:3 modes)
+## Window sizes of ComboResolution: index 0 (ZERO) is the screen's own size
+## (native, the default), then the smaller sizes that fit on this screen (VB
+## listed Ecran.ini's five 4:3 modes)
 static func resolutions() -> Array[Vector2i]:
 	var out: Array[Vector2i] = [Vector2i.ZERO]
-	out.append_array(DisplaySettings.window_sizes())
+	var ecran: Vector2i = DisplaySettings.screen_size()
+	for s in DisplaySettings.window_sizes():
+		if s != ecran:
+			out.append(s)
 	return out
 
 

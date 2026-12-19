@@ -1015,7 +1015,20 @@ func _test_affichage() -> void:
 	var tailles: Array[Vector2i] = DisplaySettings.window_sizes(Vector2i(2560, 1440))
 	_assert(tailles.has(Vector2i(2560, 1440)) and tailles.has(Vector2i(1920, 1080)) and not tailles.has(Vector2i(3840, 2160)), "Window sizes fit the screen and include it (%s)" % str(tailles))
 	_assert(DisplaySettings.window_sizes(Vector2i(1700, 1000)).back() == Vector2i(1700, 1000), "An unusual screen size is offered too")
-	_assert(OptionsJeu.resolutions()[0] == Vector2i.ZERO, "ComboResolution starts with Automatique")
+	_assert(OptionsJeu.resolutions()[0] == Vector2i.ZERO and not OptionsJeu.resolutions().has(DisplaySettings.screen_size()), "ComboResolution starts with the screen's size, listed once")
+	var defauts: Dictionary = (load("res://scripts/core/save_manager.gd").new() as Node).settings
+	_assert(bool(defauts["fullscreen"]) and int(defauts["window_width"]) == 0, "By default: full screen at the screen's size")
+	var sauve_l: int = int(SaveManager.settings["window_width"])
+	var sauve_h: int = int(SaveManager.settings["window_height"])
+	SaveManager.settings["window_width"] = DisplaySettings.screen_size().x
+	SaveManager.settings["window_height"] = DisplaySettings.screen_size().y
+	_assert(SaveManager.resolution() == Vector2i.ZERO, "A saved size equal to the screen is the screen entry")
+	SaveManager.settings["window_width"] = 1280
+	SaveManager.settings["window_height"] = 720
+	_assert(SaveManager.resolution() == Vector2i(1280, 720), "A smaller saved size is kept")
+	SaveManager.settings["window_width"] = sauve_l
+	SaveManager.settings["window_height"] = sauve_h
+	_assert(ProjectSettings.get_setting("display/window/size/mode") == DisplayServer.WINDOW_MODE_FULLSCREEN, "The game window opens in full screen")
 	# Automatique: whole-factor scale; a chosen resolution: rendered at that
 	# size and stretched to the window / screen, shape kept
 	var auto_m: Dictionary = DisplaySettings.mode_affichage(Vector2i(3440, 1440), Vector2i.ZERO, 0)

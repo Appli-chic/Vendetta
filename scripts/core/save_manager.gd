@@ -177,8 +177,14 @@ func apply_display_settings() -> void:
 
 
 ## "Résolution" chosen in the options; ZERO = Automatique
+## ZERO: the screen's own size (also a saved size equal to it, or one too big
+## for this screen)
 func resolution() -> Vector2i:
-	return Vector2i(int(settings.get("window_width", 0)), int(settings.get("window_height", 0)))
+	var r := Vector2i(int(settings.get("window_width", 0)), int(settings.get("window_height", 0)))
+	var ecran: Vector2i = DisplaySettings.screen_size()
+	if r == ecran or r.x > ecran.x or r.y > ecran.y:
+		return Vector2i.ZERO
+	return r
 
 
 ## Full screen always covers the whole screen (Linux cannot switch the
