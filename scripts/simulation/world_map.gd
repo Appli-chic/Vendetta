@@ -418,14 +418,20 @@ func constructible(px: int, py: int, l: int = 0, h: int = 0) -> bool:
 		if _valid(t):
 			return not bool(_terr(t).get("unbuildable", false))
 		return false
-	var i: int = 0
-	while i <= l:
-		var j: int = 0
-		while j <= h:
-			if not constructible(px + i, py + j):
+	# Not VB: VB sampled points every cell from the corner, through
+	# TerrainIndice which rounds (a cell then starts half a cell before where
+	# it is drawn) and could miss the far edges. Every cell the rectangle
+	# covers is tested, as drawn, so the placement matches the terrain seen.
+	var x0: int = int(floor(float(px) / tile_w))
+	var y0: int = int(floor(float(py) / tile_h))
+	var x1: int = int(floor(float(px + maxi(l, 1) - 1) / tile_w))
+	var y1: int = int(floor(float(py + maxi(h, 1) - 1) / tile_h))
+	if x0 < 0 or y0 < 0 or x1 >= width or y1 >= height:
+		return false
+	for y in range(y0, y1 + 1):
+		for x in range(x0, x1 + 1):
+			if bool(_terr(y * width + x).get("unbuildable", false)):
 				return false
-			j += tile_h
-		i += tile_w
 	return true
 
 

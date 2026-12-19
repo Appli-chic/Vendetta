@@ -301,7 +301,7 @@ func _creer_montagnes(world: WorldMap, vis: PackedInt32Array) -> Node2D:
 ## Every cell under the peak's rect (less a small margin: the sprite's
 ## corners are transparent) is a mountain; off the map counts as one
 static func _sur_montagne(vis: PackedInt32Array, w: int, h: int, tw: float, th: float, r: Rect2) -> bool:
-	var marge := Vector2(r.size.x * 0.2, r.size.y * 0.15)
+	var marge := Vector2(r.size.x * 0.08, r.size.y * 0.15)
 	var x0: int = int(floor((r.position.x + marge.x) / tw))
 	var x1: int = int(floor((r.end.x - marge.x) / tw))
 	var y0: int = int(floor((r.position.y + marge.y) / th))
