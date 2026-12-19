@@ -3483,11 +3483,13 @@ func argent_prendre(quantite: float, maximum: bool = false) -> void:
 func ressources_prendre(index: int, quantite: float, maximum: bool = false, negatif: bool = false) -> void:
 	if negatif:
 		if maximum:
-			selected_resources[index] = 0.0
+			selected_resources.erase(index)
 		else:
-			selected_resources[index] = get_sel_res(index) - quantite
-			if get_sel_res(index) < 0.0:
-				selected_resources[index] = 0.0
+			var rem: float = get_sel_res(index) - quantite
+			if rem < 1.0:
+				selected_resources.erase(index)
+			else:
+				selected_resources[index] = rem
 		ressources_verifications()
 	else:
 		if maximum:
@@ -3507,13 +3509,17 @@ func ressources_prendre_tout() -> void:
 func ressources_verifications() -> void:
 	if selected_gold > gold:
 		selected_gold = gold
+	if selected_gold < 1.0:
+		selected_gold = 0.0
 	selected_res_flag = false
 	for i in range(_n_res()):
-		if get_sel_res(i) > get_ressource(i):
-			selected_resources[i] = get_ressource(i)
-			if get_ressource(i) < 1.0:
-				selected_resources[i] = 0.0
-		if get_sel_res(i) > 0.0:
+		var cur_sel: float = get_sel_res(i)
+		if cur_sel > get_ressource(i):
+			cur_sel = get_ressource(i)
+		if cur_sel < 1.0:
+			selected_resources.erase(i)
+		else:
+			selected_resources[i] = cur_sel
 			selected_res_flag = true
 
 

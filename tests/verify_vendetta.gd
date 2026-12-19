@@ -1943,7 +1943,33 @@ func _test_scenes_instantiation() -> void:
 		var vhud: VendettaHUD = gw_inst.vendetta_hud
 		_assert(vhud._vp_w() >= 1024.0 and vhud._vp_h() >= 768.0, "VendettaHUD dynamic viewport helpers valid")
 		_assert(vhud.size.x >= 1024.0 and vhud.size.y >= 768.0, "VendettaHUD stretches to viewport size (got %s)" % str(vhud.size))
+		_assert(vhud._tex_cursor != null and vhud._tex_cursor.get_width() == 1152 and vhud._tex_cursor.get_height() == 64, "ArrowCursor spritesheet resolved as 1152x64 (18x64x64)")
 		_assert(vhud._cursor_textures.size() == 18, "VendettaHUD sliced 18 cursor textures (got %d)" % vhud._cursor_textures.size())
+		var exp_cur_sz: int = maxi(24, roundi(24.0 * SaveManager.ui_scale()))
+		for ci in range(vhud._cursor_textures.size()):
+			var ctex: ImageTexture = vhud._cursor_textures[ci]
+			_assert(ctex != null and ctex.get_width() == exp_cur_sz and ctex.get_height() == exp_cur_sz, "Cursor %d scaled to %dx%d" % [ci, exp_cur_sz, exp_cur_sz])
+		# Cursor selection clears cleanly when a resource is deselected to 0
+		var cp: VendettaCharacter = gw_inst.sim.get_player()
+		var cp_saved_res: PackedFloat64Array = cp.resources.duplicate()
+		var cp_saved_sel_res: Dictionary = cp.selected_resources.duplicate()
+		var cp_saved_sel_flag: bool = cp.selected_res_flag
+		var cp_saved_sel_gold: float = cp.selected_gold
+		cp.clear_selection()
+		cp.resources[0] = 5.0
+		cp.resources[2] = 5.0
+		cp.ressources_prendre(0, 1.0)
+		_assert(cp.has_selection() and vhud._cursor_attached_resource(cp) == 0, "Selecting resource 0 attaches it to cursor")
+		cp.ressources_prendre(0, 1.0, false, true)
+		_assert(not cp.selected_resources.has(0) and not cp.selected_res_flag and not cp.has_selection() and vhud._cursor_attached_resource(cp) == -1, "Deselecting resource 0 to 0 removes it from cursor")
+		cp.ressources_prendre(0, 2.0)
+		cp.ressources_prendre(2, 3.0)
+		cp.ressources_prendre(0, 2.0, false, true)
+		_assert(not cp.selected_resources.has(0) and cp.selected_res_flag and vhud._cursor_attached_resource(cp) == 2, "Deselecting first resource advances cursor attachment to next non-zero resource")
+		cp.resources = cp_saved_res
+		cp.selected_resources = cp_saved_sel_res
+		cp.selected_res_flag = cp_saved_sel_flag
+		cp.selected_gold = cp_saved_sel_gold
 		_assert(Input.get_mouse_mode() == Input.MOUSE_MODE_VISIBLE, "OS mouse cursor remains visible")
 		var mm := InputEventMouseMotion.new()
 		mm.position = Vector2(300.0, 300.0)

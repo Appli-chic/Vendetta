@@ -640,7 +640,7 @@ func bouton_commerce_global(k: int, clic_droit: bool) -> void:
 								sim.cmd_perso_prendre_ressource(p.id, j, 20.0)
 						else:
 							if sel > p.get_ressource(j) - 20.0:
-								p.selected_resources[j] = 0.0  # direct write, as in VB
+								p.selected_resources.erase(j)
 								sim.cmd_perso_prendre_ressource(p.id, j, float(VB.vint(p.get_ressource(j) - 20.0)))
 							else:
 								sim.cmd_perso_prendre_ressource(p.id, j, float(VB.vint(p.get_ressource(j) - 20.0 - sel)))

@@ -318,7 +318,7 @@ func _depl_offset_x(army_selected: bool) -> float:
 	return lerp(0.0, -52.0, 0.0 if army_selected else _depl_slide)
 
 
-## The 24 px cursors of Curseurs/ArrowCursor, enlarged by the interface scale
+## The cursors of Curseurs/ArrowCursor, scaled from cell height to the interface scale
 ## (the OS draws hardware cursors at screen pixels, not interface pixels)
 func _build_hw_cursors(echelle: float) -> void:
 	_cursor_textures.clear()
@@ -328,12 +328,16 @@ func _build_hw_cursors(echelle: float) -> void:
 	var c_img: Image = _tex_cursor.get_image()
 	if c_img == null:
 		return
-	var n_cur: int = int(c_img.get_width()) / 24
+	if c_img.is_compressed():
+		c_img.decompress()
+	var cell: int = maxi(1, c_img.get_height())
+	var n_cur: int = int(c_img.get_width()) / cell
+	var cote: int = maxi(24, roundi(24.0 * echelle))
+	var interp: Image.Interpolation = Image.INTERPOLATE_LANCZOS if cell > 24 else Image.INTERPOLATE_NEAREST
 	for ci in range(n_cur):
-		var sub: Image = c_img.get_region(Rect2i(ci * 24, 0, 24, mini(24, c_img.get_height())))
-		var cote: int = roundi(24.0 * echelle)
-		if cote > 24:
-			sub.resize(cote, roundi(float(sub.get_height()) * echelle), Image.INTERPOLATE_NEAREST)
+		var sub: Image = c_img.get_region(Rect2i(ci * cell, 0, cell, cell))
+		if cote != cell:
+			sub.resize(cote, cote, interp)
 		_cursor_textures.append(ImageTexture.create_from_image(sub))
 
 
@@ -2102,22 +2106,34 @@ func _draw_tooltip_box(font: Font, raw_txt: String, origin: Vector2) -> void:
 			_texte_ombre(font, Vector2(card.position.x + pad_x, ly), str(e["text"]), HORIZONTAL_ALIGNMENT_LEFT, card.size.x - pad_x * 2.0 + 2.0, 11, red_col if bool(e["red"]) else ThemeFactory.COL_TEXT)
 
 
+func _cursor_attached_resource(p: VendettaCharacter) -> int:
+	if p == null or not p.selected_res_flag:
+		return -1
+	for rk in p.selected_resources.keys():
+		if int(p.selected_resources[rk]) > 0:
+			return int(rk)
+	return -1
+
+
 func _draw_cursor_and_attached_item(font: Font, p: VendettaCharacter) -> void:
 	var cur_pos: Vector2 = _mouse_pos + Vector2(14.0, 14.0)
 	if p.selected_obj_idx >= 0:
 		var itex: Texture2D = composer.get_item_icon(p.selected_obj_idx)
 		if itex != null:
 			draw_texture_rect(itex, Rect2(cur_pos, Vector2(28, 28)), false)
-	elif p.selected_gold > 0.0:
+	elif int(p.selected_gold) > 0:
 		if _tex_gold != null:
 			draw_texture_rect(_tex_gold, Rect2(cur_pos, Vector2(24, 24)), false)
-		draw_string(font, cur_pos + Vector2(14, 24), "%d$" % int(p.selected_gold), HORIZONTAL_ALIGNMENT_LEFT, 48, 10, Color.YELLOW)
-	elif not p.selected_resources.is_empty():
-		var first_ri: int = int(p.selected_resources.keys()[0])
-		var rtex: Texture2D = composer.get_resource_icon(first_ri)
-		if rtex != null:
-			draw_texture_rect(rtex, Rect2(cur_pos, Vector2(24, 24)), false)
-		draw_string(font, cur_pos + Vector2(14, 24), "%d" % int(p.selected_resources[first_ri]), HORIZONTAL_ALIGNMENT_LEFT, 40, 10, Color.WHITE)
+		_texte_ombre(font, cur_pos + Vector2(14, 24), "%d$" % int(p.selected_gold), HORIZONTAL_ALIGNMENT_LEFT, 48, 10, ThemeFactory.COL_GOLD)
+	else:
+		var att_ri: int = _cursor_attached_resource(p)
+		if att_ri >= 0:
+			var rtex: Texture2D = composer.get_resource_icon(att_ri)
+			if rtex != null:
+				draw_texture_rect(rtex, Rect2(cur_pos, Vector2(24, 24)), false)
+			_texte_ombre(font, cur_pos + Vector2(14, 24), "%d" % int(p.selected_resources[att_ri]), HORIZONTAL_ALIGNMENT_LEFT, 40, 10, Color.WHITE)
 
 	if _cursor_textures.is_empty() and _tex_cursor != null:
-		VendettaWindows._draw_sprite(self, _tex_cursor, _mouse_pos, clampi(_cur_cursor, 0, 17), 0, 24, 24)
+		var c_cell: float = maxf(1.0, float(_tex_cursor.get_height()))
+		var ci: int = clampi(_cur_cursor, 0, maxi(0, int(_tex_cursor.get_width() / c_cell) - 1))
+		draw_texture_rect_region(_tex_cursor, Rect2(_mouse_pos, Vector2(24.0, 24.0)), Rect2(float(ci) * c_cell, 0.0, c_cell, c_cell))
