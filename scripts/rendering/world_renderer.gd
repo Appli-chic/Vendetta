@@ -48,7 +48,7 @@ var _terrain_chunks: Array[Dictionary] = []  # { "pos": Vector2, "tex": ImageTex
 var _plaine_tex: Texture2D
 static var _terrain_mz: TerrainMZ           # MZ autotile atlas, built once
 static var _terrain_mz_essaye: bool = false
-var _couche_terrain: TileMapLayer          # MZ terrain, drawn behind _draw()
+var _couches_terrain: Array[Node2D] = []  # MZ terrain + decor, drawn behind _draw()
 var _res_tex: Texture2D
 var _treasures_tex: Texture2D
 
@@ -381,18 +381,19 @@ func _clamp_cam_pos(pos: Vector2) -> Vector2:
 
 func _bake_terrain_chunks() -> void:
 	_terrain_chunks.clear()
-	if _couche_terrain != null:
-		_couche_terrain.queue_free()
-		_couche_terrain = null
+	for c in _couches_terrain:
+		c.queue_free()
+	_couches_terrain.clear()
 	if sim == null:
 		return
 	if not _terrain_mz_essaye:
 		_terrain_mz_essaye = true
 		_terrain_mz = TerrainMZ.creer()
 	if _terrain_mz != null:
-		_couche_terrain = _terrain_mz.creer_couche(sim.world)
-		_couche_terrain.show_behind_parent = true
-		add_child(_couche_terrain)
+		_couches_terrain = _terrain_mz.creer_couches(sim.world)
+		for c in _couches_terrain:
+			c.show_behind_parent = true
+			add_child(c)
 		return
 	var base_tex: Texture2D = composer.get_tex("Terrains/Plaine_opaque")
 	var over_tex: Texture2D = composer.get_tex("Terrains/Plaine")
@@ -736,7 +737,7 @@ func _draw() -> void:
 			draw_texture(frames[mini(_water_anim_frame, frames.size() - 1)], ch["pos"])
 
 	# 2. Animated water tiles (when frame > 0)
-	if _water_anim_frame > 0 and _plaine_tex != null and _couche_terrain == null:
+	if _water_anim_frame > 0 and _plaine_tex != null and _couches_terrain.is_empty():
 		var tw: int = sim.world.tile_w
 		var th: int = sim.world.tile_h
 		var x0: int = clampi(int(view_rect.position.x) / tw, 0, sim.world.width - 1)
