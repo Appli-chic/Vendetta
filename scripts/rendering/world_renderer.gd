@@ -914,8 +914,11 @@ func _draw() -> void:
 		var valid: bool = ij.emplacement_valide(_mouse_world, demi_curseur_monde())
 		var btex: Texture2D = composer.get_building_tex(bt)
 		var tint := Color(0.3, 1.0, 0.3, 0.65) if valid else Color(1.0, 0.25, 0.25, 0.65)
-		if btex != null:
-			var stages: int = int(bd.get("build_stages", 5))
+		var stages: int = int(bd.get("build_stages", 5))
+		var mz: Texture2D = composer.get_building_stage_tex(bt, stages, get_screen_transform().get_scale().x)
+		if mz != null:
+			draw_texture_rect(mz, Rect2(float(bpos.x), float(bpos.y), float(bw), float(bh)), false, tint)
+		elif btex != null:
 			draw_texture_rect_region(btex, Rect2(float(bpos.x), float(bpos.y), float(bw), float(bh)), Rect2(0.0, float(stages * bh), float(bw), float(bh)), tint)
 		dessiner_cadre_placement(self, Rect2(float(bpos.x), float(bpos.y), float(bw), float(bh)), valid)
 
@@ -960,8 +963,11 @@ func _draw_castle(cs: VendettaBuilding, font: Font) -> void:
 
 
 func _draw_house(h: VendettaBuilding, _font: Font) -> void:
-	var btex: Texture2D = composer.get_building_tex(h.building_type)
-	if btex != null:
+	var mz: Texture2D = composer.get_building_stage_tex(h.building_type, h.get_visual_state(), get_screen_transform().get_scale().x)
+	var btex: Texture2D = null if mz != null else composer.get_building_tex(h.building_type)
+	if mz != null:
+		draw_texture_rect(mz, Rect2(float(h.x), float(h.y), float(h.width), float(h.height)), false)
+	elif btex != null:
 		var state: int = h.get_visual_state()
 		var max_rows: int = maxi(1, int(btex.get_height()) / maxi(1, h.height))
 		state = clampi(state, 0, max_rows - 1)

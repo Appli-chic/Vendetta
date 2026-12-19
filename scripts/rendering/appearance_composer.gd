@@ -86,14 +86,20 @@ func get_portrait(race_idx: int) -> Texture2D:
 func get_building_tex(b_type: int) -> Texture2D:
 	if b_type < 0 or b_type >= GameDB.buildings.size():
 		return null
+	return get_tex("Batiments/" + str(GameDB.buildings[b_type].get("image", "")))
+
+
+## The RPG Maker MZ image of a building's stage (a row of its classic sheet:
+## VB's visual state), drawn over its whole footprint; null when it has no MZ
+## design, is animated, or the MZ sheets are missing (then use the sheet).
+## `densite`: screen pixels per world pixel where it is drawn.
+func get_building_stage_tex(b_type: int, stage: int, densite: float) -> Texture2D:
+	if b_type < 0 or b_type >= GameDB.buildings.size():
+		return null
 	var bd: Dictionary = GameDB.buildings[b_type]
-	# the RPG Maker MZ version when one is designed and its sheets are here
-	# (only when not animated: the MZ sheet has one column)
-	if int(bd.get("anim_frames", 1)) <= 1:
-		var mz: Texture2D = BatimentsMZ.texture(str(bd.get("image", "")), int(bd.get("width", 64)), int(bd.get("height", 64)), int(bd.get("build_stages", 5)) + 1)
-		if mz != null:
-			return mz
-	return get_tex("Batiments/" + str(bd.get("image", "")))
+	if int(bd.get("anim_frames", 1)) > 1:
+		return null
+	return BatimentsMZ.etape(str(bd.get("image", "")), int(bd.get("width", 64)), int(bd.get("height", 64)), int(bd.get("build_stages", 5)) + 1, stage, densite)
 
 
 func get_castle_tex(people_idx: int) -> Texture2D:
