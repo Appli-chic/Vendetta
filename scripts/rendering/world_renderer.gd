@@ -392,6 +392,7 @@ func preparer_couches_terrain(world: WorldMap) -> void:
 	if not _terrain_mz_essaye:
 		_terrain_mz_essaye = true
 		_terrain_mz = TerrainMZ.creer()
+	BatimentsMZ.preparer()
 	Chargement.etape(0.9)
 	if _terrain_mz != null:
 		_couches_preparees = _terrain_mz.creer_couches(world)

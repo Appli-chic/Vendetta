@@ -1108,8 +1108,17 @@ func definir_chrono() -> String:
 	return "%02ds" % duree
 
 
+## Not in VB: steps of path search left in this tick. Many units sent across
+## the map at once froze a frame; past the budget the others (never a player's
+## hero) search theirs on the next tick. Unlimited outside deplacer_persos.
+const ETAPES_CHEMIN_PAR_TOUR: int = 400
+const ETAPES_CHEMIN_ILLIMITEES: int = 1 << 60
+var etapes_chemin_restantes: int = ETAPES_CHEMIN_ILLIMITEES
+
+
 ## Deplacer_Persos
 func deplacer_persos() -> void:
+	etapes_chemin_restantes = ETAPES_CHEMIN_PAR_TOUR
 	var n: int = characters.size()
 	for i in range(n):
 		var p: VendettaCharacter = characters[i]
@@ -1127,6 +1136,7 @@ func deplacer_persos() -> void:
 		if no_commentaire >= 0:
 			if VB.rnd() > 0.99 or i == no_perso:
 				p.set_commentaires(commentaire_message(no_commentaire, p))
+	etapes_chemin_restantes = ETAPES_CHEMIN_ILLIMITEES
 
 
 ## Actions_Persos

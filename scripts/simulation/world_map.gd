@@ -650,12 +650,27 @@ func coef_vitesse(perso, px: int, py: int) -> float:
 	return 1.0
 
 
-## CoefVitesseSimple
+## CoefVitesseSimple. The path search reads it thousands of times per tick:
+## terrain_index, _valid and _terr are written out here
 func coef_vitesse_simple(px: int, py: int) -> float:
-	var t: int = terrain_index(px, py)
-	if _valid(t):
-		return float(_terr(t).get("coef_speed", 0.0))
-	return 1.0
+	# CLng of px / tile_w and py / tile_h: half to even
+	var fx: float = px / float(tile_w)
+	var fy: float = py / float(tile_h)
+	var tx: int = floori(fx)
+	var ty: int = floori(fy)
+	var rx: float = fx - tx
+	var ry: float = fy - ty
+	if rx > 0.5 or (rx == 0.5 and tx & 1):
+		tx += 1
+	if ry > 0.5 or (ry == 0.5 and ty & 1):
+		ty += 1
+	var t: int = tx + ty * width
+	if t <= 0 or t >= terrain_type.size() - 1:
+		return 1.0
+	var c: int = terrain_type[t]
+	if c < 0 or c >= GameDB.terrains.size():
+		return 0.0
+	return GameDB.terrains[c].get("coef_speed", 0.0)
 
 
 func img_decalage_x(px: int, py: int) -> int:

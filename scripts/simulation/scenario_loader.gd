@@ -62,8 +62,15 @@ static func load_snr(res_path: String, sim, _hero_override: Dictionary = {}) -> 
 	var ai: AIController = sim.ai
 	sim.age_speed_coef = float(VB.dget(GameDB.age_speeds, GameDB.default_age_speed_idx, {}).get("coef", 1.0))
 
+	# VB places every resource again after each terrain or decor line; only the
+	# last placement stays, so it is done once, before the next other line
+	var ressources_a_placer: bool = false
 	for brut in lignes:
 		var temp: String = brut.to_lower()
+		if ressources_a_placer and temp != "" and not temp.begins_with("#") and not temp.begins_with("terrain_") \
+				and not temp.begins_with("choix_terrain") and not temp.begins_with("decor"):
+			ressources_a_placer = false
+			sim.placer_ressources()
 		var p_eq: int = temp.find("=")
 		if p_eq >= 0 and not temp.begins_with("#"):
 			var x: String
@@ -153,16 +160,16 @@ static func load_snr(res_path: String, sim, _hero_override: Dictionary = {}) -> 
 				for i in range(maxi_ + 1, _lng(y) + 1):
 					_set_cat(sim, mini_ + 1 + w * i, choix_terrain)
 					_set_cat(sim, _lng(x) + w * i, choix_terrain)
-				sim.placer_ressources()
+				ressources_a_placer = true
 			if temp.begins_with("terrain_carreplein"):
 				var w2: int = sim.world.width
 				for i in range(mini_ + 1, _lng(x) + 1):
 					for j in range(maxi_ + 1, _lng(y) + 1):
 						_set_cat(sim, i + w2 * j, choix_terrain)
-				sim.placer_ressources()
+				ressources_a_placer = true
 			if temp.begins_with("decor"):
 				sim.decor_creer(mini_, _lng(x), _lng(y))
-				sim.placer_ressources()
+				ressources_a_placer = true
 			if temp.begins_with("fief"):
 				for i in range(mini_, maxi_ + 1):
 					_prop_fief(sim, i, prop, x, y)
@@ -203,6 +210,8 @@ static func load_snr(res_path: String, sim, _hero_override: Dictionary = {}) -> 
 						p.arreter()
 				"fin":
 					sim.world.reformer_terrain()
+	if ressources_a_placer:
+		sim.placer_ressources()
 
 	actualiser_infos_fiefs(sim)
 	for p in sim.characters:

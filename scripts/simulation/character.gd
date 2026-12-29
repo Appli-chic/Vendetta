@@ -156,8 +156,6 @@ var path_x: Array[int] = []          # CheminX (1-based in VB, 0-based here)
 var path_y: Array[int] = []          # CheminY
 var path_dir_x: int = 0              # CheminDirectionX
 var path_dir_y: int = 0              # CheminDirectionY
-var path_tmp_x: int = 0              # TempCheminX
-var path_tmp_y: int = 0              # TempCheminY
 var path_complete: bool = false      # CheminComplet
 
 # ---------------------------------------------------------------- Flags / locations
@@ -1543,6 +1541,8 @@ func marcher2() -> bool:
 func marcher3() -> bool:
 	if moving:
 		if path_dir_x != dir_x or path_dir_y != dir_y or not path_complete:
+			if VB.sim.etapes_chemin_restantes <= 0 and not VB.sim.nopersos.has(id):
+				return moving  # searched on the next tick (ETAPES_CHEMIN_PAR_TOUR)
 			calculer_chemin()
 			path_dir_x = dir_x
 			path_dir_y = dir_y
@@ -1576,159 +1576,145 @@ func marcher3() -> bool:
 	return moving
 
 
-## Calculer_Chemin (greedy 8-direction path, terrain-cost aware)
+## Calculer_Chemin (greedy 8-direction path, terrain-cost aware). Units ask
+## for thousands of steps in one tick: the loops work on locals and packed
+## arrays, with the arithmetic (and so the paths) of the VB code
 func calculer_chemin() -> void:
 	var S = VB.sim
 	var W: WorldMap = S.world
-	path_x.clear()
-	path_y.clear()
-	var ix: int = W.tile_w
-	var iy: int = W.tile_w  # VB: IntervalY = Monde.LargeurCase
-	var aff_h: int = W.tile_h  # AffTerrain.Hauteur
-	path_tmp_x = 0
-	path_tmp_y = 0
-	var temp_x: int = 0
-	var temp_y: int = 0
-	var temp_r: float = 0.0
-	var temp_ri: int = 0
-	var quitter: bool = false
+	var cx := PackedInt32Array()  # CheminX / CheminY
+	var cy := PackedInt32Array()
 	if not get_volant() and is_alive() and int(S.rule_pathfinding) > 0:
-		var temp_pi: int = -1
-		var nb_max: int
+		var nb_max: int = 1024
+		path_complete = true
 		var tgt: VendettaCharacter = _perso(target_char_id)
 		if action == 300 and tgt != null and tgt.moving:
 			nb_max = 2
 			path_complete = false
-		else:
-			nb_max = 1024
-			path_complete = true
-		while (absi(temp_x - dir_x) > W.tile_w or absi(temp_y - dir_y) > W.tile_w) and path_x.size() < nb_max and not quitter:
-			var dx: int
-			var dy: int
-			if path_x.is_empty():
-				dx = int(x) - dir_x
-				dy = int(y) - dir_y
-			else:
-				dx = path_x[path_x.size() - 1] - dir_x
-				dy = path_y[path_y.size() - 1] - dir_y
+		var pas: int = W.tile_w  # VB: IntervalX = IntervalY = Monde.LargeurCase
+		# CLng(x -+ pas * 0.7) on a whole x (16-pixel cells: 11.2, never a tie)
+		var diag: int = VB.clng(pas * 0.7)
+		# up-left, up, up-right, left, right, down-left, down, down-right
+		var dirs_x := PackedInt32Array([-diag, 0, diag, -pas, pas, -diag, 0, diag])
+		var dirs_y := PackedInt32Array([-diag, -pas, -diag, 0, 0, diag, pas, diag])
+		var decal_y: int = height - W.tile_h
+		var but_x: int = dir_x
+		var but_y: int = dir_y
+		var ici_x: int = int(x)  # the last step (the unit itself before the first)
+		var ici_y: int = int(y)
+		var temp_x: int = 0
+		var temp_y: int = 0
+		var temp_pi: int = -1    # direction of the previous step
+		while (absi(temp_x - but_x) > pas or absi(temp_y - but_y) > pas) and cx.size() < nb_max:
+			var dx: int = ici_x - but_x
+			var dy: int = ici_y - but_y
 			var l1: float = sqrt(float(dx * dx + dy * dy))
+			var temp_r: float = 0.0
+			var temp_ri: int = 0
 			for i in range(8):
-				if path_x.is_empty():
-					path_tmp_x = int(x)
-					path_tmp_y = int(y)
-				else:
-					path_tmp_x = path_x[path_x.size() - 1]
-					path_tmp_y = path_y[path_y.size() - 1]
-				match i:
-					0:
-						path_tmp_x = VB.clng(path_tmp_x - ix * 0.7)
-						path_tmp_y = VB.clng(path_tmp_y - iy * 0.7)
-					1:
-						path_tmp_y = path_tmp_y - iy
-					2:
-						path_tmp_x = VB.clng(path_tmp_x + ix * 0.7)
-						path_tmp_y = VB.clng(path_tmp_y - iy * 0.7)
-					3:
-						path_tmp_x = path_tmp_x - ix
-					4:
-						path_tmp_x = path_tmp_x + ix
-					5:
-						path_tmp_x = VB.clng(path_tmp_x - ix * 0.7)
-						path_tmp_y = VB.clng(path_tmp_y + iy * 0.7)
-					6:
-						path_tmp_y = path_tmp_y + iy
-					7:
-						path_tmp_x = VB.clng(path_tmp_x + ix * 0.7)
-						path_tmp_y = VB.clng(path_tmp_y + iy * 0.7)
-				var tv: float = ix / W.coef_vitesse_simple(path_tmp_x, path_tmp_y + height - aff_h)
-				dx = path_tmp_x - dir_x
-				dy = path_tmp_y - dir_y
-				var l2: float = sqrt(float(dx * dx + dy * dy))
-				tv = tv + (l2 - l1)
+				var vx: int = ici_x + dirs_x[i]
+				var vy: int = ici_y + dirs_y[i]
+				dx = vx - but_x
+				dy = vy - but_y
+				var tv: float = pas / W.coef_vitesse_simple(vx, vy + decal_y) + (sqrt(float(dx * dx + dy * dy)) - l1)
 				if i == 0 or tv < temp_r:
 					temp_r = tv
 					temp_ri = i
-					temp_x = path_tmp_x
-					temp_y = path_tmp_y
-			if path_x.is_empty():
-				path_x.append(temp_x)
-				path_y.append(temp_y)
+					temp_x = vx
+					temp_y = vy
+			var n: int = cx.size()
+			if n > 0 and temp_pi == temp_ri:
+				cx[n - 1] = temp_x   # straight on: the step is pushed further
+				cy[n - 1] = temp_y
 			else:
-				var n: int = path_x.size()
-				if temp_pi == temp_ri:
-					path_x.remove_at(n - 1)
-					path_y.remove_at(n - 1)
-					path_x.append(temp_x)
-					path_y.append(temp_y)
-				elif n >= 2:
-					if temp_x == path_x[n - 2] and temp_y == path_y[n - 2]:
-						quitter = true
-					else:
-						path_x.append(temp_x)
-						path_y.append(temp_y)
-						temp_pi = temp_ri
-				elif temp_x == path_x[n - 1] and temp_y == path_y[n - 1]:
-					quitter = true
-				else:
-					path_x.append(temp_x)
-					path_y.append(temp_y)
+				# going back to the step before: stuck, the path ends
+				var k: int = n - 2 if n >= 2 else n - 1
+				if k >= 0 and temp_x == cx[k] and temp_y == cy[k]:
+					break
+				cx.append(temp_x)
+				cy.append(temp_y)
+				if n > 0:
 					temp_pi = temp_ri
+			ici_x = temp_x
+			ici_y = temp_y
+			S.etapes_chemin_restantes -= 1
 	else:
 		path_complete = true
-	if path_x.is_empty():
-		path_x.append(dir_x)
-		path_y.append(dir_y)
+	if cx.is_empty():
+		cx.append(dir_x)
+		cy.append(dir_y)
 	else:
-		path_x.remove_at(path_x.size() - 1)
-		path_y.remove_at(path_y.size() - 1)
-		path_x.append(dir_x)
-		path_y.append(dir_y)
+		cx[cx.size() - 1] = dir_x
+		cy[cy.size() - 1] = dir_y
 		if int(S.rule_pathfinding) > 1:
 			var guard: int = 0
 			while true:
 				guard += 1
-				if not chemin_supprimer_etapes_superflues() or path_x.size() < 3 or guard > 4096:
+				var avant: int = cx.size()
+				# one array holds both: a PackedArray argument is a copy once written
+				var r: Array = _chemin_supprimer_etapes_superflues(W, cx, cy)
+				cx = r[0]
+				cy = r[1]
+				if cx.size() == avant or cx.size() < 3 or guard > 4096:
 					break
+	path_x.assign(cx)
+	path_y.assign(cy)
 
 
-## Chemin_Supprimer_EtapesSuperflues (VB collections are 1-based: i maps to index i-1)
-func chemin_supprimer_etapes_superflues() -> bool:
-	var W: WorldMap = VB.sim.world
-	var aff_h: int = W.tile_h
-	var l2: int = base_step * base_step
-	var result: bool = false
-	var upper: int = path_x.size() - 1  # evaluated once, like a VB For
+## Chemin_Supprimer_EtapesSuperflues: drops the steps between which the
+## terrain does not change; returns [CheminX, CheminY]
+## (VB collections are 1-based: i maps to index i-1)
+func _chemin_supprimer_etapes_superflues(W: WorldMap, cx: PackedInt32Array, cy: PackedInt32Array) -> Array:
+	var decal_y: int = height - W.tile_h
+	var pas: int = base_step
+	var l2: int = pas * pas
+	var upper: int = cx.size() - 1  # evaluated once, like a VB For
 	var i: int = 2
 	while i <= upper:
 		var supprimer: bool = true
-		path_tmp_x = path_x[i - 2]
-		path_tmp_y = path_y[i - 2]
-		var t1: float = W.coef_vitesse_simple(path_tmp_x, path_tmp_y + height - aff_h)
-		var guard: int = 0
-		while true:
-			var dx: int = path_x[i] - path_tmp_x
-			var dy: int = path_y[i] - path_tmp_y
+		var tx: int = cx[i - 2]
+		var ty: int = cy[i - 2]
+		var but_x: int = cx[i]
+		var but_y: int = cy[i]
+		var t1: float = W.coef_vitesse_simple(tx, ty + decal_y)
+		var dx: int = but_x - tx
+		var dy: int = but_y - ty
+		for _guard in range(10001):
+			var avant_x: int = tx
+			var avant_y: int = ty
 			var l: float = sqrt(float(dx * dx + dy * dy))
 			if l > 0.0:
-				path_tmp_x = VB.clng(base_step * dx / l + path_tmp_x)
-				path_tmp_y = VB.clng(base_step * dy / l + path_tmp_y)
-				var t2: float = W.coef_vitesse_simple(path_tmp_x, path_tmp_y + height - aff_h)
-				if t1 != t2:
+				# CLng (half to even), written out
+				var fx: float = pas * dx / l + tx
+				var fy: float = pas * dy / l + ty
+				tx = floori(fx)
+				ty = floori(fy)
+				var rx: float = fx - tx
+				var ry: float = fy - ty
+				if rx > 0.5 or (rx == 0.5 and tx & 1):
+					tx += 1
+				if ry > 0.5 or (ry == 0.5 and ty & 1):
+					ty += 1
+				if W.coef_vitesse_simple(tx, ty + decal_y) != t1:
 					supprimer = false
-			guard += 1
-			var ddx: int = path_tmp_x - path_x[i]
-			var ddy: int = path_tmp_y - path_y[i]
-			if ddx * ddx + ddy * ddy < l2 or not supprimer or guard > 10000:
+					break
+			# No progress (LongueurPas 0: a unit that cannot walk): every further
+			# turn would be the same. Going on to the guard for each step froze
+			# the game for seconds
+			if tx == avant_x and ty == avant_y:
+				break
+			dx = but_x - tx
+			dy = but_y - ty
+			if dx * dx + dy * dy < l2:
 				break
 		if supprimer:
-			path_x.remove_at(i - 1)
-			path_y.remove_at(i - 1)
+			cx.remove_at(i - 1)
+			cy.remove_at(i - 1)
 			i -= 1
-			result = true
-		if i >= path_x.size() - 1 or (not path_complete and i >= path_x.size() - 2):
-			return result
+		if i >= cx.size() - 1 or (not path_complete and i >= cx.size() - 2):
+			break
 		i += 1
-	return result
+	return [cx, cy]
 
 
 ## Collision_Projectile

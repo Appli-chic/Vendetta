@@ -550,11 +550,30 @@ const DESSINS: Dictionary = {
 static var _feuilles: Dictionary = {}
 static var _essaye: bool = false
 static var _cache: Dictionary = {}
-const NOUVELLES_PAR_IMAGE: int = 2   # new sizes made per frame (zoom glide)
 const TAILLES_GARDEES: int = 4      # sizes kept per stage
+const TACHES_MAX: int = 4           # sizes being made at once, on worker threads
 const ACCENTUATION: float = 0.5
-static var _image_comptee: int = -1
-static var _faites: int = 0
+static var _taches: Array[_Mise] = []
+static var _image_relevee: int = -1  # frame the finished ones were last collected
+
+
+## One size of a stage, made on a worker thread (a few ms each: made on the
+## main thread they stuttered the zoom)
+class _Mise extends RefCounted:
+	var base: Image
+	var taille: Vector2i    # pixels of the image
+	var emprise: Vector2i   # world pixels it covers
+	var tailles: Dictionary # the stage's sizes, where it goes
+	var img: Image
+	var tache: int = -1
+
+
+## On a worker thread
+static func _faire(mise: _Mise) -> void:
+	var img: Image = mise.base.duplicate()
+	img.resize(mise.taille.x, mise.taille.y, Image.INTERPOLATE_LANCZOS)
+	_accentuer(img, ACCENTUATION)
+	mise.img = img
 
 
 ## The texture of a building's stage (the classic sheet's row `e`), sharp
@@ -566,28 +585,14 @@ static var _faites: int = 0
 ## Its pixels are exactly the size it takes on screen: shrunk once with
 ## Lanczos, then lightly sharpened, and drawn 1:1 at a whole-pixel position
 ## (the renderer aligns it). Mipmaps, or a prepared size the GPU shrinks a
-## little more, blurred the RPG Maker pixel art. While the zoom glides, at
-## most NOUVELLES_PAR_IMAGE new sizes are made per frame and the closest one
-## already made stands in; only the last few sizes are kept.
+## little more, blurred the RPG Maker pixel art. A new size is made on a
+## worker thread; for those few frames the closest one already made (or the
+## full drawing) stands in. Only the last few sizes are kept.
 static func etape(nom: String, w: int, h: int, lignes: int, e: int, densite: float) -> Texture2D:
-	if not DESSINS.has(nom) or w <= 0 or h <= 0 or lignes <= 0:
+	var entree: Dictionary = _entree(nom, w, h, lignes)
+	if entree.is_empty():
 		return null
-	var cle: String = "%s %dx%d %d" % [nom, w, h, lignes]
-	if not _cache.has(cle):
-		if not _charger():
-			return null
-		var images: Array = []
-		for i in range(lignes):
-			var img: Image = _dessiner(DESSINS[nom], i, lignes)
-			var ph: int = roundi(float(img.get_width()) * float(h) / float(w))
-			if img.get_height() != ph:
-				img.resize(img.get_width(), ph, Image.INTERPOLATE_LANCZOS)
-			images.append(img)
-		var tailles: Array = []
-		for i in range(lignes):
-			tailles.append({})
-		_cache[cle] = {"images": images, "tailles": tailles}
-	var entree: Dictionary = _cache[cle]
+	_relever_taches()
 	e = clampi(e, 0, entree.images.size() - 1)
 	var base: Image = entree.images[e]
 	# the width it takes on screen, at most the drawing's own (closer in, the
@@ -595,30 +600,90 @@ static func etape(nom: String, w: int, h: int, lignes: int, e: int, densite: flo
 	var lw: int = clampi(roundi(maxf(densite, 0.25) * float(w)), 1, base.get_width())
 	var tailles: Dictionary = entree.tailles[e]
 	var image_actuelle: int = Engine.get_process_frames()
-	if tailles.has(lw):
-		tailles[lw].vu = image_actuelle
-		return tailles[lw].tex
-	if image_actuelle != _image_comptee:
-		_image_comptee = image_actuelle
-		_faites = 0
-	if _faites >= NOUVELLES_PAR_IMAGE and not tailles.is_empty():
-		var proche: int = -1
-		for t in tailles:
-			if proche < 0 or absi(int(t) - lw) < absi(proche - lw):
-				proche = int(t)
-		return tailles[proche].tex
-	_faites += 1
-	var img: Image = base
-	if lw < base.get_width():
-		img = base.duplicate()
-		img.resize(lw, maxi(1, roundi(float(lw) * float(h) / float(w))), Image.INTERPOLATE_LANCZOS)
-		_accentuer(img, ACCENTUATION)
+	if not tailles.has(lw):
+		if lw < base.get_width():
+			_demander(base, Vector2i(lw, maxi(1, roundi(float(lw) * float(h) / float(w)))), Vector2i(w, h), tailles)
+			if not tailles.is_empty():
+				var proche: int = -1
+				for t in tailles:
+					if proche < 0 or absi(int(t) - lw) < absi(proche - lw):
+						proche = int(t)
+				lw = proche
+			else:
+				lw = base.get_width()
+		if not tailles.has(lw):
+			_ranger(tailles, base, Vector2i(w, h))   # the full drawing
+	tailles[lw].vu = image_actuelle
+	return tailles[lw].tex
+
+
+## The drawings of every stage, made once: {} without a design or the sheets
+static func _entree(nom: String, w: int, h: int, lignes: int) -> Dictionary:
+	if not DESSINS.has(nom) or w <= 0 or h <= 0 or lignes <= 0:
+		return {}
+	var cle: String = "%s %dx%d %d" % [nom, w, h, lignes]
+	if _cache.has(cle):
+		return _cache[cle]
+	if not _charger():
+		return {}
+	var images: Array = []
+	var tailles: Array = []
+	for i in range(lignes):
+		var img: Image = _dessiner(DESSINS[nom], i, lignes)
+		var ph: int = roundi(float(img.get_width()) * float(h) / float(w))
+		if img.get_height() != ph:
+			img.resize(img.get_width(), ph, Image.INTERPOLATE_LANCZOS)
+		images.append(img)
+		tailles.append({})
+	_cache[cle] = {"images": images, "tailles": tailles}
+	return _cache[cle]
+
+
+## Draws every building of the game ahead, on the loading thread: the first
+## one of a type to come into view stopped the game for up to 50 ms
+static func preparer() -> void:
+	for bd in GameDB.buildings:
+		if int(bd.get("anim_frames", 1)) <= 1:
+			_entree(str(bd.get("image", "")), int(bd.get("width", 64)), int(bd.get("height", 64)), int(bd.get("build_stages", 5)) + 1)
+
+
+## At most one size per stage under way: while the zoom glides, the sizes it
+## only passes through are skipped
+static func _demander(base: Image, taille: Vector2i, emprise: Vector2i, tailles: Dictionary) -> void:
+	if _taches.size() >= TACHES_MAX:
+		return
+	for m in _taches:
+		if is_same(m.tailles, tailles):
+			return
+	var mise := _Mise.new()
+	mise.base = base
+	mise.taille = taille
+	mise.emprise = emprise
+	mise.tailles = tailles
+	mise.tache = WorkerThreadPool.add_task(_faire.bind(mise), true, "Image de batiment")
+	_taches.append(mise)
+
+
+## Once per frame: the finished sizes become textures
+static func _relever_taches() -> void:
+	if _taches.is_empty() or Engine.get_process_frames() == _image_relevee:
+		return
+	_image_relevee = Engine.get_process_frames()
+	for k in range(_taches.size() - 1, -1, -1):
+		var mise: _Mise = _taches[k]
+		if WorkerThreadPool.is_task_completed(mise.tache):
+			WorkerThreadPool.wait_for_task_completion(mise.tache)
+			_taches.remove_at(k)
+			_ranger(mise.tailles, mise.img, mise.emprise)
+
+
+static func _ranger(tailles: Dictionary, img: Image, emprise: Vector2i) -> void:
 	var img_tex := ImageTexture.create_from_image(img)
-	img_tex.set_size_override(Vector2i(w, h))
+	img_tex.set_size_override(emprise)
 	var tex := CanvasTexture.new()
 	tex.diffuse_texture = img_tex
 	tex.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
-	tailles[lw] = {"tex": tex, "vu": image_actuelle}
+	tailles[img.get_width()] = {"tex": tex, "vu": Engine.get_process_frames()}
 	# keep the sizes seen last
 	while tailles.size() > TAILLES_GARDEES:
 		var vieille: int = -1
@@ -626,7 +691,6 @@ static func etape(nom: String, w: int, h: int, lignes: int, e: int, densite: flo
 			if vieille < 0 or int(tailles[t].vu) < int(tailles[vieille].vu):
 				vieille = int(t)
 		tailles.erase(vieille)
-	return tex
 
 
 ## Unsharp mask: each pixel pushed away from a blurred copy of the image by
