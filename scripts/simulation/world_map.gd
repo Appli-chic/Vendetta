@@ -507,13 +507,7 @@ func build_roads_between_castles(castles: Array, _decors: Array = []) -> void:
 					break
 	if road_t > 0:
 		for c1 in castles:
-			var kx: int = c1.x - tile_w
-			while kx <= c1.x + c1.width + tile_w:
-				var ly: int = c1.y
-				while ly <= c1.y + c1.height:
-					_set_cat(terrain_index(kx, ly), road_t)
-					ly += tile_h
-				kx += tile_w
+			_paver(c1)
 	reformer_terrain()
 
 
@@ -555,6 +549,25 @@ func _routes_contournant(castles: Array, road_t: int) -> void:
 				if q.x < width and q.y < height:
 					_set_cat(q.y * width + q.x, road_t)
 					g.set_point_weight_scale(q, COUT_ROUTE_EXISTANTE)
+
+
+## The paved square around a castle. VB rounds each row to its cell with CLng,
+## half to even: for a castle halfway between two cells every other row was
+## skipped, and the square came out as stripes. Halves all go down here.
+func _paver(c) -> void:
+	var x0: int = ceili(float(c.x) / tile_w - 0.5) - 1
+	var y0: int = ceili(float(c.y) / tile_h - 0.5)
+	@warning_ignore("integer_division")
+	var x1: int = x0 + (c.width + 2 * tile_w) / tile_w
+	@warning_ignore("integer_division")
+	var y1: int = y0 + c.height / tile_h
+	for y in range(maxi(y0, 0), mini(y1, height - 1) + 1):
+		for x in range(maxi(x0, 0), mini(x1, width - 1) + 1):
+			_set_cat(y * width + x, road_terrain())
+
+
+func road_terrain() -> int:
+	return int(GameDB.world_presets[world_preset_idx].get("road_terrain", 0)) if world_preset_idx >= 0 and world_preset_idx < GameDB.world_presets.size() else 0
 
 
 ## On Error Resume Next: out-of-range writes are skipped.

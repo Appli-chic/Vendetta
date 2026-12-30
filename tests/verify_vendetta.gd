@@ -1583,6 +1583,28 @@ func _test_caravanes() -> void:
 
 
 func _test_faune() -> void:
+	# the square around a castle is paved in full, wherever the castle stands
+	for decalage in [0, 7, GameDB.tile_h / 2, GameDB.tile_h + GameDB.tile_h / 2, 25]:
+		var pave := WorldMap.new()
+		pave.init_size(40, 40, 0)
+		while pave.road_terrain() <= 0 and pave.world_preset_idx < GameDB.world_presets.size() - 1:
+			pave.world_preset_idx += 1
+		var chateau_p := VendettaBuilding.new()
+		chateau_p.width = 128
+		chateau_p.height = 128
+		chateau_p.x = 10 * pave.tile_w + decalage
+		chateau_p.y = 10 * pave.tile_h + decalage
+		pave.build_roads_between_castles([chateau_p])
+		var pleines: Dictionary = {}
+		for y_p in range(40):
+			var n_p: int = 0
+			for x_p in range(40):
+				n_p += 1 if pave.terrain_type[y_p * 40 + x_p] == pave.road_terrain() else 0
+			if n_p > 0:
+				pleines[y_p] = n_p
+		var rangs: Array = pleines.keys()
+		_assert(rangs.size() == 128 / pave.tile_h + 1 and rangs[-1] - rangs[0] == rangs.size() - 1 and pleines.values().min() == 128 / pave.tile_w + 3,
+			"The square around a castle has no gap (offset %d: %s)" % [decalage, str(pleines)])
 	print("[5a12] Wild animals...")
 	var vb_avant = VB.sim
 	var avant: Dictionary = {}
