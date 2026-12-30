@@ -162,6 +162,7 @@ static func actualiser(S: GameSimulation) -> void:
 		return
 	Iles.actualiser(S)
 	Faune.actualiser(S)
+	Chasse.actualiser(S)
 	Primes.actualiser(S)
 	var type: String = en_cours(S)
 	if type == "":

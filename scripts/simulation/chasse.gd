@@ -4,11 +4,13 @@ extends RefCounted
 ## animals. A shop that sells meat, and leather from a second stock
 ## (VendettaBuilding.stock_cuir). Its owner gets near the game without being
 ## noticed and wastes nothing of it; at home, their snares catch a little.
-## The villager who runs it hunts rabbits and deer, never the last of a herd.
+## The villager who runs it hunts rabbits and deer, never the last two of a herd.
 
 const CABANE: String = "CHASSE"        # in GameDB.building_id_map
 const IA_CHASSEUR: String = "Chasseur.ia"
-const VILLAGE_MIN: int = 6             # villagers with a trade, to spare one
+const VILLAGE_MIN: int = 3             # villagers with a trade, to spare one
+const VILLAGEOIS_PAR_CHASSEUR: int = 30
+const PAR_VILLAGE_MAX: int = 3
 const METIER_DE_SECOURS: int = 5       # butcher, where no animal lives
 
 const APPROCHE: float = 45.0           # px: a hunter is not noticed from further
@@ -20,7 +22,7 @@ const CUIR_PAR_VIANDE: float = 0.15    # what the snares give with it
 const MAX_CUIR: float = 20.0
 
 const TERRAIN: float = 1500.0          # px from the cabin: the villager's hunting ground
-const RESERVE: int = 1                 # animals left alive in a herd
+const RESERVE: int = 2                 # animals left alive in a herd
 const SAC_VIANDE: float = 8.0          # home with that much
 const SAC_CUIR: float = 4.0
 
@@ -45,26 +47,48 @@ static func maison_voulue(S: GameSimulation, type_batiment: int) -> int:
 	return METIER_DE_SECOURS if est_cabane(type_batiment) and not possible(S) else type_batiment
 
 
-## One hunter for each village, before the first tick (the events do not exist yet)
+## The hunters of each village, before the first tick (the events do not exist yet)
 static func recruter(S: GameSimulation) -> void:
 	if Faune.nombre(S.world) > 0:
-		engager_villageois(S, IA_CHASSEUR, VILLAGE_MIN)
+		engager_villageois(S, IA_CHASSEUR, VILLAGE_MIN, VILLAGEOIS_PAR_CHASSEUR)
 
 
-## Gives `ia` to one villager of each big enough village, a master or another
-## of the new trades excepted
-static func engager_villageois(S: GameSimulation, ia_voulue: String, mini_gens: int) -> void:
+## Once a minute: a village left without any hunter (a save from before them)
+## gives the trade to one of its people, who changes house by themselves
+static func actualiser(S: GameSimulation) -> void:
+	if S.duree_partie % EvenementsMonde._ticks(S, 1.0) >= 10 or not possible(S):
+		return
+	for p in engager_villageois(S, IA_CHASSEUR, VILLAGE_MIN):
+		p.ai_number = S.ai.charger_ia(p.ai_file)
+		S.ai.ia_init_perso(p.id)
+
+
+## Gives `ia_voulue` to villagers of each big enough village: one, and one more
+## for each `par` people (3 at most). The masters and the other new trades keep
+## theirs; those without a house go first. Returns the villagers changed.
+static func engager_villageois(S: GameSimulation, ia_voulue: String, mini_gens: int, par: int = 0) -> Array[VendettaCharacter]:
+	var out: Array[VendettaCharacter] = []
+	var dernier: int = S.characters.size() - 1   # VB never prepares the AI of the last character
 	for f in range(S.fiefs.size()):
 		if S.fiefs[f].repaire:
 			continue
 		var gens: Array = S.characters.filter(func(p: VendettaCharacter) -> bool:
-			return p.fief_id == f and p.joueur == 0 and not S.nopersos.has(p.id) and p.choose_ai)
-		if gens.size() < mini_gens or gens.any(func(p: VendettaCharacter) -> bool: return p.ai_file == ia_voulue):
+			return p.fief_id == f and p.joueur == 0 and not p.is_summon and not S.nopersos.has(p.id) and p.choose_ai)
+		if gens.size() < mini_gens:
 			continue
-		for p: VendettaCharacter in gens:
-			if not p.ai_file in [Alliages.IA_MAITRE, Peche.IA_PECHEUR, IA_CHASSEUR, Auberge.IA_AUBERGISTE]:
-				p.ai_file = ia_voulue
+		@warning_ignore("integer_division")
+		var voulus: int = 1 if par <= 0 else mini(1 + gens.size() / par, PAR_VILLAGE_MAX)
+		voulus -= gens.filter(func(p: VendettaCharacter) -> bool: return p.ai_file == ia_voulue and p.id != dernier).size()
+		var libres: Array = gens.filter(func(p: VendettaCharacter) -> bool:
+			return p.id != dernier and not p.ai_file in [Alliages.IA_MAITRE, Peche.IA_PECHEUR, IA_CHASSEUR, Auberge.IA_AUBERGISTE])
+		var sans_toit: Array = libres.filter(func(p: VendettaCharacter) -> bool: return not S.houses[p.id].is_visible())
+		for p: VendettaCharacter in sans_toit + libres.filter(func(q: VendettaCharacter) -> bool: return not sans_toit.has(q)):
+			if voulus <= 0:
 				break
+			p.ai_file = ia_voulue
+			out.append(p)
+			voulus -= 1
+	return out
 
 
 # ================================================================ the villager

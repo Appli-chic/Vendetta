@@ -1060,6 +1060,21 @@ func _test_chasse() -> void:
 	_assert(Chasse.est_cabane(type_cabane) and Chasse.possible(sim) and not Chasse.est_cabane(-1), "The cabin exists where animals live")
 	_assert(sim.characters.filter(func(p: VendettaCharacter) -> bool: return p.ai_file == Chasse.IA_CHASSEUR and p.fief_id == 0).size() >= 1, "The big village has a hunter")
 	_assert(sim.ai._bat_mp(type_cabane, heros.id) == -1, "It needs no cattle")
+	var chasseurs := func(f: int) -> int:
+		return sim.characters.filter(func(p: VendettaCharacter) -> bool: return p.ai_file == Chasse.IA_CHASSEUR and p.fief_id == f).size()
+	_assert(chasseurs.call(1) >= 1, "The small village too")
+	for p in sim.characters:   # a save from before the hunters
+		if p.ai_file == Chasse.IA_CHASSEUR:
+			p.ai_file = "Pecheur.ia" if p.id == sim.characters.size() - 1 else "Mineur.ia"
+	var duree: int = sim.duree_partie
+	sim.duree_partie = EvenementsMonde._ticks(sim, 1.0) + 10
+	Chasse.actualiser(sim)
+	_assert(chasseurs.call(0) == 0, "Not looked at on every tick")
+	sim.duree_partie = EvenementsMonde._ticks(sim, 1.0)
+	Chasse.actualiser(sim)
+	Chasse.actualiser(sim)
+	_assert(chasseurs.call(0) == 1 and chasseurs.call(1) == 1, "An older save gets one hunter per village, once")
+	sim.duree_partie = duree
 
 	# the villager
 	var chasseur: VendettaCharacter = sim.characters.filter(func(p: VendettaCharacter) -> bool: return p.ai_file == Chasse.IA_CHASSEUR and p.fief_id == 0)[0]
@@ -1080,7 +1095,7 @@ func _test_chasse() -> void:
 		if f.animaux == Faune.CERF or f.animaux == Faune.LAPIN:
 			f.dead_count = f.citizen_count - 1
 	chasseur.arreter()
-	_assert(Chasse._proie(sim, chasseur, cabane) == -1, "The last of a herd is spared")
+	_assert(Chasse._proie(sim, chasseur, cabane) == -1, "The last of a herd are spared")
 	Chasse.deposer(chasseur, cabane)
 	_assert(cabane.stock == 5.0 and cabane.stock_cuir == 2.0 and chasseur.get_ressource(Faune.CUIR) == 0.0, "Meat and leather in the shop")
 
