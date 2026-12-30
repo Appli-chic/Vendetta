@@ -1,6 +1,6 @@
-[gd_scene load_steps=2 format=3]
+[gd_scene format=3 uid="uid://dnb16p472cxjf"]
 
-[ext_resource type="Script" path="res://tests/verify_vendetta.gd" id="1_ver"]
+[ext_resource type="Script" uid="uid://dcjiff4pcn7n6" path="res://tests/verify_vendetta.gd" id="1_ver"]
 
-[node name="VerifyRunner" type="Node"]
+[node name="VerifyRunner" type="Node" unique_id=1959291039]
 script = ExtResource("1_ver")
