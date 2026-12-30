@@ -7,6 +7,7 @@ extends Node
 ## sessions can run in one process (tests).
 
 signal joueurs_changes()          # the lobby's player list changed
+signal chargement_annonce(p: float)   # client: the host prepares the game (0..1)
 signal monde_recu()               # client: the host started, the replica is ready
 signal avant_delta()              # client: a host tick is about to be applied
 signal apres_delta()              # client: it was applied
@@ -31,6 +32,14 @@ var heros_local: Dictionary = {}
 var hote: Replication.Hote
 var client: Replication.Client
 var _a_envoyer: Array = []
+
+# The start: the host waits until every friend has loaded the world, then all
+# begin at once. What comes for a friend who is still loading waits its turn.
+var parti: bool = false            # host: the game goes on
+var lance: bool = false            # client: the host gave the start
+var en_chargement: bool = false    # client: a thread reads the replica
+var _file: Array = []              # client: [is a whole world, bytes, hero]
+var _temps_chargement: float = 0.0
 
 # LAN discovery: the host announces itself, the lobby lists what it hears
 var _annonce: PacketPeerUDP
@@ -111,6 +120,10 @@ func fermer() -> void:
 	noms.clear()
 	hote = null
 	client = null
+	parti = false
+	lance = false
+	en_chargement = false
+	_file.clear()
 	_a_envoyer.clear()
 	_annonce = null
 	_fermer_routeur()
@@ -199,9 +212,79 @@ func commencer(sim: GameSimulation) -> void:
 	if not est_hote:
 		return
 	hote = Replication.Hote.new(sim)
+	_noter_joueurs()
 	for id in _ids_ordonnes():
 		if id != 1:
 			_envoyer_monde(id)
+
+
+## Who is played by someone, for the rings, the names and the map
+func _noter_joueurs() -> void:
+	var l: Array = [hote.sim.no_perso]
+	for id in _ids_ordonnes():
+		if id != 1 and int(joueurs[id]["perso"]) >= 0:
+			l.append(int(joueurs[id]["perso"]))
+	if hote.sim.joueurs_reseau != l:
+		hote.sim.joueurs_reseau = l
+
+
+## Host: how far its loading is, for the friends' loading screens
+func annoncer_chargement(p: float) -> void:
+	if est_hote and peer != null and not api.get_peers().is_empty():
+		_preparation.rpc(p)
+
+
+@rpc("authority", "reliable")
+func _preparation(p: float) -> void:
+	if client == null:
+		chargement_annonce.emit(p)
+
+
+## Host: the friends who are still loading
+func attendus() -> Array[String]:
+	var l: Array[String] = []
+	for id in _ids_ordonnes():
+		if id != 1 and int(joueurs[id]["perso"]) >= 0 and not joueurs[id].get("pret", false):
+			l.append(str(joueurs[id]["nom"]))
+	return l
+
+
+## Host: everyone begins (a friend who is late begins once ready)
+func lancer() -> void:
+	parti = true
+	for id in _ids_ordonnes():
+		if id != 1 and joueurs[id].get("pret", false):
+			_lancer.rpc_id(id)
+
+
+@rpc("authority", "reliable")
+func _lancer() -> void:
+	lance = true
+
+
+## Client: the world is loaded; what came meanwhile is applied
+func pret() -> void:
+	en_chargement = false
+	var file: Array = _file
+	_file = []
+	for e in file:
+		if e[0]:
+			_recevoir_monde(e[1], e[2])
+		else:
+			_recevoir_delta(e[1])
+	if peer != null:
+		_signaler_pret.rpc_id(1)
+	else:
+		lance = true
+
+
+@rpc("any_peer", "reliable")
+func _signaler_pret() -> void:
+	var id: int = api.get_remote_sender_id()
+	if est_hote and joueurs.has(id):
+		joueurs[id]["pret"] = true
+		if parti:
+			_lancer.rpc_id(id)
 
 
 func _envoyer_monde(id: int) -> void:
@@ -219,6 +302,7 @@ func _envoyer_monde(id: int) -> void:
 	sim.characters[perso].is_ai = false   # back from "mode auto"
 	if not sim.heros_distants.has(nom):
 		sim.heros_distants.append(nom)
+	_noter_joueurs()
 	# complet() resets the deltas: every client gets the same stream again
 	var monde: PackedByteArray = _compresser(hote.complet())
 	for autre in _ids_ordonnes():
@@ -259,6 +343,7 @@ static func placer_heros(sim: GameSimulation, heros: Dictionary) -> int:
 func diffuser_tick() -> void:
 	if hote == null or not est_hote or api.get_peers().is_empty():
 		return
+	_noter_joueurs()
 	_recevoir_delta.rpc(_compresser(hote.delta()))
 
 
@@ -301,6 +386,9 @@ static func commandes_permises(sim: GameSimulation, perso: int, cmds: Array) -> 
 # ------------------------------------------------------------------ client side
 @rpc("authority", "reliable")
 func _recevoir_monde(octets: PackedByteArray, perso: int) -> void:
+	if en_chargement:
+		_file.append([true, octets, perso])
+		return
 	var d = _decompresser(octets)
 	if not (d is Dictionary):
 		return
@@ -323,6 +411,9 @@ func _refuser(raison: String) -> void:
 @rpc("authority", "reliable")
 func _recevoir_delta(octets: PackedByteArray) -> void:
 	if client == null:
+		return
+	if en_chargement:
+		_file.append([false, octets])
 		return
 	var d = _decompresser(octets)
 	if d is Dictionary:
@@ -355,6 +446,11 @@ func _process(delta: float) -> void:
 		# one batch per frame: paired orders stay together
 		_recevoir_commandes.rpc_id(1, var_to_bytes(_a_envoyer))
 		_a_envoyer.clear()
+	if est_hote and Chargement.actif:
+		_temps_chargement -= delta
+		if _temps_chargement <= 0.0:
+			_temps_chargement = 0.25
+			annoncer_chargement(Chargement.progression)
 	_lan(delta)
 
 

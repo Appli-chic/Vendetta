@@ -89,6 +89,7 @@ var _couche_lueurs: _CoucheLueurs      # additive layer drawing the halos
 var _couleurs_lueurs: Dictionary = {}  # effect index -> Color (a = strength)
 var _pv_vus: Dictionary = {}           # instance id -> hp at the last tick
 var _flashs: Dictionary = {}           # instance id -> seconds of hit flash left
+const COL_AMI := Color(0.30, 1.0, 0.42)   # the other players: ring, name, map
 const DUREE_FLASH: float = 0.16
 var _temps: float = 0.0
 
@@ -1285,6 +1286,8 @@ func _draw_character_entity(c: VendettaCharacter, player: VendettaCharacter, _fo
 		if barque:   # a mere trace: the boat shows well enough where the hero is
 			pcol.a *= 0.55 if c.is_in_combat() else 0.22
 		_anneau(centre_anneau, 11.0 + large, ecrase, pcol)
+	elif sim.est_ami(c):   # another player
+		_anneau(centre_anneau, 11.0 + large, ecrase, Color(COL_AMI, 0.45 if barque else 0.95))
 	elif ij != null and ij.armee_selectionnee and ij.soldats_selectionnes.has(c.id):
 		_anneau(centre_anneau, 10.0 + large, ecrase, Color(0.2, 0.9, 1.0, 0.9))
 	elif player != null and player.action == VendettaCharacter.ACTION_ATTACK_CHAR and player.target_char_id == c.id:

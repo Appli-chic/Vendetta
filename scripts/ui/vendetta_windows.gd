@@ -3437,7 +3437,7 @@ func _draw_win_map(canvas: CanvasItem, font: Font, wp: Vector2, p: VendettaChara
 	for c in sim.characters:
 		var ppos: Vector2 = abs_mr.position + Vector2((c.x / pw - ox) / ech_x * large_x, (c.y / ph - oy) / ech_y * large_y)
 		if not abs_mr.has_point(ppos): continue
-		if c.id == p.id or not _map_shows_char(c) or Faune.est(sim, c) or Caravanes.est(sim, c): continue
+		if c.id == p.id or sim.est_ami(c) or not _map_shows_char(c) or Faune.est(sim, c) or Caravanes.est(sim, c): continue
 		if brume != null and not brume.voit_perso(sim, c): continue
 		if c.is_in_combat():
 			canvas.draw_arc(ppos, 3.0 + ping_phase * 5.0, 0.0, TAU, 14, Color(1.0, 0.22, 0.18, (1.0 - ping_phase) * 0.85), 1.3, true)
@@ -3512,6 +3512,24 @@ func _draw_win_map(canvas: CanvasItem, font: Font, wp: Vector2, p: VendettaChara
 			var ly: float = clampf(cpos_l.y + 14.0, abs_mr.position.y + 10.0, abs_mr.end.y - 3.0)
 			var lcol: Color = Color(1.0, 0.92, 0.60) if cs.fief_id == p.fief_id else (Color(0.84, 0.92, 1.0) if fief_l.team_id == p.team_id else (Color(0.88, 0.68, 1.0) if fief_l.repaire else Color(1.0, 0.66, 0.62)))
 			_texte_ombre(canvas, font, Vector2(lx, ly), fname, HORIZONTAL_ALIGNMENT_LEFT, tw_f + 4.0, 9, lcol)
+
+	# The other players: a green dot and their name, wherever they are (in a
+	# building, or in the fog if they are of this side)
+	for i_ami: int in sim.joueurs_reseau:
+		var ami: VendettaCharacter = sim.characters[i_ami] if i_ami < sim.characters.size() else null
+		if ami == null or not sim.est_ami(ami) or (ami.team_id != p.team_id and brume != null and not brume.voit_perso(sim, ami)):
+			continue
+		var a_pt: Vector2 = _map_world_to_rect(ami.x, ami.y, abs_mr)
+		if not abs_mr.has_point(a_pt):
+			continue
+		var a_col := Color(WorldRenderer.COL_AMI, 1.0 if ami.alive else 0.5)
+		if ami.is_in_combat():
+			canvas.draw_arc(a_pt, 4.0 + ping_phase * 6.0, 0.0, TAU, 16, Color(1.0, 0.22, 0.18, 1.0 - ping_phase), 1.5, true)
+		canvas.draw_circle(a_pt, 4.5, Color(0.03, 0.05, 0.03, 0.95))
+		canvas.draw_circle(a_pt, 3.2, a_col)
+		var a_l: float = font.get_string_size(ami.name, HORIZONTAL_ALIGNMENT_LEFT, -1, 9).x
+		_texte_ombre(canvas, font, Vector2(clampf(a_pt.x - a_l * 0.5, abs_mr.position.x + 2.0, maxf(abs_mr.position.x + 2.0, abs_mr.end.x - a_l - 2.0)), maxf(abs_mr.position.y + 10.0, a_pt.y - 7.0)),
+			ami.name, HORIZONTAL_ALIGNMENT_LEFT, a_l + 4.0, 9, a_col)
 
 	# Layer 8: Camera viewport box
 	if renderer != null:

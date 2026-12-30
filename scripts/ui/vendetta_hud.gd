@@ -1147,7 +1147,7 @@ func _draw() -> void:
 			draw_texture_rect(_splash_tex, Rect2(sx, sy_img, 640.0, 480.0), false, Color(1, 1, 1, a))
 		if not _splash_tip.is_empty():
 			var tip_w: float = minf(784.0, vw - 32.0)
-			draw_string(font, Vector2((vw - tip_w) * 0.5, minf(vh - 32.0, sy_img + 520.0)), _splash_tip, HORIZONTAL_ALIGNMENT_CENTER, int(tip_w), 14, Color(1, 0.95, 0.8, a))
+			draw_multiline_string(font, Vector2((vw - tip_w) * 0.5, minf(vh - 48.0, sy_img + 524.0)), _splash_tip, HORIZONTAL_ALIGNMENT_CENTER, tip_w, 14, 3, Color(1, 0.95, 0.8, a))
 
 
 func _draw_status_bars_and_action(font: Font, p: VendettaCharacter) -> void:

@@ -286,6 +286,15 @@ var pieges: Array = []
 ## Meteors and stars on their way down (Sorts)
 var chutes: Array = []
 
+## The heroes people play in this network game (character indexes, the host's
+## too), kept by the host; empty in a solo game
+var joueurs_reseau: Array = []
+
+## Another player's hero
+func est_ami(c: VendettaCharacter) -> bool:
+	return c.id != no_perso and joueurs_reseau.has(c.id)
+
+
 # ------------------------------------------------------------ partie / engine state
 var indice_mode: int = MODE_MONDE      # Partie.IndiceMode
 var ressources_de_depart: int = 0      # Partie.RessourcesDeDepart

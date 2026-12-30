@@ -3173,6 +3173,22 @@ func _test_session_reseau() -> void:
 		if recu[0]:
 			break
 	_assert(recu[0] and sc.client != null and sc.client.sim.get_player().name == "AmiReseauTest", "The friend receives the world and plays their hero")
+	# everyone begins together, once the friend has loaded the world
+	_assert(sh.attendus() == (["AmiReseauTest"] as Array[String]) and not sc.lance, "The host waits for the friend's loading (%s)" % str(sh.attendus()))
+	sc.pret()
+	for _i in range(120):
+		await get_tree().process_frame
+		if sh.attendus().is_empty():
+			break
+	_assert(sh.attendus().is_empty() and not sc.lance, "The friend says it is ready, and waits for the start")
+	sh.lancer()
+	for _i in range(120):
+		await get_tree().process_frame
+		if sc.lance:
+			break
+	_assert(sc.lance, "The host gives the start")
+	_assert(sc.client.sim.joueurs_reseau == [hs.no_perso, perso_ami] and sc.client.sim.est_ami(sc.client.sim.characters[hs.no_perso])
+		and hs.est_ami(hs.characters[perso_ami]) and not hs.est_ami(hs.get_player()), "Each knows who the other players are (%s)" % str(sc.client.sim.joueurs_reseau))
 	# the friend orders a move; the host runs it, the friend sees it
 	var cs: GameSimulation = sc.client.sim if sc.client != null else null
 	if cs != null:
@@ -3232,7 +3248,11 @@ func _test_session_reseau() -> void:
 	Reseau.est_hote = false
 	var gw_client: Node = (load("res://scenes/game_world.tscn") as PackedScene).instantiate()
 	add_child(gw_client)
-	await get_tree().process_frame
+	Reseau._recevoir_delta(SessionReseau._compresser(hote2.delta()))
+	_assert(Reseau.en_chargement and Reseau._file.size() == 1 and not gw_client.lancee, "What comes during a friend's loading waits")
+	if not gw_client.charge:
+		await gw_client.chargement_termine
+	_assert(gw_client.lancee and not Reseau.en_chargement and Reseau._file.is_empty(), "...and is applied before the game begins")
 	_assert(gw_client.sim == Reseau.client.sim and gw_client.sim.mode_reseau == GameSimulation.RESEAU_CLIENT, "A friend's game screen shows the host's world")
 	var avant_t: int = gw_client.sim.duree_partie
 	for _t in range(3):
@@ -4585,6 +4605,11 @@ func _test_scenes_instantiation() -> void:
 			await get_tree().process_frame
 			attente += 1
 		_assert(gw_inst.charge, "GameWorld finishes loading behind the loading screen")
+		var humeur_avant: String = VendettaAudio.get_singleton()._desired_mood if VendettaAudio.get_singleton() != null else ""
+		gw_inst.lancee = false
+		gw_inst._jouer_musique("Combat", true)
+		_assert(gw_inst._humeur == "Debut" and (VendettaAudio.get_singleton() == null or VendettaAudio.get_singleton()._desired_mood == humeur_avant), "No music before the game is on the screen")
+		gw_inst.lancee = true
 		await get_tree().process_frame
 		_assert(gw_inst.sim != null and gw_inst.renderer != null and gw_inst.vendetta_hud != null, "GameWorld initialized sim, renderer, & vendetta_hud cleanly")
 		var vhud: VendettaHUD = gw_inst.vendetta_hud

@@ -6,6 +6,12 @@ extends Control
 
 var texture: Texture2D
 var astuce: String = ""
+## What is being waited for (other players), over the picture
+var message: String = "":
+	set(v):
+		if v != message:
+			message = v
+			queue_redraw()
 var progression: float = 0.0:
 	set(v):
 		progression = clampf(v, 0.0, 1.0)
@@ -38,3 +44,5 @@ func _draw() -> void:
 	draw_rect(barre, Color(0.12, 0.1, 0.08), true)
 	draw_rect(Rect2(barre.position, Vector2(barre.size.x * progression, barre.size.y)), Color(0.85, 0.68, 0.3), true)
 	draw_rect(barre, Color(0.55, 0.45, 0.3), false, 1.0)
+	if message != "":
+		draw_string(font, Vector2(sx, maxf(14.0, sy_img - 12.0)), message, HORIZONTAL_ALIGNMENT_CENTER, 640.0, 14, Color(1, 0.95, 0.8))

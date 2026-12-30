@@ -116,6 +116,7 @@ func dessiner(hud: VendettaHUD, font: Font, sim: GameSimulation, renderer: World
 		var heros: bool = c.id == sim.no_perso
 		if admettre(c, heros, t):
 			ajouter(c, heros, font, t)
+	_nommer_amis(hud, font, sim, renderer, vue)
 	if _bulles.is_empty():
 		return
 	_bulles = _bulles.filter(func(b: Dictionary) -> bool:
@@ -126,13 +127,25 @@ func dessiner(hud: VendettaHUD, font: Font, sim: GameSimulation, renderer: World
 	var places: Array[Rect2] = []
 	for b in _bulles:
 		var c: VendettaCharacter = sim.characters[b["id"]]
-		var pointe: Vector2 = renderer.world_to_screen(renderer.position_affichee(c) + Vector2(c.width * 0.5, 0.0)) - Vector2(0.0, 3.0)
+		var pointe: Vector2 = renderer.world_to_screen(renderer.position_affichee(c) + Vector2(c.width * 0.5, 0.0)) - Vector2(0.0, 18.0 if sim.est_ami(c) else 3.0)
 		var r := Rect2((pointe - Vector2(b["taille"].x * 0.5, b["taille"].y + 7.0)).round(), b["taille"])
 		if not placer(r, places, b["bavard"]):
 			b["fin"] = minf(b["fin"], t + 0.25)   # no room left: it gives way
 			continue
 		r = places.back()
 		_dessiner_bulle(hud, font, b, r, pointe.round(), minf(1.0, minf((t - b["debut"]) / 0.12, (b["fin"] - t) / 0.3)))
+
+
+## The other players' names, over their heads
+func _nommer_amis(hud: VendettaHUD, font: Font, sim: GameSimulation, renderer: WorldRenderer, vue: Rect2) -> void:
+	for i: int in sim.joueurs_reseau:
+		var c: VendettaCharacter = sim.characters[i] if i < sim.characters.size() else null
+		if c == null or not sim.est_ami(c) or not c.is_visible() or not vue.has_point(Vector2(c.x + c.width * 0.5, c.y)) or not renderer.voit_perso(c):
+			continue
+		var tete: Vector2 = renderer.world_to_screen(renderer.position_affichee(c) + Vector2(c.width * 0.5, 0.0)).round()
+		var l: float = font.get_string_size(c.name, HORIZONTAL_ALIGNMENT_LEFT, -1, 11).x
+		hud._boite(Rect2(tete.x - l * 0.5 - 5.0, tete.y - 17.0, l + 10.0, 15.0), Color(0.03, 0.05, 0.04, 0.55), Color.TRANSPARENT, 4)
+		hud._texte_ombre(font, Vector2(tete.x - l * 0.5, tete.y - 5.5), c.name, HORIZONTAL_ALIGNMENT_LEFT, -1.0, 11, WorldRenderer.COL_AMI)
 
 
 ## Over the balloons already there; a remark climbs over one, not more

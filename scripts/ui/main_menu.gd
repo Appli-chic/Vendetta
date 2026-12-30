@@ -120,6 +120,8 @@ func _build_ui() -> void:
 	_center_modal(_multijoueur)
 	if not Reseau.monde_recu.is_connected(_on_launch_game):
 		Reseau.monde_recu.connect(_on_launch_game)
+		Reseau.chargement_annonce.connect(_hote_charge)
+		Reseau.termine.connect(func(_raison: String) -> void: _fermer_attente())
 
 	_options_modal = OptionsWindow.new()
 	_options_modal.visible = false
@@ -370,6 +372,32 @@ func _construire_apropos() -> PanelContainer:
 	ok.pressed.connect(p.hide)
 	bas.add_child(ok)
 	return p
+
+
+## A friend, while the host prepares the game: the same loading screen, whose
+## bar goes on in the game scene with this computer's own part
+var _attente: CanvasLayer
+var _ecran_attente: EcranChargement
+
+func _hote_charge(p: float) -> void:
+	if _attente == null:
+		VendettaAudio.stop_music()
+		_attente = CanvasLayer.new()
+		_attente.layer = 20
+		add_child(_attente)
+		_ecran_attente = EcranChargement.new()
+		Chargement.habiller(_ecran_attente)
+		_attente.add_child(_ecran_attente)
+		_ecran_attente.message = ("%s is preparing the game..." if GameDB.lang_idx == 1 else "%s prépare la partie...") % (Reseau.noms[0] if not Reseau.noms.is_empty() else "?")
+	_ecran_attente.progression = p * 0.6   # PART_HOTE of the game scene
+
+
+func _fermer_attente() -> void:
+	if _attente != null:
+		_attente.queue_free()
+		_attente = null
+		Chargement.oublier_image()
+		VendettaAudio.play_music_mood("Menu", false)
 
 
 func _on_launch_game() -> void:
