@@ -69,12 +69,15 @@ const DECORS: Dictionary = {
 	2: [0.025, [[11, 5, 3.0], [12, 15, 2.0], [15, 13, 2.0], [15, 14, 1.0], [12, 4, 0.3], [8, 3, 1.0]]],    # dirt: pebbles, dead leaves
 	3: [0.02, [[15, 13, 3.0], [15, 14, 2.0], [11, 15, 1.0], [14, 13, 0.8], [11, 5, 1.0]]],                 # desert: dry tufts, cactus
 	10: [0.025, [[9, 11, 3.0], [10, 11, 2.0], [11, 12, 2.0], [12, 11, 1.0], [12, 10, 1.0], [8, 10, 0.3]]],  # snow: frosted tufts
-	11: [0.008, [[13, 15, 2.0], [14, 15, 1.0], [15, 15, 1.0]]],                                            # water: lily pads
+	11: [0.03, [[13, 15, 2.0], [14, 15, 1.0], [15, 15, 1.0]]],                                            # water: lily pads (near the shore)
 }
 const ECHELLE_DECOR: float = 1.0 / 3.0  # 48 px tile -> one 16 px cell
 const DECALAGE_DECOR: int = 3           # px of jitter inside the cell
 const GROUPES_DECOR: float = 0.08       # noise frequency: decor comes in patches
 const CHUNK_DECOR: int = 32             # cells per side of a decor node (culled alone)
+
+const NENUPHAR_MAX: float = 3.0         # cells from the land: the open sea has none
+const PROFONDEUR_MAX: int = 20          # cells
 
 static var _materiau: ShaderMaterial
 
@@ -168,6 +171,9 @@ func _construire() -> void:
 	src.margins = Vector2i(BORD, BORD)
 	src.separation = Vector2i(2 * BORD, 2 * BORD)
 	src.texture_region_size = Vector2i(T, T)
+	# Godot's own copy of the tiles has a border of 1 px: the ripple of the water
+	# reads further, and drew light dashes along the cells. Ours has BORD px.
+	src.use_texture_padding = false
 	for t in TERRAINS:
 		var n_images: int = (TERRAINS[t] as Dictionary).get("images", [0]).size()
 		for col in range(_nb_formes):
@@ -271,6 +277,55 @@ static func materiau_plantes() -> ShaderMaterial:
 	return _materiau_plantes
 
 
+## How far each cell of water is from the land, in thirds of a cell (0: land).
+## Straight steps count 3 and diagonal ones 4, in one pass down and one up:
+## rounder than counting cells, and quick on the largest maps.
+static func _profondeurs(world: WorldMap) -> PackedInt32Array:
+	var w: int = world.width
+	var h: int = world.height
+	var maxi_d: int = PROFONDEUR_MAX * 3
+	var d := PackedInt32Array()
+	d.resize(w * h)
+	for i in range(w * h):
+		d[i] = maxi_d if world.terrain_type[i] == WorldMap.T_EAU else 0
+	for y in range(h):
+		for x in range(w):
+			var i: int = y * w + x
+			var v: int = d[i]
+			if v == 0:
+				continue
+			if x > 0: v = mini(v, d[i - 1] + 3)
+			if y > 0:
+				v = mini(v, d[i - w] + 3)
+				if x > 0: v = mini(v, d[i - w - 1] + 4)
+				if x < w - 1: v = mini(v, d[i - w + 1] + 4)
+			d[i] = v
+	for y in range(h - 1, -1, -1):
+		for x in range(w - 1, -1, -1):
+			var i: int = y * w + x
+			var v: int = d[i]
+			if v == 0:
+				continue
+			if x < w - 1: v = mini(v, d[i + 1] + 3)
+			if y < h - 1:
+				v = mini(v, d[i + w] + 3)
+				if x > 0: v = mini(v, d[i + w - 1] + 4)
+				if x < w - 1: v = mini(v, d[i + w + 1] + 4)
+			d[i] = v
+	return d
+
+
+static func _donner_profondeur(world: WorldMap, d: PackedInt32Array) -> void:
+	var octets := PackedByteArray()
+	octets.resize(d.size())
+	for i in range(d.size()):
+		octets[i] = mini(255, d[i] * 4)
+	var img := Image.create_from_data(world.width, world.height, false, Image.FORMAT_R8, octets)
+	materiau().set_shader_parameter("profondeur", ImageTexture.create_from_image(img))
+	materiau().set_shader_parameter("cote", float(world.tile_w))
+	materiau().set_shader_parameter("avec_profondeur", true)
+
+
 func _nouvelle_couche(world: WorldMap, ts: TileSet) -> TileMapLayer:
 	var couche := TileMapLayer.new()
 	couche.tile_set = ts
@@ -318,7 +373,9 @@ func creer_couches(world: WorldMap) -> Array[Node2D]:
 		Chargement.dans(0.9, 0.98, float(y + 1) / float(h))
 
 	var couches: Array[Node2D] = [couche]
-	couches.append_array(_creer_decors(world, vis))
+	var profondeur: PackedInt32Array = _profondeurs(world)
+	_donner_profondeur(world, profondeur)
+	couches.append_array(_creer_decors(world, vis, profondeur))
 	couches.append(_creer_montagnes(world, vis))
 	return couches
 
@@ -327,7 +384,7 @@ func creer_couches(world: WorldMap) -> Array[Node2D]:
 ## cells of each terrain (never on a border, where they would sit across two
 ## biomes). Drawn from the cell's position only: every player of a network
 ## game sees the same ones. One node per chunk so the hidden ones are culled.
-func _creer_decors(world: WorldMap, vis: PackedInt32Array) -> Array[Node2D]:
+func _creer_decors(world: WorldMap, vis: PackedInt32Array, profondeur: PackedInt32Array) -> Array[Node2D]:
 	var out: Array[Node2D] = []
 	if _tex_decor == null:
 		return out
@@ -357,6 +414,8 @@ func _creer_decors(world: WorldMap, vis: PackedInt32Array) -> Array[Node2D]:
 						t = 0
 					if not DECORS.has(t) or not _interieur(world.terrain_type, w, h, x, y):
 						continue
+					if t == WorldMap.T_EAU and profondeur[y * w + x] > NENUPHAR_MAX * 3.0:
+						continue
 					var de: int = hash(Vector2i(x * 31 + 7, y * 17 + 3)) & 0x7FFFFFFF
 					# density follows the patch noise: 0.2x between patches, 1.8x in them
 					var densite: float = float((DECORS[t] as Array)[0]) * (1.0 + groupes.get_noise_2d(x, y) * 0.8 / 0.5)
@@ -374,7 +433,7 @@ func _creer_decors(world: WorldMap, vis: PackedInt32Array) -> Array[Node2D]:
 					var jy: float = float(de / 300000 % (2 * DECALAGE_DECOR + 1) - DECALAGE_DECOR)
 					var r := Rect2(Vector2(x * tw + jx, y * th + jy), taille)
 					if de / 7 % 2 == 1:
-						r = Rect2(r.position + Vector2(r.size.x, 0.0), Vector2(-r.size.x, r.size.y))
+						r = _miroir(r)
 					noeud.cibles.append(r)
 					noeud.sources.append(_rect_decor[Vector2i(int(tuile[0]), int(tuile[1]))])
 			if not noeud.cibles.is_empty():
@@ -382,6 +441,12 @@ func _creer_decors(world: WorldMap, vis: PackedInt32Array) -> Array[Node2D]:
 			else:
 				noeud.free()
 	return out
+
+
+## The same place, drawn mirrored: Godot flips a rect of negative width where it
+## is, its position stays the left edge
+static func _miroir(r: Rect2) -> Rect2:
+	return Rect2(r.position, Vector2(-r.size.x, r.size.y))
 
 
 ## The cell and its 8 neighbours are the same terrain (in the simulation's
@@ -466,7 +531,7 @@ class _Montagnes extends Node2D:
 		for i in range(pics.size()):
 			var r: Rect2 = pics[i]
 			if miroirs[i]:
-				r = Rect2(r.position + Vector2(r.size.x, 0.0), Vector2(-r.size.x, r.size.y))
+				r = TerrainMZ._miroir(r)
 			draw_texture_rect(texture, r, false)
 
 

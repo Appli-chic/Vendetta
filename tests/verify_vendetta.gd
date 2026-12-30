@@ -1115,6 +1115,36 @@ func _test_mode_auto() -> void:
 
 
 ## Fishing: the schools, the hut, the fishermen, and nothing without water
+## The sea: its depth, and what floats on it
+func _verifier_mer(sim: GameSimulation) -> void:
+	var W: WorldMap = sim.world
+	var d: PackedInt32Array = TerrainMZ._profondeurs(W)
+	var juste: bool = true
+	for i in range(d.size()):
+		juste = juste and (d[i] == 0) == (W.terrain_type[i] != WorldMap.T_EAU)
+		if i % W.width > 0:
+			juste = juste and absi(d[i] - d[i - 1]) <= 3
+	_assert(juste, "Depth: 0 on the land only, one cell per step at most")
+	var mz: TerrainMZ = TerrainMZ.creer()
+	if mz == null:
+		return   # without the RPG Maker MZ sheets
+	var sur := func(r: Rect2, types: Array) -> bool:   # the middle of the drawing, mirrored or not
+		var c := Vector2(r.position.x + absf(r.size.x) * 0.5, r.position.y + r.size.y * 0.5)
+		return types.has(W.terrain_type[int(c.y / W.tile_h) * W.width + int(c.x / W.tile_w)])
+	var bien: bool = true
+	for n in mz._creer_decors(W, mz._types_visuels(W), d):
+		for r in n.cibles:
+			var c: Vector2 = r.position + r.size.abs() * 0.5
+			var k: int = int(c.y / W.tile_h) * W.width + int(c.x / W.tile_w)
+			bien = bien and (W.terrain_type[k] != WorldMap.T_EAU or d[k] <= (TerrainMZ.NENUPHAR_MAX + 1.0) * 3.0)
+		n.free()
+	_assert(bien, "Lily pads stay near the shore")
+	var pics: Node2D = mz._creer_montagnes(W, mz._types_visuels(W))
+	_assert((pics.pics as Array).all(func(r: Rect2) -> bool: return sur.call(r, [WorldMap.T_MONTAGNE])), "The peaks stand on the mountains")
+	pics.free()
+	_assert(TerrainMZ._miroir(Rect2(10, 0, 4, 4)).position.x == 10.0, "A mirrored drawing stays in place")
+
+
 func _test_sorts() -> void:
 	print("[5a11] Frost, tornado and traps...")
 	var vb_avant = VB.sim
@@ -1418,6 +1448,8 @@ func _test_alliages() -> void:
 	var maitres: Array = sim.characters.filter(func(c: VendettaCharacter) -> bool: return c.ai_file == Alliages.IA_MAITRE and c.fief_id == grand)
 	_assert(maitres.size() >= 2, "Masters in the big village (%d)" % maitres.size())
 	_assert(sim.fiefs.all(func(f: Fief) -> bool: return f.get_ressource(Alliages.BOIS_RENFORCE) == 0.0), "Castles start without alloys")
+
+	_verifier_mer(sim)
 
 	# several materials used together, or none
 	var p: VendettaCharacter = maitres[0]
