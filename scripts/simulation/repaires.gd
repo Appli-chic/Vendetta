@@ -356,7 +356,7 @@ static func ia_garde(S: GameSimulation, p: VendettaCharacter) -> void:
 	if p.is_in_combat():
 		return
 	var cible: int = -1
-	var distance: float = RAYON_GARDE
+	var distance: float = Nuit.vue(S, p, RAYON_GARDE)
 	for q in S.characters:
 		if q.team_id != p.team_id and q.is_attackable():
 			var d: float = centre.distance_to(Vector2(q.x, q.y))

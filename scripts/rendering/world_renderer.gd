@@ -67,6 +67,7 @@ var _lisser: bool = true               # SaveManager "smooth_motion"
 var _effets: bool = true
 var _maillage_ombre: ArrayMesh         # soft ellipse under characters
 var _maillage_halo: ArrayMesh          # soft disc added over spell effects
+var _maillage_nuit: ArrayMesh          # the dark, open round the hero
 var _couche_lueurs: _CoucheLueurs      # additive layer drawing the halos
 var _couleurs_lueurs: Dictionary = {}  # effect index -> Color (a = strength)
 var _pv_vus: Dictionary = {}           # instance id -> hp at the last tick
@@ -104,12 +105,16 @@ func _ready() -> void:
 	_treasures_tex = composer.get_tex("Decors/Tresors")
 	_maillage_ombre = _creer_disque(Color.BLACK, [Vector2(0.0, 1.0), Vector2(0.6, 0.7), Vector2(1.0, 0.0)])
 	_maillage_halo = _creer_disque(Color.WHITE, [Vector2(0.0, 0.8), Vector2(0.35, 0.55), Vector2(0.7, 0.18), Vector2(1.0, 0.0)])
+	_maillage_nuit = _creer_disque(Color(0.02, 0.03, 0.14), [Vector2(0.0, 0.12), Vector2(0.55, 0.16), Vector2(1.0, 0.55), Vector2(40.0, 0.55)])
 	_couche_lueurs = _CoucheLueurs.new()
 	_couche_lueurs.renderer = self
 	var additif := CanvasItemMaterial.new()
 	additif.blend_mode = CanvasItemMaterial.BLEND_MODE_ADD
 	_couche_lueurs.material = additif
 	add_child(_couche_lueurs)
+	# Godot forgets draw_mesh's transform when it measures an item: a layer made
+	# of meshes only seemed to be a dot at the map's corner, and was never drawn
+	RenderingServer.canvas_item_set_custom_rect(_couche_lueurs.get_canvas_item(), true, Rect2(-1e5, -1e5, 2e5, 2e5))
 	appliquer_reglages()
 
 
@@ -893,6 +898,14 @@ func _draw() -> void:
 			var eh: int = int(ed.get("height", 48))
 			draw_texture_rect_region(etex, Rect2(ve.x, ve.y, float(ew), float(eh)), Rect2(float(ve.step * ew), 0.0, float(ew), float(eh)))
 
+	# (not in VB) The night: dark beyond what the hero sees
+	if _effets and p != null and not bool(GameSimulation.cfg_temps.get("afficher", false)):
+		var nuit: float = Nuit.obscurite(sim)
+		if nuit > 0.0:
+			var portee: float = Nuit.VUE_HEROS * (1.0 if Nuit.est_mort_vivant(p) else Nuit.COEF_VUE)
+			draw_mesh(_maillage_nuit, null, Transform2D(0.0, Vector2(portee, portee), 0.0,
+				position_affichee(p) + Vector2(p.width, p.height) * 0.5), Color(1.0, 1.0, 1.0, nuit))
+
 	# 11. Floating Combat/Gold Text
 	# AffDegat.Afficher_Degats: Arial bold at TailleNormale / TailleCritique
 	# points, drawn from the top-left (X already holds the centring); a text
@@ -1112,6 +1125,7 @@ func _dessiner_lueurs(couche: CanvasItem) -> void:
 	if sim == null or not _effets:
 		return
 	var vue: Rect2 = _get_viewport_world_rect()
+	_dessiner_fenetres(couche, vue)
 	for ve in sim.effects:
 		if not ve.active:
 			continue
@@ -1133,6 +1147,27 @@ func _dessiner_lueurs(couche: CanvasItem) -> void:
 		var force: float = lueur.a * enveloppe * vacille
 		couche.draw_mesh(_maillage_halo, null, Transform2D(0.0, Vector2(rayon, rayon * 0.6), 0.0, centre),
 			Color(lueur.r, lueur.g, lueur.b, force))
+
+
+## At night, a light in the houses with somebody inside; the more drinkers in a
+## tavern, the brighter
+func _dessiner_fenetres(couche: CanvasItem, vue: Rect2) -> void:
+	var nuit: float = Nuit.obscurite(sim)
+	if nuit <= 0.0:
+		return
+	var gens: Dictionary = Nuit.occupants(sim)
+	for i in gens:
+		if i < 0 or i >= sim.houses.size():
+			continue
+		var h: VendettaBuilding = sim.houses[i]
+		var r := Rect2(float(h.x), float(h.y), float(h.width), float(h.height))
+		if not h.is_visible() or not vue.intersects(r.grow(80.0)):
+			continue
+		var fete: float = minf(1.0, int(gens[i]) / 5.0) if Nuit.est_taverne(sim, i) else 0.0
+		var rayon: float = float(h.width) * (0.8 + 0.7 * fete)
+		var vacille: float = 0.94 + 0.06 * sin(_temps * 5.0 + float(h.x) * 0.37)
+		couche.draw_mesh(_maillage_halo, null, Transform2D(0.0, Vector2(rayon, rayon * 0.8), 0.0, r.get_center() + Vector2(0.0, r.size.y * 0.15)),
+			Color(1.0, 0.62, 0.25, nuit * vacille * (0.35 + 0.35 * fete)))
 
 
 ## Halo colour of an effect from its own sprite sheet: the hue of its bright

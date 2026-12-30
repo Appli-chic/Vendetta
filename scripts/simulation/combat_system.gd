@@ -35,6 +35,7 @@ func perso_attaquer_perso(att: VendettaCharacter, def: VendettaCharacter, experi
 	var attaque: float = att.attack
 	if att.is_projectile and chef != null and attaque > chef.attack:
 		attaque = chef.attack
+	attaque *= Nuit.coef_attaque(S, chef if att.is_projectile and chef != null else att)
 	var defense: float = def.defense
 	var coup_detat: bool = false
 	var temp: float = 0.0

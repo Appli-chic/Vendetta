@@ -276,7 +276,8 @@ func comportement_ia_persos(i: int, simple: bool = false) -> void:
 		elif Raids.ia_membre(S, p):
 			pass
 		elif p.choose_ai:
-			comportement_ia2(i, simple)
+			if not Nuit.ia(S, p):
+				comportement_ia2(i, simple)
 		else:
 			if p.is_summon:
 				ia_recuperation_carac_simple(i)
@@ -509,7 +510,7 @@ func _ia_comportement_soldats(i: int) -> void:
 			if not p.is_in_combat():
 				var j2: int = trouver_ennemi(i)
 				if j2 >= 0:
-					if _dist_p(p, _p(j2)) <= DISTANCE_ADVERSAIRE_MAX:
+					if _dist_p(p, _p(j2)) <= Nuit.vue(_S(), p, DISTANCE_ADVERSAIRE_MAX):
 						p.attaquer_perso(j2)
 		4:
 			ia_comportement_berserk(i)
@@ -684,7 +685,7 @@ func _ia_attaquer_perso(n: int) -> Array:
 		if indice_adversaire[n] > lb:
 			indice_adversaire[n] = 0
 			distance_adversaire[n] = VB.clng(distance_adversaire[n] + DISTANCE_PALIER_RECHERCHE_PERSO)
-			if distance_adversaire[n] > DISTANCE_ADVERSAIRE_MAX:
+			if distance_adversaire[n] > Nuit.vue(S, me, DISTANCE_ADVERSAIRE_MAX):
 				distance_adversaire[n] = VB.clng(DISTANCE_ADVERSAIRE_MIN)
 		var t: VendettaCharacter = _p(indice_adversaire[n])
 		if distance_adversaire[n] > _dist(me.x, me.y, t.x, t.y) and t.team_id != me.team_id and t.is_attackable() and not Repaires.ignore(S, me, t.fief_id):
@@ -717,7 +718,7 @@ func _ia_attaquer_maison(n: int) -> Array:
 		if indice_maison_ennemi[n] > lb:
 			indice_maison_ennemi[n] = 0
 			distance_maison_ennemi[n] = VB.clng(distance_maison_ennemi[n] + DISTANCE_PALIER_RECHERCHE_MAISON)
-			if distance_maison_ennemi[n] > DISTANCE_ADVERSAIRE_MAX:
+			if distance_maison_ennemi[n] > Nuit.vue(S, me, DISTANCE_ADVERSAIRE_MAX):
 				distance_maison_ennemi[n] = VB.clng(DISTANCE_ADVERSAIRE_MIN)
 		var k: int = indice_maison_ennemi[n]
 		var h: VendettaBuilding = _h(k)
@@ -739,7 +740,7 @@ func _ia_attaquer_chateau(n: int) -> Array:
 		if indice_chateau_ennemi[n] > u:
 			indice_chateau_ennemi[n] = 0
 			distance_chateau_ennemi[n] += cw * 2
-			if distance_chateau_ennemi[n] > DISTANCE_ADVERSAIRE_MAX:
+			if distance_chateau_ennemi[n] > Nuit.vue(S, me, DISTANCE_ADVERSAIRE_MAX):
 				distance_chateau_ennemi[n] = VB.clng(DISTANCE_ADVERSAIRE_MIN)
 		var k: int = indice_chateau_ennemi[n]
 		var c: VendettaBuilding = _c(k)

@@ -27,6 +27,7 @@ func _run_all() -> void:
 	_test_repaires()
 	_test_raids()
 	_test_evenements_monde()
+	_test_nuit()
 	_test_epiques()
 	_test_interface_joueur()
 	_test_messages_et_scripts()
@@ -779,6 +780,119 @@ func _test_evenements_monde() -> void:
 	sim.castles[1].set_vie(0.0)
 	sim._victoire_defaite(0)
 	_assert(sim.victoire[0], "The events do not prevent the victory")
+	for k in avant:
+		GameConfig.set(k, avant[k])
+	VB.sim = vb_avant
+
+
+## The night: stronger undead, shorter sight, villagers at home or in the tavern
+func _test_nuit() -> void:
+	print("[5a6] The night...")
+	var vb_avant = VB.sim
+	var avant: Dictionary = {}
+	for k in ["world_width", "world_height", "resource_count", "use_premade_map", "repaires", "fief_configs"]:
+		avant[k] = GameConfig.get(k)
+	GameConfig.use_premade_map = false
+	GameConfig.world_width = 128
+	GameConfig.world_height = 128
+	GameConfig.resource_count = 40
+	GameConfig.repaires = 0
+	var royaumes: Array[Dictionary] = [
+		{"people_idx": 0, "team_id": 1, "citizens": 8, "name": "A"},
+		{"people_idx": 0, "team_id": 2, "citizens": 8, "name": "B"},
+	]
+	GameConfig.fief_configs = royaumes
+	var sim := GameSimulation.new()
+	sim.setup_custom_world(GameConfig)
+	VB.sim = sim
+	var v: VendettaCharacter = sim.characters[2]
+	var ennemi: VendettaCharacter = null
+	for c in sim.characters:
+		if c.team_id != v.team_id:
+			ennemi = c
+			break
+	var maison: VendettaBuilding = sim.houses[v.id]
+	maison.creer(int(v.x) + 80, int(v.y), 0, v.id)
+	maison.set_vie(float(maison.max_hp))
+	maison.built = true
+	v.ai_pacific = true
+	v.set_argent(0.0)
+	v.action = 0
+
+	sim.heures = 12
+	_assert(not Nuit.ia(sim, v) and Nuit.obscurite(sim) == 0.0 and Nuit.vue(sim, v, 100.0) == 100.0, "Nothing changes by day")
+	sim.heures = 1
+	sim.minutes = 0.0
+	_assert(Nuit.obscurite(sim) == 1.0 and Nuit.vue(sim, v, 100.0) < 100.0, "At night it is dark, they see less far")
+	_assert(Nuit.ia(sim, v) and v.action == 101 and v.target_house_id == v.id, "The villager goes home (action %d)" % v.action)
+	v.action = 0
+	v.ai_pacific = false
+	_assert(not Nuit.ia(sim, v), "The fighters keep watch")
+	v.ai_pacific = true
+	v.attaquer_perso(ennemi.id)
+	_assert(v.is_in_combat() and not Nuit.ia(sim, v), "Nobody leaves a fight to go to bed")
+	v.arreter()
+	maison.hp = maison.max_hp * 0.5
+	_assert(not Nuit.ia(sim, v), "A damaged house is repaired, even at night")
+	maison.set_vie(float(maison.max_hp))
+	sim.characters[0].is_ai = true
+	sim.characters[0].ai_pacific = true
+	_assert(not Nuit.ia(sim, sim.characters[0]), "The player's hero is never sent to bed")
+
+	# the evening, with a tavern
+	var type_taverne: int = -1
+	for i in range(GameDB.buildings.size()):
+		if bool(GameDB.buildings[i].get("is_shop", false)) and int(GameDB.buildings[i].get("crafted_resource", -1)) == 10:
+			type_taverne = i
+			break
+	var hote: VendettaCharacter = sim.characters[3]
+	var taverne: VendettaBuilding = sim.houses[hote.id]
+	taverne.creer(int(v.x) - 120, int(v.y), type_taverne, hote.id)
+	taverne.set_vie(float(taverne.max_hp))
+	taverne.built = true
+	taverne.set_stock(10.0)
+	_assert(hote.fief_id == v.fief_id and Nuit.est_taverne(sim, hote.id) and not Nuit.est_taverne(sim, v.id), "The tavern is open")
+	sim.heures = 22
+	v.in_own_house = false
+	v.action = 0
+	v.set_moral(0.0)
+	Nuit.ia(sim, v)
+	_assert(v.action == 101, "Without money the evening is spent at home")
+	v.action = 0
+	v.set_argent(1000.0)
+	Nuit.ia(sim, v)
+	_assert(v.action == 201 and v.target_house_id == hote.id, "With money, in the tavern (action %d)" % v.action)
+	v.action = 0
+	v.in_other_house = true
+	var caisse: float = taverne.gold
+	for _i in range(60):
+		Nuit.ia(sim, v)
+	_assert(taverne.gold > caisse and v.get_argent() < 1000.0 and v.action == 0, "They drink, the tavern earns money")
+	_assert(int(Nuit.occupants(sim).get(hote.id, 0)) >= 1, "The tavern is lit")
+	sim.heures = 0
+	Nuit.ia(sim, v)
+	_assert(v.action == 101, "At midnight they go home")
+
+	# the undead: same blow, by day then by night
+	var mort: VendettaCharacter = ennemi
+	mort.race_idx = 22
+	_assert(Nuit.vue(sim, mort, 100.0) == 100.0, "The undead see in the dark")
+	_assert(Nuit.coef_attaque(sim, mort) > 1.0 and Nuit.coef_attaque(sim, v) == 1.0, "Only the undead are stronger")
+	var degats: Array[float] = []
+	for heure in [12, 1]:
+		sim.heures = heure
+		var total: float = 0.0
+		for _i in range(300):
+			mort.attack = 12.0
+			v.hp = float(v.get_max_vie())
+			v.defense = 10.0
+			sim.combat.perso_attaquer_perso(mort, v, false)
+			total += float(v.get_max_vie()) - v.hp
+		degats.append(total)
+	_assert(degats[1] > degats[0] * 1.1, "They hurt more at night (%d, %d)" % [degats[0], degats[1]])
+	# the scenarios have no world events: their nights stay as they were
+	sim.evenement = {}
+	_assert(not Nuit.active(sim) and Nuit.obscurite(sim) == 0.0 and not Nuit.ia(sim, v), "The scenarios are unchanged")
 	for k in avant:
 		GameConfig.set(k, avant[k])
 	VB.sim = vb_avant
