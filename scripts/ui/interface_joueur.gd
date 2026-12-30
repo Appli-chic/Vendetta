@@ -406,6 +406,9 @@ func emplacement_valide(souris: Vector2, demi_curseur: float) -> bool:
 	var bw: int = int(bd.get("width", 0))
 	var bh: int = int(bd.get("height", 0))
 	var pos: Vector2i = position_batiment(souris, demi_curseur)
+	var b: Brouillard = Brouillard.du_joueur(sim)
+	if b != null and not b.connait_zone(Rect2(pos, Vector2(bw, bh))):
+		return false   # nobody has seen this ground
 	return not (sim.ai.obstacle(_np(), pos.x, pos.y, bw, bh) != 0 or pos.x < 0 or pos.y < 0 \
 		or souris.x + bw - demi_curseur * 2.0 > sim.world.width * sim.world.tile_w \
 		or souris.y + bh - demi_curseur * 2.0 > sim.world.height * sim.world.tile_h)
@@ -556,7 +559,9 @@ func clic_carte(wx: float, wy: float, clic_gauche: bool, droit_enfonce: bool) ->
 	if droit_enfonce:
 		scrolling_auto = false
 		return {"centrer": Vector2(wx, wy)}
-	if sim.ai.obstacle_ennemi(p, VB.clng(wx), VB.clng(wy), p.width, p.height):
+	var b: Brouillard = Brouillard.du_joueur(sim)
+	if sim.ai.obstacle_ennemi(p, VB.clng(wx), VB.clng(wy), p.width, p.height) \
+			and (b == null or b.voit_perso(sim, sim.characters[sim.ai.indice_obstacle])):
 		if clic_gauche:
 			if p.alive:
 				if armee_selectionnee:

@@ -48,6 +48,7 @@ var vitesses_epoque: Array[String] = []
 var vitesse_epoque: int = 0
 var choix_repaires: Array[String] = []   # not in VB: monster lairs
 var repaires: int = 2
+var brouillard: bool = true              # not in VB: fog of war
 var choix_intelligence: Array[String] = []   # not in VB: Strategie
 var intelligence: int = 1
 var difficultes: Array[Dictionary] = []  # {nom, bonus_xp, coef_vie_chateaux}
@@ -193,6 +194,7 @@ func charger() -> void:
 	for i in range(Repaires.QUANTITES.size()):
 		choix_repaires.append(_ini_langue.get_str("Monde", "Repaires%dNom" % (i + 1), str(Repaires.QUANTITES[i])))
 	repaires = clampi(_ini.get_int("Monde", "RepairesChoisis", 3) - 1, 0, choix_repaires.size() - 1)
+	brouillard = _ini.get_int("Monde", "Brouillard", 1) != 0
 	choix_intelligence.clear()
 	for i in range(Strategie.NIVEAUX):
 		choix_intelligence.append(_ini_langue.get_str("Monde", "Intelligence%dNom" % (i + 1), str(i)))
@@ -316,6 +318,7 @@ func enregistrer() -> void:
 	w.call("Monde", "VitesseEpoqueChoisie", vitesse_epoque + 1)
 	w.call("Monde", "RepairesChoisis", repaires + 1)
 	w.call("Monde", "IntelligenceChoisie", intelligence + 1)
+	w.call("Monde", "Brouillard", 1 if brouillard else 0)
 	w.call("Monde", "VersionTailles", 2)   # see _agrandir_anciens_reglages
 	w.call("Monde", "ValLargeur", largeur.z)
 	w.call("Monde", "ValHauteur", hauteur.z)
@@ -651,6 +654,7 @@ func remplir_config(cfg: Node) -> void:
 			cfg.difficulty = difficulte
 			cfg.repaires = repaires if type_partie == NOUVEAU_MONDE else 0
 			cfg.intelligence = intelligence
+			cfg.brouillard = brouillard and type_partie == NOUVEAU_MONDE
 			cfg.bonus_xp = int(difficultes[difficulte]["bonus_xp"]) if not difficultes.is_empty() else 0
 			cfg.castle_hp_coef = float(difficultes[difficulte]["coef_vie_chateaux"]) if not difficultes.is_empty() else 1.0
 			cfg.resurrection_lives = int(resurrections_nombre[resurrection_nombre]["valeur"]) if not resurrections_nombre.is_empty() else -1

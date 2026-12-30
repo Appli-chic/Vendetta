@@ -83,6 +83,8 @@ var _effets: bool = true
 var _maillage_ombre: ArrayMesh         # soft ellipse under characters
 var _maillage_halo: ArrayMesh          # soft disc added over spell effects
 var _maillage_nuit: ArrayMesh          # the dark, open round the hero
+var _brume: Brouillard = null          # the fog of the player, null: none
+var _couche_brouillard: BrouillardRendu
 var _couche_lueurs: _CoucheLueurs      # additive layer drawing the halos
 var _couleurs_lueurs: Dictionary = {}  # effect index -> Color (a = strength)
 var _pv_vus: Dictionary = {}           # instance id -> hp at the last tick
@@ -132,6 +134,8 @@ func _ready() -> void:
 	additif.blend_mode = CanvasItemMaterial.BLEND_MODE_ADD
 	_couche_lueurs.material = additif
 	add_child(_couche_lueurs)
+	_couche_brouillard = BrouillardRendu.new()   # over everything
+	add_child(_couche_brouillard)
 	# Godot forgets draw_mesh's transform when it measures an item: a layer made
 	# of meshes only seemed to be a dot at the map's corner, and was never drawn
 	RenderingServer.canvas_item_set_custom_rect(_couche_lueurs.get_canvas_item(), true, Rect2(-1e5, -1e5, 2e5, 2e5))
@@ -565,6 +569,7 @@ func _process(delta: float) -> void:
 	_delta = delta
 	_suivre_neige()
 	_suivre_flashs(delta)
+	_couche_brouillard.suivre(sim, delta)
 	queue_redraw()
 	if _couche_lueurs != null and _couche_lueurs.visible:
 		_couche_lueurs.queue_redraw()
@@ -760,10 +765,10 @@ func _police_degats() -> Font:
 func _batiments_a_dessiner(view_rect: Rect2) -> Array[VendettaBuilding]:
 	var liste: Array[VendettaBuilding] = []
 	for cs in sim.castles:
-		if cs.is_visible() and view_rect.intersects(Rect2(float(cs.x), float(cs.y), float(cs.width), float(cs.height))):
+		if cs.is_visible() and view_rect.intersects(Rect2(float(cs.x), float(cs.y), float(cs.width), float(cs.height))) and (_brume == null or _brume.montre_batiment(sim, cs)):
 			liste.append(cs)
 	for h in sim.houses:
-		if h.is_visible() and view_rect.intersects(Rect2(float(h.x), float(h.y), float(h.width), float(h.height))):
+		if h.is_visible() and view_rect.intersects(Rect2(float(h.x), float(h.y), float(h.width), float(h.height))) and (_brume == null or _brume.montre_batiment(sim, h)):
 			liste.append(h)
 	# sort_custom is not stable: ties are broken by a fixed key, or equal
 	# buildings could swap from one frame to the next
@@ -790,6 +795,8 @@ func _persos_a_dessiner(view_rect: Rect2) -> Array[Dictionary]:
 	var large: Rect2 = view_rect.grow(SAUT_MAX + 16.0)
 	for c in sim.characters:
 		if c.x > large.end.x or c.y > large.end.y or c.x + c.width < large.position.x or c.y + c.height < large.position.y:
+			continue
+		if _brume != null and not _brume.voit_perso(sim, c):
 			continue
 		if c.is_projectile:
 			if c.alive:
@@ -823,6 +830,16 @@ func _persos_a_dessiner(view_rect: Rect2) -> Array[Dictionary]:
 	return liste
 
 
+## Not hidden by the fog of war
+func _en_vue(x: float, y: float) -> bool:
+	return _brume == null or _brume.voit(x, y)
+
+
+## The veil for the map window, null: no fog
+func texture_brouillard() -> Texture2D:
+	return _couche_brouillard.texture if _couche_brouillard != null else null
+
+
 func _get_viewport_world_rect() -> Rect2:
 	var vr: Rect2 = get_view_world_rect()
 	return Rect2(vr.position - Vector2(128.0, 128.0), vr.size + Vector2(256.0, 256.0))
@@ -832,6 +849,7 @@ func _draw() -> void:
 	if sim == null:
 		return
 	var view_rect: Rect2 = _get_viewport_world_rect()
+	_brume = Brouillard.du_joueur(sim)
 
 	# 1. Baked terrain chunks
 	for ch in _terrain_chunks:
@@ -908,7 +926,7 @@ func _draw() -> void:
 		for tr in sim.treasures:
 			if not tr.active or tr.is_empty():
 				continue
-			if not view_rect.intersects(Rect2(tr.x, tr.y, 26.0, 26.0)):
+			if not view_rect.intersects(Rect2(tr.x, tr.y, 26.0, 26.0)) or not _en_vue(tr.x + 13.0, tr.y + 13.0):
 				continue
 			var tier: int = tr.get_visual_tier()
 			if Epiques.dans(tr):   # a boss's epic object: a purple halo that beats
@@ -956,14 +974,14 @@ func _draw() -> void:
 			var ftex: Texture2D = composer.get_effect_tex(fm.effect_idx)
 			var fd: Dictionary = GameDB.effects[fm.effect_idx]
 			var fr := Rect2(fm.x, fm.y, float(fd.get("width", 48)), float(fd.get("height", 48)))
-			if ftex != null and view_rect.intersects(fr):
+			if ftex != null and view_rect.intersects(fr) and _en_vue(fr.get_center().x, fr.get_center().y):
 				draw_texture_rect_region(ftex, fr, Rect2(float(fm.step) * fr.size.x, 0.0, fr.size.x, fr.size.y))
 
 	_dessiner_chutes(view_rect, false)
 
 	# 10. Visual Effects
 	for ve in sim.effects:
-		if not ve.active:
+		if not ve.active or not _en_vue(ve.x + 24.0, ve.y + 24.0):
 			continue
 		var etex: Texture2D = composer.get_effect_tex(ve.effect_idx)
 		if etex != null:
@@ -996,7 +1014,7 @@ func _draw() -> void:
 		for ft in sim.floating_texts:
 			var x: float = float(ft["x"])
 			var y: float = float(ft["y"])
-			if not (x > ecran.position.x and x < ecran.end.x and y > ecran.position.y and y < ecran.end.y):
+			if not (x > ecran.position.x and x < ecran.end.x and y > ecran.position.y and y < ecran.end.y) or not _en_vue(x, y):
 				continue
 			var pt: int = int(GameSimulation.cfg_degats.get("taille_critique" if bool(ft.get("critical", false)) else "taille_normale", 8))
 			var px: int = roundi(float(pt) * 96.0 / 72.0)
@@ -1037,7 +1055,7 @@ func _draw() -> void:
 	# strictly inside the screen
 	if GameSimulation.cfg_commentaires_afficher:
 		for c in sim.characters:
-			if c.speech_text != "" and c.alive:
+			if c.speech_text != "" and c.alive and (_brume == null or _brume.voit_perso(sim, c)):
 				var ancre := position_affichee(c) + GameSimulation.cfg_commentaires_decalage
 				if ancre.x > view_rect.position.x and ancre.x < view_rect.end.x and ancre.y > view_rect.position.y and ancre.y < view_rect.end.y:
 					VendettaMessages.afficher_texte(self, font, ancre, c.speech_text, GameSimulation.cfg_commentaires_couleur)
@@ -1115,6 +1133,7 @@ func _draw_house(h: VendettaBuilding, _font: Font) -> void:
 		if neige > 0.0:
 			draw_texture_rect_region(NeigeBatiments.feuille(btex, int(cw), int(ch), 0.4), Rect2(float(h.x), float(h.y), float(h.width), float(h.height)),
 				Rect2(float(h.anim_frame) * cw, float(state) * ch, cw, ch), Color(1.0, 1.0, 1.0, neige))
+	PharesRendu.dessiner(self, h, _temps)
 	if h.effective_hp() < float(h.max_hp):
 		_draw_hp_bar(float(h.x), float(h.y + h.height + 1), float(h.width), 4.0, h.effective_hp(), float(h.max_hp))
 
@@ -1128,7 +1147,7 @@ func _dessiner_pieges(vue: Rect2) -> void:
 	var p: VendettaCharacter = sim.get_player()
 	for t: Dictionary in sim.pieges:
 		var ici := Vector2(t["x"], t["y"])
-		if not vue.has_point(ici):
+		if not vue.has_point(ici) or not _en_vue(ici.x, ici.y):
 			continue
 		var ferme: bool = int(t["ferme"]) > 0
 		var alpha: float = 1.0
@@ -1149,7 +1168,7 @@ func _dessiner_pieges(vue: Rect2) -> void:
 func _dessiner_chutes(vue: Rect2, sol: bool) -> void:
 	for t: Dictionary in sim.chutes:
 		var ici := Vector2(t["x"], t["y"])
-		if _astres_tex == null or not vue.grow(200.0).has_point(ici):
+		if _astres_tex == null or not vue.grow(200.0).has_point(ici) or not _en_vue(ici.x, ici.y):
 			continue
 		var pluie: Dictionary = GameDB.objects[int(t["objet"])]["sort"]["pluie"]
 		var duree: float = Sorts.CHUTE * maxf(1.0, sim.speed_hz)
@@ -1180,6 +1199,9 @@ func _dessiner_tornade(pied: Vector2, l: float, alpha: float) -> void:
 
 ## The projectiles of Sorts. False: another one, drawn as usual
 func _dessiner_projectile(c: VendettaCharacter, pos: Vector2) -> bool:
+	if c.is_projectile and c.race_idx == Phares.race_sphere:
+		PharesRendu.dessiner_sphere(self, _maillage_halo, c, pos + Vector2(c.width, c.height) * 0.5, _temps)
+		return true
 	if not c.is_projectile or not Sorts.races.values().has(c.race_idx):
 		return false
 	var centre: Vector2 = pos + Vector2(c.width, c.height) * 0.5
@@ -1365,10 +1387,14 @@ func _dessiner_lueurs(couche: CanvasItem) -> void:
 		return
 	var vue: Rect2 = _get_viewport_world_rect()
 	_dessiner_fenetres(couche, vue)
+	var nuit: float = Nuit.obscurite(sim)
+	for h in sim.houses:
+		if Phares.est(h.building_type) and vue.grow(320.0).has_point(Vector2(h.x, h.y)) and _en_vue(h.x + h.width * 0.5, h.y + h.height * 0.5):
+			PharesRendu.eclairer(couche, _maillage_halo, h, _temps, nuit)
 	if _vie_eau != null:
 		_vie_eau.dessiner_meduses(couche, _maillage_halo, vue, _temps, Nuit.obscurite(sim), maxf(0.0, _neige))
 	for ve in sim.effects:
-		if not ve.active:
+		if not ve.active or not _en_vue(ve.x + 24.0, ve.y + 24.0):
 			continue
 		var lueur: Color = _couleur_lueur(ve.effect_idx)
 		if lueur.a <= 0.0:
@@ -1430,7 +1456,7 @@ func _dessiner_fenetres(couche: CanvasItem, vue: Rect2) -> void:
 			continue
 		var h: VendettaBuilding = sim.houses[i]
 		var r := Rect2(float(h.x), float(h.y), float(h.width), float(h.height))
-		if not h.is_visible() or not vue.intersects(r.grow(80.0)):
+		if not h.is_visible() or not vue.intersects(r.grow(80.0)) or not _en_vue(r.get_center().x, r.get_center().y):
 			continue
 		var fete: float = minf(1.0, int(gens[i]) / 5.0) if Nuit.est_taverne(sim, i) else 0.0
 		var rayon: float = float(h.width) * (0.8 + 0.7 * fete)

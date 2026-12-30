@@ -2117,6 +2117,8 @@ func peut_construire_maison(type_maison: int) -> bool:
 		return false
 	if Chasse.est_cabane(type_maison) and not Chasse.possible(VB.sim):
 		return false
+	if Phares.est(type_maison) and not Phares.possible(VB.sim, type_maison):
+		return false
 	if type_maison >= 0:
 		var bd: Dictionary = VB.bat(type_maison)
 		ok = get_argent() >= float(bd.get("price_gold", 0))
@@ -2841,7 +2843,7 @@ func ajuster_bonus() -> void:
 	bonus_max_attack = max_attack
 	bonus_max_defense = max_defense
 	bonus_attack_range = attack_range
-	projectile_race = -1
+	projectile_race = int(VB.race(race_idx).get("projectile_race", -1))   # Phares: the mage needs no weapon
 	for j in range(bonus_special_skills.size()):
 		bonus_special_skills[j] = special_skills[j]
 	for j in range(bonus_resource_skills.size()):

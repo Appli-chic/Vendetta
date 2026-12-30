@@ -1747,6 +1747,7 @@ static func _map_shows_char(c: VendettaCharacter) -> bool:
 func _hover_win_map(lp: Vector2, p: VendettaCharacter) -> String:
 	var ws: Vector2 = win_size(6)
 	var en: bool = GameDB.lang_idx == 1
+	var brume: Brouillard = Brouillard.du_joueur(sim)
 	for i in range(3):
 		if _map_header_btn_rect(i, ws.x).has_point(lp):
 			_map_hover_part = "hdr_btn"
@@ -1780,7 +1781,7 @@ func _hover_win_map(lp: Vector2, p: VendettaCharacter) -> String:
 				var cnt: int = 0
 				if sim != null:
 					for rn in sim.resources:
-						if rn.qty > 0.0 and rn.resource_type == rt:
+						if rn.qty > 0.0 and rn.resource_type == rt and (brume == null or brume.connait(rn.x + 16.0, rn.y + 16.0)):
 							cnt += 1
 				return "%s (%d)" % [rname, cnt]
 	var mr: Rect2 = _map_fit_rect()
@@ -1794,14 +1795,15 @@ func _hover_win_map(lp: Vector2, p: VendettaCharacter) -> String:
 	_map_hover_part = "map"
 	var w_pt: Vector2 = _map_rect_to_world(lp, mr)
 	# Keep exact enemy priority first
-	if sim.ai.obstacle_ennemi(p, VB.clng(w_pt.x), VB.clng(w_pt.y), p.width, p.height):
+	if sim.ai.obstacle_ennemi(p, VB.clng(w_pt.x), VB.clng(w_pt.y), p.width, p.height) \
+			and (brume == null or brume.voit_perso(sim, sim.characters[sim.ai.indice_obstacle])):
 		return "&" + sim.characters[sim.ai.indice_obstacle].name + " "
 
 	# Nearest castle within 8 px
 	var best_d: float = 8.0 * 8.0
 	var best_tt: String = ""
 	for cs in sim.castles:
-		if not cs.is_visible(): continue
+		if not cs.is_visible() or (brume != null and not brume.montre_batiment(sim, cs)): continue
 		var cp: Vector2 = _map_world_to_rect(float(cs.x) + float(cs.width) * 0.5, float(cs.y) + float(cs.height) * 0.5, mr)
 		var d2: float = cp.distance_squared_to(lp)
 		if d2 <= best_d:
@@ -1814,7 +1816,7 @@ func _hover_win_map(lp: Vector2, p: VendettaCharacter) -> String:
 	# Nearest house within 6 px
 	best_d = 6.0 * 6.0
 	for h in sim.houses:
-		if not h.is_visible(): continue
+		if not h.is_visible() or (brume != null and not brume.montre_batiment(sim, h)): continue
 		var hp_pt: Vector2 = _map_world_to_rect(float(h.x) + float(h.width) * 0.5, float(h.y) + float(h.height) * 0.5, mr)
 		var d2: float = hp_pt.distance_squared_to(lp)
 		if d2 <= best_d:
@@ -1832,7 +1834,7 @@ func _hover_win_map(lp: Vector2, p: VendettaCharacter) -> String:
 	# Nearest character within 5 px
 	best_d = 5.0 * 5.0
 	for c in sim.characters:
-		if not _map_shows_char(c): continue
+		if not _map_shows_char(c) or (brume != null and not brume.voit_perso(sim, c)): continue
 		var cp2: Vector2 = _map_world_to_rect(c.x, c.y, mr)
 		var d2: float = cp2.distance_squared_to(lp)
 		if d2 <= best_d:
@@ -1846,7 +1848,7 @@ func _hover_win_map(lp: Vector2, p: VendettaCharacter) -> String:
 	if map_show_resources:
 		best_d = 4.5 * 4.5
 		for rn in sim.resources:
-			if rn.qty <= 0.0: continue
+			if rn.qty <= 0.0 or (brume != null and not brume.connait(rn.x + 16.0, rn.y + 16.0)): continue
 			if map_res_filter >= 0 and rn.resource_type != map_res_filter: continue
 			var rp: Vector2 = _map_world_to_rect(float(rn.x), float(rn.y), mr)
 			var d2: float = rp.distance_squared_to(lp)
@@ -3302,10 +3304,11 @@ func _draw_win_map(canvas: CanvasItem, font: Font, wp: Vector2, p: VendettaChara
 	_draw_modern_close_btn(canvas, Rect2(wp + _btn_close_pos(6, ws.x), Vector2(24.0, 24.0)), _map_hover_part == "close")
 
 	# 3. Optional resource type sub-filter strip
+	var brume: Brouillard = Brouillard.du_joueur(sim)
 	var res_counts: Dictionary = {}
 	if map_show_resources:
 		for rn in sim.resources:
-			if rn.qty > 0.0:
+			if rn.qty > 0.0 and (brume == null or brume.connait(rn.x + 16.0, rn.y + 16.0)):
 				res_counts[rn.resource_type] = int(res_counts.get(rn.resource_type, 0)) + 1
 		_boite(canvas, Rect2(wp + Vector2(10.0, 43.0), Vector2(ws.x - 20.0, 26.0)), Color(0.05, 0.06, 0.09, 0.90), Color(ThemeFactory.COL_GOLD_DIM, 0.38), 4)
 		var rtypes: Array[int] = _map_terrain_res_types()
@@ -3351,6 +3354,11 @@ func _draw_win_map(canvas: CanvasItem, font: Font, wp: Vector2, p: VendettaChara
 		canvas.draw_texture_rect_region(_map_terrain_tex, abs_mr, Rect2(vn.position * ts, vn.size * ts))
 	else:
 		canvas.draw_rect(abs_mr, Color(0.22, 0.36, 0.22), true)
+	var voile: Texture2D = renderer.texture_brouillard() if renderer != null and brume != null else null
+	if voile != null:
+		# its cells may go a little past the edge of the world
+		var tv := Vector2(sim.world.pixel_w, sim.world.pixel_h) / Brouillard.COTE
+		canvas.draw_texture_rect_region(voile, abs_mr, Rect2(vn.position * tv, vn.size * tv))
 	canvas.draw_rect(abs_mr.grow(1.0), Color(ThemeFactory.COL_GOLD_DIM, 0.55), false, 1.0)
 
 	# _map_world_to_rect written out: a call for each thing of the map was half of the drawing
@@ -3365,7 +3373,7 @@ func _draw_win_map(canvas: CanvasItem, font: Font, wp: Vector2, p: VendettaChara
 	# Layer 1: Resources (toggleable + sub-filter)
 	if map_show_resources:
 		for rn in sim.resources:
-			if rn.qty <= 0.0: continue
+			if rn.qty <= 0.0 or (brume != null and not brume.connait(rn.x + 16.0, rn.y + 16.0)): continue
 			if map_res_filter >= 0 and rn.resource_type != map_res_filter: continue
 			var rpos: Vector2 = abs_mr.position + Vector2((rn.x / pw - ox) / ech_x * large_x, (rn.y / ph - oy) / ech_y * large_y)
 			if not abs_mr.has_point(rpos): continue
@@ -3380,7 +3388,7 @@ func _draw_win_map(canvas: CanvasItem, font: Font, wp: Vector2, p: VendettaChara
 
 	# Layer 2: Buildings / houses
 	for h in sim.houses:
-		if not h.is_visible(): continue
+		if not h.is_visible() or (brume != null and not brume.montre_batiment(sim, h)): continue
 		var hpos: Vector2 = abs_mr.position + Vector2(((h.x + h.width * 0.5) / pw - ox) / ech_x * large_x, ((h.y + h.height * 0.5) / ph - oy) / ech_y * large_y)
 		if not abs_mr.has_point(hpos): continue
 		if h.owner_id == p.id:
@@ -3397,7 +3405,7 @@ func _draw_win_map(canvas: CanvasItem, font: Font, wp: Vector2, p: VendettaChara
 
 	# Layer 4: Castles
 	for cs in sim.castles:
-		if not cs.is_visible(): continue
+		if not cs.is_visible() or (brume != null and not brume.montre_batiment(sim, cs)): continue
 		var cpos: Vector2 = _map_world_to_rect(float(cs.x) + float(cs.width) * 0.5, float(cs.y) + float(cs.height) * 0.5, abs_mr)
 		if not abs_mr.has_point(cpos): continue
 		var fief: Fief = sim.fiefs[cs.fief_id]
@@ -3442,6 +3450,7 @@ func _draw_win_map(canvas: CanvasItem, font: Font, wp: Vector2, p: VendettaChara
 		var ppos: Vector2 = abs_mr.position + Vector2((c.x / pw - ox) / ech_x * large_x, (c.y / ph - oy) / ech_y * large_y)
 		if not abs_mr.has_point(ppos): continue
 		if c.id == p.id or not _map_shows_char(c) or Faune.est(sim, c) or Caravanes.est(sim, c): continue
+		if brume != null and not brume.voit_perso(sim, c): continue
 		if c.is_in_combat():
 			canvas.draw_arc(ppos, 3.0 + ping_phase * 5.0, 0.0, TAU, 14, Color(1.0, 0.22, 0.18, (1.0 - ping_phase) * 0.85), 1.3, true)
 		if army_sel and ij.soldats_selectionnes.has(c.id):
@@ -3454,7 +3463,7 @@ func _draw_win_map(canvas: CanvasItem, font: Font, wp: Vector2, p: VendettaChara
 	# The neutral markets: a small stall
 	for f_mar in Caravanes.marches(sim):
 		var m_pt: Vector2 = _map_world_to_rect(Caravanes.lieu(sim, f_mar).x, Caravanes.lieu(sim, f_mar).y, abs_mr)
-		if abs_mr.has_point(m_pt):
+		if abs_mr.has_point(m_pt) and (brume == null or brume.connait(Caravanes.lieu(sim, f_mar).x, Caravanes.lieu(sim, f_mar).y)):
 			canvas.draw_rect(Rect2(m_pt + Vector2(-6.0, -6.0), Vector2(12.0, 11.0)), Color(0.05, 0.04, 0.04, 0.95), true)
 			canvas.draw_rect(Rect2(m_pt + Vector2(-3.5, -1.0), Vector2(7.0, 5.0)), Color(0.60, 0.40, 0.20), true)
 			for k_m in range(5):
@@ -3469,7 +3478,7 @@ func _draw_win_map(canvas: CanvasItem, font: Font, wp: Vector2, p: VendettaChara
 		if car == null or not car.alive:
 			continue
 		var car_pt: Vector2 = _map_world_to_rect(car.x, car.y, abs_mr)
-		if not abs_mr.has_point(car_pt):
+		if not abs_mr.has_point(car_pt) or (brume != null and not Caravanes.concerne(f_car, p) and not brume.voit_perso(sim, car)):
 			continue
 		var car_col: Color = ThemeFactory.COL_GOLD if Caravanes.concerne(f_car, p) else Color(0.80, 0.55, 0.36)
 		if int(f_car.convoi["b"]) >= 0 and str(sim.fiefs[f_car.convoi["b"]].convoi["g"]) == Caravanes.BRIGANDS:
@@ -3503,7 +3512,7 @@ func _draw_win_map(canvas: CanvasItem, font: Font, wp: Vector2, p: VendettaChara
 	# Layer 7: Fief / castle labels (toggleable)
 	if map_show_labels:
 		for cs in sim.castles:
-			if not cs.is_visible(): continue
+			if not cs.is_visible() or (brume != null and not brume.montre_batiment(sim, cs)): continue
 			var fief_l: Fief = sim.fiefs[cs.fief_id]
 			# a lair: its level only (its long name shows on hover)
 			var fname: String = str(fief_l.repaire_niveau) if fief_l.repaire else fief_l.name
@@ -3686,7 +3695,7 @@ func _constructions_list(p: VendettaCharacter) -> Array[int]:
 	for bi in GameDB.buildings_sorted:
 		if bi < 0 or bi >= GameDB.buildings.size():
 			continue
-		if (Peche.est_pecherie(bi) and not Peche.il_y_en_a(sim)) or (Alliages.est_atelier(bi) and not Alliages.actifs) or (Chasse.est_cabane(bi) and not Chasse.possible(sim)):
+		if (Peche.est_pecherie(bi) and not Peche.il_y_en_a(sim)) or (Alliages.est_atelier(bi) and not Alliages.actifs) or (Chasse.est_cabane(bi) and not Chasse.possible(sim)) or (Phares.est(bi) and not Phares.possible(sim, bi)):
 			continue
 		var bd: Dictionary = GameDB.buildings[bi]
 		match constructions_filter:

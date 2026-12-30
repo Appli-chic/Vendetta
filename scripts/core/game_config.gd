@@ -27,6 +27,7 @@ var resurrection_lives: int = -1  # -1 unlimited
 var resurrection_speed: float = 1.0
 var repaires: int = 0                 # monster lairs: 0 none .. 3 many (Repaires.QUANTITES)
 var intelligence: int = 1              # of the computer's nations: 0 as in VB .. 2 formidable (Strategie)
+var brouillard: bool = false           # fog of war (Brouillard)
 var bonus_xp: int = 0                 # FrmParam.BonusXP (difficulty)
 var castle_hp_coef: float = 1.0       # FrmParam.CoefVieChateaux (difficulty)
 

@@ -221,7 +221,7 @@ func _lister_constructions() -> void:
 	depl_peche = Peche.il_y_en_a(sim)
 	_build_list = [-1]
 	for bi in GameDB.buildings_sorted:
-		if bool(GameDB.buildings[bi].get("playable", true)) and (not Peche.est_pecherie(bi) or Peche.il_y_en_a(sim)) and (Alliages.actifs or not Alliages.est_atelier(bi)) and (not Chasse.est_cabane(bi) or Chasse.possible(sim)):
+		if bool(GameDB.buildings[bi].get("playable", true)) and (not Peche.est_pecherie(bi) or Peche.il_y_en_a(sim)) and (Alliages.actifs or not Alliages.est_atelier(bi)) and (not Chasse.est_cabane(bi) or Chasse.possible(sim)) and (not Phares.est(bi) or Phares.possible(sim, bi)):
 			_build_list.append(bi)
 
 

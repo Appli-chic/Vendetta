@@ -35,6 +35,7 @@ var son_personnel: bool = false   # `son_pour` is playing: not for the others
 ## The friends' heroes in this world (names), kept in the world save: loaded
 ## without them, those heroes play as AI until their player joins
 var heros_distants: Array[String] = []
+var brouillards: Dictionary = {}        # kingdom -> Brouillard, what its player has seen
 
 const RANGEES: int = 20
 const NIVEAU_IA: float = 1.0        # ModIA.NiveauIA
@@ -976,6 +977,7 @@ func step_visuel() -> void:
 	actualiser_effets_visuel()
 	actualiser_effets_interfaces()
 	actualiser_degats()
+	Brouillard.actualiser(self)
 	if interface_joueur(0).actualiser_lent():
 		interface_actualiser_lent.emit(0)
 
@@ -1016,6 +1018,7 @@ func step_tick() -> void:
 	actualiser_effets_interfaces()
 	actualiser_degats()
 	actualiser_temps()
+	Brouillard.actualiser(self)
 	for i in range(nombre_joueurs):
 		_victoire_defaite(i)
 		no_perso = nopersos[i]
@@ -1744,6 +1747,7 @@ class _PlaceObject:
 # ================================================================ ModMain.Commencer
 func reset_empty() -> void:
 	VB.sim = self
+	brouillards.clear()
 	fiefs.clear()
 	castles.clear()
 	houses.clear()
@@ -1876,6 +1880,7 @@ func setup_custom_world(cfg: Node) -> void:
 	_moteur_init()
 	Repaires.preparer(self)
 	EvenementsMonde.preparer(self)
+	evenement["brouillard"] = 1 if bool(_cfg(cfg, "brouillard", false)) else 0
 	evenement["ia"] = clampi(int(_cfg(cfg, "intelligence", 1)), 0, Strategie.NIVEAUX - 1)
 	Iles.deposer_tresors(self)
 	evenement["peche"] = 1
@@ -2335,7 +2340,22 @@ func type_curseur(mx: int, my: int, ctrl: bool = false, armee_selectionnee: bool
 		else:
 			t = ai.obstacle_mort(np, mx, my, 0, 0, true)
 			cible = ai.indice_obstacle
+	if t != 0 and _cache(t, cible, mx, my):
+		return [0, -1]
 	return [t, cible]
+
+
+## What the cursor is on, in the fog: nothing shows there
+func _cache(t: int, cible: int, mx: int, my: int) -> bool:
+	var b: Brouillard = Brouillard.du_joueur(self)
+	if b == null:
+		return false
+	match t:
+		9: return not b.voit_perso(self, characters[cible])
+		10, 12: return not b.montre_batiment(self, houses[cible])
+		11: return not b.montre_batiment(self, castles[cible])
+		13: return not b.voit(mx, my)
+		_: return not b.connait(mx, my)
 
 
 ## Left button released on the terrain (no army selected).
@@ -2442,6 +2462,7 @@ func to_save_dict() -> Dictionary:
 		"evenement": evenement.duplicate(true),
 		"pieges": pieges.duplicate(true),
 		"chutes": chutes.duplicate(true),
+		"brouillards": Brouillard.sauver(self),
 	}
 
 
@@ -2506,6 +2527,7 @@ func from_save_dict(d: Dictionary, heros_local: bool = true) -> bool:
 	for f in fiefs:
 		f.marches_actualiser()
 	ai.ia_init()
+	Brouillard.charger(self, d.get("brouillards", []), not d.get("evenement", {}).has("brouillard"))
 	jouer_musique(1)
 	stastistiques.init(self)  # MoteurJeu runs Stastistiques.Init for a loaded world too
 	return true

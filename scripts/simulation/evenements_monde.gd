@@ -106,7 +106,7 @@ static func poids(type: String, nuit: bool, duree: float) -> float:
 # ================================================================ course
 static func preparer(S: GameSimulation) -> void:
 	S.evenement = {"type": "", "prochain": _ticks(S, DEBUT + VB.rnd() * (PAUSE_MAX - PAUSE_MIN)), "debut": 0, "fin": 0,
-		"precedent": "", "fief": -1, "x": -1, "y": -1, "vivants": 0, "peche": 0, "iles": 0, "kraken": 0, "ia": 1, "convoi": _ticks(S, Caravanes.DEBUT), "graine": VB.vint(VB.rnd() * 1000000.0)}
+		"precedent": "", "fief": -1, "x": -1, "y": -1, "vivants": 0, "peche": 0, "iles": 0, "kraken": 0, "ia": 1, "brouillard": 0, "convoi": _ticks(S, Caravanes.DEBUT), "graine": VB.vint(VB.rnd() * 1000000.0)}
 	Alliages.synchroniser(S)
 
 
@@ -120,6 +120,8 @@ static func charger(S: GameSimulation, d: Dictionary) -> void:
 	for k in S.evenement:
 		if d.has(k):
 			S.evenement[k] = str(d[k]) if S.evenement[k] is String else int(d[k])
+	if not d.has("brouillard"):   # a world begun before the fog of war
+		S.evenement["brouillard"] = 1
 	if d.has("butins"):   # Caravanes: the goods being carried home
 		S.evenement["butins"] = d["butins"].duplicate(true)
 	if en_cours(S) != "" and not TYPES.has(en_cours(S)):

@@ -29,6 +29,7 @@ func _run_all() -> void:
 	_test_evenements_monde()
 	_test_mer()
 	_test_faune()
+	_test_brouillard()
 	_test_chasse()
 	_test_auberge()
 	_test_caravanes()
@@ -1582,6 +1583,150 @@ func _test_caravanes() -> void:
 	_fin_monde_essai(essai[1])
 
 
+func _test_brouillard() -> void:
+	print("[5a20] Fog of war, torch tower, arcane beacon...")
+	var vb_avant = VB.sim
+	var avant: Dictionary = {}
+	for k in ["world_width", "world_height", "resource_count", "use_premade_map", "repaires", "fief_configs", "world_preset_idx", "brouillard"]:
+		avant[k] = GameConfig.get(k)
+	GameConfig.use_premade_map = false
+	GameConfig.world_width = 256
+	GameConfig.world_height = 256
+	GameConfig.resource_count = 40
+	GameConfig.repaires = 1
+	GameConfig.world_preset_idx = 1
+	GameConfig.brouillard = true
+	var royaumes: Array[Dictionary] = []
+	for i in range(3):
+		royaumes.append({"people_idx": 0, "team_id": [1, 2, 1][i], "citizens": 5, "name": "ABC"[i]})
+	GameConfig.fief_configs = royaumes
+	var sim := GameSimulation.new()
+	sim.setup_custom_world(GameConfig)
+	var p: VendettaCharacter = sim.get_player()
+	var b: Brouillard = Brouillard.du_joueur(sim)
+	var lui: VendettaBuilding = sim.castles[1]
+	var allie: VendettaBuilding = sim.castles[2]
+	_assert(b != null and b.voit(p.x, p.y) and b.voit(allie.x + 64, allie.y + 64), "One sees around oneself and one's allies")
+	_assert(not b.connait(lui.x + 64, lui.y + 64) and not b.montre_batiment(sim, lui), "The enemy's castle is in the dark at first")
+	var ennemi: VendettaCharacter = sim.characters.filter(func(q: VendettaCharacter) -> bool: return q.fief_id == 1)[0]
+	_assert(not b.voit_perso(sim, ennemi), "So are its people")
+	# going there, then away: known, no longer seen
+	var chez_moi := Vector2(p.x, p.y)
+	p.in_own_castle = false
+	p.set_visible(true)
+	p.x = lui.x + 64
+	p.y = lui.y + 160
+	b.regarder(sim)
+	_assert(b.voit(lui.x + 64, lui.y + 64) and b.montre_batiment(sim, lui), "The hero there sees it")
+	p.x = chez_moi.x
+	p.y = chez_moi.y
+	b.regarder(sim)
+	_assert(not b.voit(lui.x + 64, lui.y + 64) and b.connait(lui.x + 64, lui.y + 64) and b.montre_batiment(sim, lui) and not b.voit_perso(sim, ennemi),
+		"Once left, the place stays known, not its people")
+	_assert(sim.type_curseur(lui.x + 64, lui.y + 64)[0] != 0, "The cursor finds the castle one remembers")
+	# the save keeps what was discovered
+	var texte: String = JSON.stringify(sim.to_save_dict())
+	var relu := GameSimulation.new()
+	relu.from_save_dict(JSON.parse_string(texte))
+	var br: Brouillard = Brouillard.du_joueur(relu)
+	_assert(br != null and br._connu == b._connu and br.montre_batiment(relu, relu.castles[1]), "The save keeps what was seen")
+	var vieux: Dictionary = JSON.parse_string(texte)
+	vieux.erase("brouillards")
+	vieux["evenement"].erase("brouillard")
+	relu.from_save_dict(vieux)
+	br = Brouillard.du_joueur(relu)
+	_assert(br != null and br.connait(5, 5) and br._connu.count(0) == 0 and br._vu.count(0) > 0, "In a world begun before the fog, everything is known")
+	VB.sim = sim
+	# the towers
+	var torche: int = Phares.type_de(Phares.TORCHE)
+	var phare: int = Phares.type_de(Phares.PHARE)
+	_assert(torche >= 0 and phare > torche and int(VB.bat(torche)["age"]) == 1 and int(VB.bat(phare)["age"]) == 4, "The torch tower comes first, the beacon later")
+	sim.houses[p.id].creer(int(p.x) + 100, int(p.y), 0, p.id)
+	var portees: Array[float] = []
+	for cle: String in [Phares.DEFENSE, Phares.TORCHE, Phares.PHARE]:
+		var avant_t: int = sim.characters.size()
+		var x_t: int = int(p.x) + 200 + portees.size() * 80
+		sim.houses[p.id].creer(x_t, int(p.y), Phares.type_de(cle), p.id)
+		var h: VendettaBuilding = null
+		for m in sim.houses:
+			if m.x == x_t and m.building_type == Phares.type_de(cle):
+				h = m
+		_assert(h != null and h.id != p.id and sim.houses[p.id].is_visible() and sim.characters.size() >= avant_t, cle + ": built besides one's house")
+		_assert(h.can_shoot == (cle != Phares.TORCHE), cle + ": only the torch tower does not shoot")
+		_assert(sim.characters[h.id].race_idx == {Phares.DEFENSE: Phares.MODELE, Phares.TORCHE: Phares.race_veilleur, Phares.PHARE: Phares.race_mage}[cle], cle + ": its keeper")
+		h.hp = h.max_hp
+		h.built = true
+		portees.append(Brouillard.portee_batiment(sim, h))
+	_assert(portees[0] < portees[1] and portees[1] < portees[2] and portees[1] > Brouillard.VUE_CHATEAU and portees[1] > Brouillard.VUE_BATIMENT,
+		"The torch shows farther than any other building, the beacon farther still (%s)" % str(portees))
+	# an enemy at the foot of the beacon: its mage strikes
+	var du_phare: VendettaBuilding = sim.houses.filter(func(m: VendettaBuilding) -> bool: return m.building_type == phare)[0]
+	var garde: VendettaCharacter = sim.characters[du_phare.id]
+	var tirs: int = 0
+	var vol: Array[Vector2] = []   # the first flight, tick by tick
+	for _i in range(300):
+		ennemi.arreter()
+		ennemi.set_visible(true)
+		ennemi.set_vie(ennemi.get_max_vie())
+		ennemi.x = du_phare.x + 130
+		ennemi.y = du_phare.y + 60
+		sim.step_tick()
+		if sim.characters.any(func(q: VendettaCharacter) -> bool: return q.is_projectile and q.alive and q.race_idx == Phares.race_sphere):
+			tirs += 1
+			if vol.size() == tirs - 1:
+				for q: VendettaCharacter in sim.characters:
+					if q.is_projectile and q.alive and q.race_idx == Phares.race_sphere and vol.size() < tirs and tirs <= 5:
+						vol.append(Vector2(q.x, q.y))
+	_assert(tirs > 0 and garde.in_own_house, "The mage of the beacon throws lightning from inside (%d)" % tirs)
+	_assert(vol.size() >= 4 and vol[2].distance_to(vol[1]) > 8.0 and vol[3].distance_to(vol[2]) > 8.0, "... at full speed from the start (%s)" % str(vol))
+	# the sphere bursts: those beside the target are hurt, not one farther off nor a friend
+	var foule: Array = sim.characters.filter(func(q: VendettaCharacter) -> bool: return q != ennemi and q.alive and q.team_id == ennemi.team_id and q.joueur == 0 and not q.is_projectile and q.is_attackable()).slice(0, 3)
+	var ami: VendettaCharacter = sim.characters.filter(func(q: VendettaCharacter) -> bool: return q != garde and q.alive and q.team_id == garde.team_id and not q.is_projectile and q.is_attackable())[0]
+	var places: Array = [[ennemi, Vector2(130, 60)], [foule[0], Vector2(150, 70)], [foule[1], Vector2(130, 82)], [foule[2], Vector2(260, 60)], [ami, Vector2(118, 50)]]
+	var pertes: Array = [0.0, 0.0, 0.0, 0.0, 0.0]
+	for q: VendettaCharacter in sim.characters:
+		if q.is_projectile and q.alive:
+			q.set_vivant(false)
+	var en_vol: bool = false
+	var eclats: Array[int] = [0, 0]   # ticks when both neighbours are hit, spheres thrown
+	for _i in range(200):
+		for v: Array in places:
+			var q: VendettaCharacter = v[0]
+			q.stun_ticks = 5.0   # they stand there and do not fight
+			q.attack = 0.0
+			q.force_attack = false
+			q.set_visible(true)
+			q.set_vie(q.get_max_vie())
+			q.x = du_phare.x + v[1].x
+			q.y = du_phare.y + v[1].y
+		var vies: Array = places.map(func(v: Array) -> float: return v[0].hp)
+		sim.step_tick()
+		var eclate: bool = vies[1] > places[1][0].hp and vies[2] > places[2][0].hp   # others may strike too
+		for k in range(places.size()):
+			if eclate:
+				pertes[k] = maxf(pertes[k], vies[k] - places[k][0].hp)
+		var vole: bool = sim.characters.any(func(q: VendettaCharacter) -> bool: return q.is_projectile and q.alive and q.race_idx == Phares.race_sphere)
+		eclats[0] += int(eclate)
+		eclats[1] += int(vole and not en_vol)
+		en_vol = vole
+	_assert(pertes[0] > 0.0 and pertes[1] > 0.0 and pertes[2] > 0.0 and pertes[3] == 0.0 and pertes[4] == 0.0, "The sphere hurts all those around its target, not the friends (%s)" % str(pertes))
+	_assert(eclats[0] > 0 and eclats[0] <= eclats[1], "... and bursts only once (hits, spheres: %s)" % str(eclats))
+	_assert(VB.race(garde.race_idx).get("equipment", [1]).is_empty() and garde.cost_res_qty == 0.0, "... and never runs out of it")
+	sim.heures = 0
+	_assert(Nuit.active(sim) and Brouillard.portee_batiment(sim, sim.castles[0]) < Brouillard.VUE_CHATEAU, "The night shortens the sight")
+	for i in range(60):
+		sim.step_tick()
+	_assert(b.version > 10 and b.voit(p.x, p.y), "The fog follows the game")
+	# without the option, everything shows
+	GameConfig.brouillard = false
+	var clair := GameSimulation.new()
+	clair.setup_custom_world(GameConfig)
+	_assert(Brouillard.du_joueur(clair) == null and not Phares.possible(clair, torche) and Phares.possible(clair, phare), "Without the option: no fog, no torch tower")
+	for k in avant:
+		GameConfig.set(k, avant[k])
+	VB.sim = vb_avant
+
+
 func _test_faune() -> void:
 	# the square around a castle is paved in full, wherever the castle stands
 	for decalage in [0, 7, GameDB.tile_h / 2, GameDB.tile_h + GameDB.tile_h / 2, 25]:
@@ -1704,7 +1849,7 @@ func _test_faune() -> void:
 	heros.x = sim.castles[0].x
 	heros.y = sim.castles[0].y
 	sim.duree_partie = sim.fiefs[cerf.fief_id].repaire_retour
-	for _i in range(20):
+	for _i in range(200):
 		if not cerf.alive:
 			sim.duree_partie = sim.fiefs[cerf.fief_id].repaire_retour
 			Faune.actualiser(sim)
@@ -2582,7 +2727,7 @@ func _test_peche() -> void:
 		and VendettaWindows._constr_res_sous(VendettaWindows._constr_res_rect(Peche.POISSON_FUME).get_center()) == -1, "Build window: a fish filter, none for the smoked fish")
 	_assert(VendettaWindows.batiment_lie_a_ressource(GameDB.buildings[bt], Peche.POISSON), "The fish filter finds the hut")
 	_assert(GameDB.ai_player_list.has("Pecheur.ia"), "The fisherman is among the AIs offered to heroes and villagers")
-	_assert(bt == int(GameDB.building_id_map["RENFORT"]) - 1 and int(GameDB.building_id_map[Auberge.AUBERGE]) == GameDB.buildings.size() - 1, "The fishing hut comes after the VB buildings, before the alloy workshops; the inn is the last")
+	_assert(bt == int(GameDB.building_id_map["RENFORT"]) - 1 and int(GameDB.building_id_map[Phares.PHARE]) == GameDB.buildings.size() - 1 and int(GameDB.building_id_map[Auberge.AUBERGE]) == GameDB.buildings.size() - 3, "The fishing hut comes after the VB buildings, before the alloy workshops; the inn then the two towers are the last")
 	_assert(int(GameDB.resources[Peche.POISSON]["terrain_res_type"]) == Peche.BANC and bool(GameDB.resources[Peche.POISSON]["harvestable"]), "Fish is caught in the schools")
 	_assert(int(GameDB.buildings[bt]["crafted_resource"]) == Peche.POISSON_FUME and int(GameDB.resources[Peche.POISSON_FUME]["raw_material"]) == Peche.POISSON, "The hut smokes it")
 	var sim := GameSimulation.new()

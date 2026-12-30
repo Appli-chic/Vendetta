@@ -310,32 +310,53 @@ func perso_attaquer_surface(att: VendettaCharacter, px: float, py: float, rayon:
 	var S = VB.sim
 	var init_att: float = att.attack
 	var att_min: float = 0.0
+	# a projectile strikes with the strength of its thrower: whole for each one hit
+	var chef: VendettaCharacter = S.get_character(att.master_id) if att.is_projectile and att.force_sort == 0 else null
+	var force: float = chef.attack if chef != null else 0.0
+	var reste: float = force
 	var n: int = S.characters.size()
 	for i in range(n):
 		var p: VendettaCharacter = S.characters[i]
 		if p.team_id != att.team_id and p.is_attackable() \
-				and (rayon > sqrt(pow(p.x - att.x, 2.0) + pow(p.y - att.y, 2.0)) or i == att.target_char_id):
+				and (rayon > sqrt(pow(p.x - att.x, 2.0) + pow(p.y - att.y, 2.0)) or (_touche(att, p) if att.is_projectile else i == att.target_char_id)):
 			perso_attaquer_perso(att, p, false)
 			if att_min > att.attack:
 				att_min = att.attack
 			att.attack = init_att
+			if chef != null:
+				reste = minf(reste, chef.attack)
+				chef.attack = force
 	for i in range(S.houses.size()):
 		var h: VendettaBuilding = S.houses[i]
 		if S.characters[i].team_id != att.team_id and h.is_visible() \
-				and (rayon > sqrt(pow((h.x + h.width / 2.0) - att.x, 2.0) + pow((h.y + h.width / 2.0) - att.y, 2.0)) or i == att.target_house_id):
+				and (rayon > sqrt(pow((h.x + h.width / 2.0) - att.x, 2.0) + pow((h.y + h.width / 2.0) - att.y, 2.0)) or (_touche(att, h) if att.is_projectile else i == att.target_house_id)):
 			perso_attaquer_batiment(att, h, S.characters[i])
 			if att_min > att.attack:
 				att_min = att.attack
 			att.attack = init_att
+			if chef != null:
+				reste = minf(reste, chef.attack)
+				chef.attack = force
 	for i in range(S.castles.size()):
 		var c: VendettaBuilding = S.castles[i]
 		if S.fiefs[i].team_id != att.team_id and c.is_visible() \
-				and (rayon > sqrt(pow(c.x - att.x, 2.0) + pow(c.y - att.y, 2.0)) or i == att.target_castle_id):
+				and (rayon > sqrt(pow(c.x - att.x, 2.0) + pow(c.y - att.y, 2.0)) or (_touche(att, c) if att.is_projectile else i == att.target_castle_id)):
 			perso_attaquer_batiment(att, c, S.characters[att.target_char_id], no_chateau)
 			if att_min > att.attack:
 				att_min = att.attack
 			att.attack = init_att
+			if chef != null:
+				reste = minf(reste, chef.attack)
+				chef.attack = force
 	att.set_attaque(att_min)
+	if chef != null:
+		chef.set_attaque(reste)
+
+
+## A projectile may burst on someone else than its target: it strikes what it
+## touches, not a target still far away. By the outline: a dragon is wide.
+func _touche(att: VendettaCharacter, cible) -> bool:
+	return Rect2(att.x, att.y, att.width, att.height).grow(8.0).intersects(Rect2(cible.x, cible.y, cible.width, cible.height))
 
 
 ## Perso_Piller_Batiment

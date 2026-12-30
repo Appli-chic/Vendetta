@@ -173,6 +173,7 @@ const C_STATUE_OR := ["Outside_C", Rect2i(336, 384, 48, 96)]
 const C_STATUE_CHEVALIER := ["Outside_C", Rect2i(0, 384, 48, 96)]
 const C_BANNIERE := ["Outside_C", Rect2i(96, 576, 48, 96)]
 const C_BANNIERE_BLEUE := ["Outside_C", Rect2i(0, 576, 48, 96)]
+const C_BANNIERE_VIOLETTE := ["Outside_C", Rect2i(96, 576, 48, 96)]
 const C_COLONNE := ["Outside_C", Rect2i(96, 0, 48, 96)]
 const B_VITRAIL := ["Outside_B", Rect2i(144, 686, 48, 76)]
 # IconSet symbols engraved on a blank sign
@@ -328,6 +329,8 @@ const DESSINS: Dictionary = {
 	"Ecurie": "_ecurie",
 	"Carriere de pierre": "_carriere",
 	"Tour de defense": "_tour",
+	"Tour a torche": "_tour_torche",
+	"Phare arcanique": "_phare",
 	"Marche": "_marche",
 	"Quartier general": "_qg",
 	"Nid de dragons": "_nid",
@@ -797,6 +800,10 @@ static func _dessiner(dessin: Variant, e: int, n: int) -> Image:
 			return _carriere(e, n)
 		"_tour":
 			return _tour(e, n)
+		"_tour_torche":
+			return _tour_torche(e, n)
+		"_phare":
+			return _phare(e, n)
 		"_marche":
 			return _marche(e, n)
 		"_qg":
@@ -1334,6 +1341,54 @@ static func _tour(e: int, n: int) -> Image:
 		_objet(c, IB_PLANCHES, Vector2i(W - T + 8, H - T + 2))
 		if e >= 1:
 			_objet(c, IB_CAISSES, Vector2i(W - T + 10, H - 2 * T + 8))
+	return c
+
+
+## Torch tower, 3x5 tiles: lower than the defence tower, logs at its foot; its
+## fire is drawn over it (PharesRendu)
+static func _tour_torche(e: int, n: int) -> Image:
+	var W: int = 3 * T
+	var H: int = 5 * T
+	var c := Image.create(W, H, false, Image.FORMAT_RGBA8)
+	var fini: int = n - 1   # nothing in stock
+	var tour: Rect2i = C_TOUR_RONDE[1]
+	var x: int = (W - tour.size.x) / 2
+	const HAUT: int = 96     # its crown
+	const BAS: int = 72      # its foot, with the door
+	if e >= fini:
+		_tuile(c, Rect2i(tour.position + Vector2i(0, tour.size.y - BAS), Vector2i(tour.size.x, BAS)), Vector2i(x, H - BAS), Color.WHITE, "Outside_C")
+		_tuile(c, Rect2i(tour.position, Vector2i(tour.size.x, HAUT)), Vector2i(x, H - BAS - HAUT), Color.WHITE, "Outside_C")
+		_objet(c, IB_PLANCHES, Vector2i(-8, H - T + 2))
+		_objet(c, IB_TONNEAU, Vector2i(W - T + 8, H - T))
+	else:
+		var h: int = roundi(BAS * (0.45 + 0.55 * _t(e, fini)))
+		_tuile(c, Rect2i(tour.position + Vector2i(0, tour.size.y - h), Vector2i(tour.size.x, h)), Vector2i(x, H - h), Color.WHITE, "Outside_C")
+		_objet(c, IB_PLANCHES, Vector2i(W - T + 8, H - T + 2))
+		if e >= 1:
+			_objet(c, IB_ROCHERS, Vector2i(-8, H - T + 4))
+	return c
+
+
+## Arcane beacon, 3x5 tiles: a tall eight-sided tower between two mages of
+## stone, a purple banner; its magic flame is drawn over it (PharesRendu)
+static func _phare(e: int, n: int) -> Image:
+	var W: int = 3 * T
+	var H: int = 5 * T
+	var c := Image.create(W, H, false, Image.FORMAT_RGBA8)
+	var fini: int = n - 1   # nothing in stock
+	var tour: Rect2i = C_TOUR_OCTO[1]
+	var x: int = (W - tour.size.x) / 2
+	if e >= fini:
+		_objet(c, C_TOUR_OCTO, Vector2i(x, H - tour.size.y))
+		_objet(c, C_BANNIERE_VIOLETTE, Vector2i(x + 24, 82))
+		_objet(c, C_STATUE_MAGE, Vector2i(-2, H - 2 * T))
+		_objet(c, C_STATUE_MAGE, Vector2i(W - T + 2, H - 2 * T))
+	else:
+		var h: int = roundi(float(tour.size.y) * (0.2 + 0.6 * _t(e, fini)))
+		_tuile(c, Rect2i(tour.position + Vector2i(0, tour.size.y - h), Vector2i(tour.size.x, h)), Vector2i(x, H - h), Color.WHITE, "Outside_C")
+		_objet(c, IB_ROCHERS, Vector2i(-8, H - T + 4))
+		if e >= 1:
+			_objet(c, IB_CAISSES, Vector2i(W - T + 10, H - T))
 	return c
 
 

@@ -80,6 +80,7 @@ var _curseurs: Dictionary = {}     # name -> [HSlider, Label]
 var _cadre_fiefs: VBoxContainer
 var _lignes_fiefs: Array[HBoxContainer] = []
 var _chk_equilibre: CheckBox
+var _chk_brouillard: CheckBox
 var _lbl_total: Label
 var _cadre_armees: HBoxContainer
 var _cadre_charger_monde: HBoxContainer
@@ -779,6 +780,13 @@ func _construire_cadre_monde() -> void:
 	_opt_carte = _radios(hc, [_t("EtiquetteMondeGenerer", "Générer"), _t("EtiquetteMondeChoisir", "Charger")], func(i: int) -> void:
 		param.choisir_option_carte(i)
 		_rafraichir())
+	# not in VB; on this row, the screen is short
+	_chk_brouillard = CheckBox.new()
+	_chk_brouillard.text = _t("BoutonMondeBrouillard", "Brouillard de guerre")
+	_chk_brouillard.toggled.connect(func(b: bool) -> void:
+		if not _maj:
+			param.brouillard = b)
+	hc.add_child(_chk_brouillard)
 	_cadre_carte_generee = GridContainer.new()
 	_cadre_carte_generee.columns = 2
 	_cadre_monde.add_child(_cadre_carte_generee)
@@ -1058,6 +1066,8 @@ func _rafraichir() -> void:
 	_regler_curseur("fiefs", param.fiefs)
 	(_curseurs["fiefs"][0] as HSlider).editable = param.fiefs_actif
 	_chk_equilibre.button_pressed = param.equilibre
+	_chk_brouillard.button_pressed = param.brouillard
+	_chk_brouillard.visible = param.type_partie == ParamPartie.NOUVEAU_MONDE   # not on the battlefield
 	for i in range(_lignes_fiefs.size()):
 		var h: HBoxContainer = _lignes_fiefs[i]
 		h.visible = i < param.fiefs.z

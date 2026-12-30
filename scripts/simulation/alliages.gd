@@ -154,6 +154,7 @@ static func creer() -> void:
 		GameDB.objects.append(o)
 	Sorts.creer()
 	Faune.creer()
+	Phares.creer()
 
 
 static func _ameliorer(o: Dictionary, l: Dictionary) -> void:
