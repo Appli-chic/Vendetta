@@ -15,6 +15,7 @@ extends RefCounted
 ##   fief      the village concerned, -1: none
 ##   x, y      where it happens (shown on the map), -1: everywhere
 ##   vivants   the village's living people when it was attacked
+##   graine    draws the weather (Saisons)
 ##   noeuds    gold rush: how many deposits were added at the end of the list
 ## The attackers and the merchant are the characters of one hidden fief (`horde`),
 ## made at the first need and used again by the next events.
@@ -97,7 +98,7 @@ static func poids(type: String, nuit: bool, minutes: float) -> float:
 # ================================================================ course
 static func preparer(S: GameSimulation) -> void:
 	S.evenement = {"type": "", "prochain": _ticks(S, DEBUT + VB.rnd() * (PAUSE_MAX - PAUSE_MIN)), "debut": 0, "fin": 0,
-		"precedent": "", "fief": -1, "x": -1, "y": -1, "vivants": 0, "noeuds": 0}
+		"precedent": "", "fief": -1, "x": -1, "y": -1, "vivants": 0, "noeuds": 0, "graine": VB.vint(VB.rnd() * 1000000.0)}
 
 
 ## From a save: JSON made every number a float
@@ -229,7 +230,7 @@ static func _annoncer(S: GameSimulation, cle: String) -> void:
 
 ## [title, text] of an announcement
 static func textes(annonce: Dictionary) -> Array[String]:
-	var t: Array = TEXTES.get(str(annonce.get("cle", "")), [["", ""], ["", ""]])[1 if GameDB.lang_idx == 1 else 0]
+	var t: Array = TEXTES.get(str(annonce.get("cle", "")), Saisons.TEXTES.get(str(annonce.get("cle", "")), [["", ""], ["", ""]]))[1 if GameDB.lang_idx == 1 else 0]
 	var texte: String = t[1]
 	return [str(t[0]), texte % str(annonce.get("nom", "")) if texte.contains("%s") else texte]
 

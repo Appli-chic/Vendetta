@@ -1695,6 +1695,11 @@ func _draw_age_and_fps(font: Font, p: VendettaCharacter) -> void:
 				_barre_degrade(Rect2(barre.position + Vector2(1.0, 1.0), Vector2(maxf(2.0, (barre.size.x - 2.0) * prog), barre.size.y - 2.0)), Color(0.86, 0.68, 0.22))
 			var legende: String = "%s  %d%%" % [str(GameDB.fief_ages[f.age + 1].get("name", "")), int(prog * 100.0)]
 			_texte_ombre(font, barre.position + Vector2(0.0, 10.5), legende, HORIZONTAL_ALIGNMENT_CENTER, barre.size.x, 10, Color(1.0, 0.98, 0.90))
+		if Saisons.actives(sim):   # not in VB: the season and the weather, beside the age
+			var temps: String = Saisons.nom(sim)
+			var sr := Rect2(card.end.x + 6.0, card.position.y, font.get_string_size(temps, HORIZONTAL_ALIGNMENT_LEFT, -1, 11).x + 20.0, 22.0)
+			_boite(sr, Color(ThemeFactory.COL_PANEL, 0.84), Color(ThemeFactory.COL_GOLD_DIM, 0.65), 4)
+			_texte_ombre(font, sr.position + Vector2(0.0, 15.0), temps, HORIZONTAL_ALIGNMENT_CENTER, sr.size.x, 11, ThemeFactory.COL_TEXT)
 	if InterfaceJoueur.afficher_fps:  # Afficher_FPS
 		var fps_r := Rect2(_vp_w() - 82.0, 1.0, 72.0, 22.0)
 		_boite(fps_r, Color(ThemeFactory.COL_PANEL, 0.84), Color(ThemeFactory.COL_GOLD_DIM, 0.65), 4)

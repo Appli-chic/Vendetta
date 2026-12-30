@@ -28,6 +28,7 @@ func _run_all() -> void:
 	_test_raids()
 	_test_evenements_monde()
 	_test_nuit()
+	_test_saisons()
 	_test_epiques()
 	_test_interface_joueur()
 	_test_messages_et_scripts()
@@ -893,6 +894,123 @@ func _test_nuit() -> void:
 	# the scenarios have no world events: their nights stay as they were
 	sim.evenement = {}
 	_assert(not Nuit.active(sim) and Nuit.obscurite(sim) == 0.0 and not Nuit.ia(sim, v), "The scenarios are unchanged")
+	for k in avant:
+		GameConfig.set(k, avant[k])
+	VB.sim = vb_avant
+
+
+## Seasons and weather: slow crops in winter, rain against the fires
+func _test_saisons() -> void:
+	print("[5a7] Seasons and weather...")
+	var vb_avant = VB.sim
+	var avant: Dictionary = {}
+	for k in ["world_width", "world_height", "resource_count", "use_premade_map", "repaires", "fief_configs"]:
+		avant[k] = GameConfig.get(k)
+	GameConfig.use_premade_map = false
+	GameConfig.world_width = 128
+	GameConfig.world_height = 128
+	GameConfig.resource_count = 40
+	GameConfig.repaires = 0
+	var royaumes: Array[Dictionary] = [
+		{"people_idx": 0, "team_id": 1, "citizens": 8, "name": "A"},
+		{"people_idx": 0, "team_id": 2, "citizens": 8, "name": "B"},
+	]
+	GameConfig.fief_configs = royaumes
+	var sim := GameSimulation.new()
+	sim.setup_custom_world(GameConfig)
+	VB.sim = sim
+	var annonces: Array[String] = []
+	sim.evenement_annonce.connect(func(a: Dictionary) -> void:
+		annonces.append(str(a["cle"]))
+		var t: Array[String] = EvenementsMonde.textes(a)
+		_assert(t[0] != "" and t[1] != "", "The announcement %s has its words" % a["cle"]))
+	var hz: int = sim.speed_hz
+	var saison: int = int(Saisons.DUREE_SAISON) * hz
+
+	_assert(Saisons.saison(sim) == Saisons.PRINTEMPS and Saisons.neige(sim) == 0.0 and Saisons.pluie(sim) == 0.0, "The game starts in a dry spring, without snow")
+	Saisons.actualiser(sim)
+	_assert(annonces.is_empty(), "Nothing to announce at the start")
+	var vues: Array[int] = []
+	for i in range(5):
+		sim.duree_partie = saison * i + saison / 2
+		vues.append(Saisons.saison(sim))
+	_assert(vues == [0, 1, 2, 3, 0], "The four seasons follow each other (%s)" % str(vues))
+	sim.duree_partie = saison * 3 + 5
+	Saisons.actualiser(sim)
+	sim.duree_partie += 10
+	Saisons.actualiser(sim)
+	_assert(annonces == ["saison_3"], "Winter is announced, once (%s)" % str(annonces))
+	sim.duree_partie = saison * 3 + saison / 2
+	_assert(Saisons.neige(sim) == 1.0, "The ground is white")
+	_assert(Saisons.coef_recolte(sim, 7) < 1.0 and Saisons.coef_recolte(sim, 2) == 1.0, "Wheat grows slowly in winter, wood does not mind")
+
+	# what a farmer really gathers
+	var v: VendettaCharacter = sim.characters[2]
+	var gains: Array[float] = []
+	for t in [saison, saison * 3 + saison / 2]:
+		sim.duree_partie = t
+		v.set_ressource(7, 0.0)
+		v.action = VendettaCharacter.ACTION_GATHER
+		v.recolter_ressources(7, sim.houses[v.id])
+		gains.append(v.get_ressource(7))
+	_assert(gains[0] > 0.0 and is_equal_approx(gains[1], gains[0] * Saisons.rendement(Saisons.HIVER)), "The farmer gathers less (%s)" % str(gains))
+	v.arreter()
+
+	# the weather: a wet and a dry moment of the first year
+	var pluie: int = -1
+	var sec: int = -1
+	var averses: int = 0
+	var periode: float = Saisons.DUREE_METEO * hz
+	for i in range(1, 200):
+		sim.duree_partie = int((i + 0.5) * periode)
+		if Saisons.pluie(sim) == 1.0:
+			averses += 1
+			pluie = sim.duree_partie
+		else:
+			sec = sim.duree_partie
+	_assert(averses > 30 and averses < 120, "It rains now and then (%d of 199)" % averses)
+	var h: VendettaBuilding = sim.houses[v.id]
+	h.creer(int(v.x) + 80, int(v.y), 0, v.id)
+	h.set_vie(float(h.max_hp))
+	sim.duree_partie = sec
+	Saisons.actualiser(sim)
+	_assert(not Saisons.brule(h) and h.hp == h.max_hp, "A sound house does not burn")
+	h.set_vie(h.max_hp * 0.4)
+	Saisons.actualiser(sim)
+	_assert(Saisons.brule(h) and h.hp < h.max_hp * 0.4, "A badly damaged house burns and loses life")
+	for _i in range(2000):
+		Saisons.actualiser(sim)
+	_assert(is_equal_approx(h.hp, h.max_hp * Saisons.RESTE_FEU) and h.is_visible(), "The fire alone does not destroy it")
+	sim.duree_partie = pluie
+	h.set_vie(h.max_hp * 0.4)
+	var vie: float = h.hp
+	Saisons.actualiser(sim)
+	_assert(not Saisons.brule(h) and h.hp == vie, "The rain puts the fire out")
+	sim.duree_partie = sec
+	Saisons.actualiser(sim)
+	_assert(not Saisons.brule(h) and h.hp == vie, "It stays out after the rain")
+
+	# saves and network play find the same weather
+	sim.duree_partie = pluie
+	var copie := GameSimulation.new()
+	_assert(copie.from_save_dict(JSON.parse_string(JSON.stringify(sim.to_save_dict())), false), "A world with seasons loads")
+	_assert(Saisons.pluie(copie) == Saisons.pluie(sim) and Saisons.nom(copie) == Saisons.nom(sim) and copie.houses[v.id].eteinte, "A save keeps the weather and the fires")
+	VB.sim = sim
+	var hote := Replication.Hote.new(sim)
+	var client := Replication.Client.new(GameSimulation.new())
+	client.initialiser(bytes_to_var(var_to_bytes(hote.complet())), 0)
+	_assert(Saisons.pluie(client.sim) == Saisons.pluie(sim) and client.sim.houses[v.id].eteinte, "The clients see the same weather")
+	VB.sim = sim
+
+	sim.duree_partie = sec
+	sim.combat.perso_attaquer_batiment(sim.characters[9], h, v)
+	_assert(Saisons.brule(h), "A new blow lights it again")
+	# no seasons in the scenarios
+	sim.evenement = {}
+	sim.duree_partie = saison * 3 + saison / 2
+	vie = h.hp
+	Saisons.actualiser(sim)
+	_assert(Saisons.neige(sim) == 0.0 and Saisons.coef_recolte(sim, 7) == 1.0 and h.hp == vie, "The scenarios are unchanged")
 	for k in avant:
 		GameConfig.set(k, avant[k])
 	VB.sim = vb_avant

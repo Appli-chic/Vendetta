@@ -7,6 +7,7 @@ uniform float saturation_herbe : hint_range(0.0, 1.5) = 0.72;  // 1 = MZ's brigh
 uniform float luminosite_herbe : hint_range(0.5, 1.5) = 0.9;
 uniform float teinte_herbe : hint_range(-0.1, 0.1) = -0.025;   // < 0 leans to olive
 uniform float force_eau : hint_range(0.0, 1.0) = 1.0;           // 0 = still water
+uniform float neige : hint_range(0.0, 1.0) = 0.0;               // winter: part of the ground under the snow
 
 varying vec2 monde;  // world position (16 px per cell)
 
@@ -25,6 +26,22 @@ vec3 rgb2hsv(vec3 c) {
 vec3 hsv2rgb(vec3 c) {
 	vec3 p = abs(fract(c.xxx + vec3(0.0, 2.0 / 3.0, 1.0 / 3.0)) * 6.0 - 3.0);
 	return c.z * mix(vec3(1.0), clamp(p - 1.0, 0.0, 1.0), c.y);
+}
+
+float alea(vec2 p) {
+	// whole numbers: the usual sin() trick is not exact enough, the patches had straight edges
+	uvec2 u = uvec2(ivec2(p) + 40000);
+	uint h = u.x * 374761393u + u.y * 668265263u;
+	h = (h ^ (h >> 13u)) * 1274126177u;
+	return float((h ^ (h >> 16u)) & 65535u) / 65535.0;
+}
+
+float bruit(vec2 p) {
+	vec2 i = floor(p);
+	vec2 f = fract(p);
+	f = f * f * (3.0 - 2.0 * f);
+	return mix(mix(alea(i), alea(i + vec2(1.0, 0.0)), f.x),
+			mix(alea(i + vec2(0.0, 1.0)), alea(i + vec2(1.0, 1.0)), f.x), f.y);
 }
 
 bool est_eau(vec3 c) {
@@ -62,4 +79,14 @@ void fragment() {
 		col = mix(col, vec3(0.9, 0.97, 1.0), pow(max(g, 0.0), 40.0) * zone * 0.8 * force_eau);
 	}
 	COLOR = vec4(col, c.a) * COLOR;
+	// Snow: comes and melts in patches; full on the grass, thin elsewhere, so
+	// that the roads and the biomes can still be told apart. None on the water.
+	// Laid last: COLOR already held the texture, the line above darkens all.
+	if (neige > 0.0 && !est_eau(c.rgb)) {
+		float n = bruit(monde / 70.0) * 0.65 + bruit(monde / 17.0) * 0.35;
+		float couvert = smoothstep(n - 0.12, n + 0.12, neige * 1.24 - 0.12);
+		float lum = dot(COLOR.rgb, vec3(0.3, 0.59, 0.11));
+		vec3 blanc = vec3(0.88, 0.93, 1.0) * (0.74 + 0.55 * lum);
+		COLOR.rgb = mix(COLOR.rgb, blanc, couvert * mix(0.25, 0.84, herbe));
+	}
 }

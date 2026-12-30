@@ -243,6 +243,7 @@ func perso_attaquer_batiment(att: VendettaCharacter, bat: VendettaBuilding, def:
 		temp = 1.0
 	var temp2: float = temp * _cfg("coef_dmg_bldg") * att.get_niveau_comp_speciales(1) / spec0
 	bat.set_vie(bat.hp - temp2)
+	Saisons.rallumer(S, bat)
 	S.ajouter_degat(bat.x + bat.width / 4.0 + VB.rnd() * bat.width / 2.0, bat.y, temp2)
 	if att.is_projectile and chef != null:
 		chef.attack = chef.attack - temp

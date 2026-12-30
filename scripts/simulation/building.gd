@@ -21,6 +21,7 @@ var built: bool = false              # Construit
 var under_construction: bool = false # EnConstruction
 var hp: float = 0.0                  # Vie
 var hp_regen_pool: float = 0.0       # RecuperationVie
+var eteinte: bool = false            # not in VB: the rain put its fire out (Saisons)
 var max_hp: int = 0                  # MaxVie
 var gold: float = 0.0                # Argent
 var stock: float = 0.0               # Stock
@@ -393,7 +394,7 @@ func to_dict() -> Dictionary:
 		"stock": stock, "max_stock": max_stock, "gold": gold, "can_shoot": can_shoot,
 		"crafted_object_stock": crafted_object_stock.duplicate(),
 		"house_inventory": house_inventory.duplicate(),
-		"anim_frame": anim_frame,
+		"anim_frame": anim_frame, "eteinte": eteinte,
 	}
 
 
@@ -414,6 +415,7 @@ func from_dict(d: Dictionary) -> void:
 	stock = float(d.get("stock", 0.0)); max_stock = float(d.get("max_stock", 0.0))
 	gold = float(d.get("gold", 0.0)); can_shoot = bool(d.get("can_shoot", false))
 	anim_frame = int(d.get("anim_frame", 0))
+	eteinte = bool(d.get("eteinte", false))
 	var cs: Array = d.get("crafted_object_stock", [])
 	if not cs.is_empty():
 		crafted_object_stock.resize(cs.size())

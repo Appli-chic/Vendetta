@@ -536,10 +536,21 @@ func _process(delta: float) -> void:
 		camera.position = _clamp_cam_pos(camera.position)
 
 	_temps += delta
+	_suivre_neige()
 	_suivre_flashs(delta)
 	queue_redraw()
 	if _couche_lueurs != null and _couche_lueurs.visible:
 		_couche_lueurs.queue_redraw()
+
+
+var _neige: float = -1.0
+
+## Not in VB: the snow on the ground (terrain_mz.gdshader)
+func _suivre_neige() -> void:
+	var n: float = snappedf(Saisons.neige(sim), 0.005)
+	if n != _neige:
+		_neige = n
+		TerrainMZ.materiau().set_shader_parameter("neige", n)
 
 
 func _suivre_flashs(delta: float) -> void:
@@ -887,6 +898,16 @@ func _draw() -> void:
 	if p != null:
 		_draw_player_work_bar(p)
 
+	# The fire of the badly damaged houses (EffetsMaisons)
+	for i in range(mini(sim.houses.size(), sim.effets_maisons.size())):
+		var fm: VisualEffect = sim.effets_maisons[i]
+		if fm.active and Saisons.brule(sim.houses[i]):
+			var ftex: Texture2D = composer.get_effect_tex(fm.effect_idx)
+			var fd: Dictionary = GameDB.effects[fm.effect_idx]
+			var fr := Rect2(fm.x, fm.y, float(fd.get("width", 48)), float(fd.get("height", 48)))
+			if ftex != null and view_rect.intersects(fr):
+				draw_texture_rect_region(ftex, fr, Rect2(float(fm.step) * fr.size.x, 0.0, fr.size.x, fr.size.y))
+
 	# 10. Visual Effects
 	for ve in sim.effects:
 		if not ve.active:
@@ -897,6 +918,9 @@ func _draw() -> void:
 			var ew: int = int(ed.get("width", 48))
 			var eh: int = int(ed.get("height", 48))
 			draw_texture_rect_region(etex, Rect2(ve.x, ve.y, float(ew), float(eh)), Rect2(float(ve.step * ew), 0.0, float(ew), float(eh)))
+
+	if _effets:
+		_dessiner_pluie()
 
 	# (not in VB) The night: dark beyond what the hero sees
 	if _effets and p != null and not bool(GameSimulation.cfg_temps.get("afficher", false)):
@@ -1147,6 +1171,34 @@ func _dessiner_lueurs(couche: CanvasItem) -> void:
 		var force: float = lueur.a * enveloppe * vacille
 		couche.draw_mesh(_maillage_halo, null, Transform2D(0.0, Vector2(rayon, rayon * 0.6), 0.0, centre),
 			Color(lueur.r, lueur.g, lueur.b, force))
+
+
+## Not in VB: the drops or flakes of Saisons. Each one keeps its place in the
+## world while the camera moves, and wraps round the edges of the view.
+func _dessiner_pluie() -> void:
+	var force: float = Saisons.pluie(sim)
+	if force <= 0.0:
+		return
+	var vue: Rect2 = get_view_world_rect().grow(24.0)
+	var hiver: bool = Saisons.saison(sim) == Saisons.HIVER
+	draw_rect(vue, Color(0.75, 0.8, 0.9, 0.06 * force) if hiver else Color(0.08, 0.12, 0.22, 0.20 * force))
+	var n: int = int(minf(vue.size.x * vue.size.y / 2600.0, 900.0) * force)
+	var vitesse: Vector2 = Vector2(18.0, 55.0) if hiver else Vector2(-110.0, 620.0)
+	var traits := PackedVector2Array()
+	for i in range(n):
+		var h: int = hash(i)
+		var allure: float = 0.75 + float(h >> 20 & 255) / 510.0
+		var p := Vector2(float(h & 1023) / 1024.0 * vue.size.x, float(h >> 10 & 1023) / 1024.0 * vue.size.y) + vitesse * allure * _temps
+		if hiver:
+			p.x += sin(_temps * 1.3 + float(i)) * 9.0
+		p = vue.position + Vector2(fposmod(p.x - vue.position.x, vue.size.x), fposmod(p.y - vue.position.y, vue.size.y))
+		if hiver:
+			draw_rect(Rect2(p, Vector2(2.0, 2.0) * allure), Color(1.0, 1.0, 1.0, 0.85))
+		else:
+			traits.append(p)
+			traits.append(p + vitesse.normalized() * 13.0 * allure)
+	if not traits.is_empty():
+		draw_multiline(traits, Color(0.72, 0.82, 0.96, 0.45), 1.0)
 
 
 ## At night, a light in the houses with somebody inside; the more drinkers in a

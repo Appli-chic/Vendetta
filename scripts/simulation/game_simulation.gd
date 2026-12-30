@@ -934,6 +934,7 @@ func step_tick() -> void:
 		Repaires.actualiser(self)
 		Raids.actualiser(self)
 		EvenementsMonde.actualiser(self)
+		Saisons.actualiser(self)
 	capacities.gestion_utilisation_speciale()
 	evenements_lancer("Jouer")
 	actualiser_affichage_batiments()
@@ -1175,7 +1176,7 @@ func actualiser_effets_visuel() -> void:
 		while effets_maisons.size() <= i:
 			effets_maisons.append(VisualEffect.new())
 		var h: VendettaBuilding = houses[i]
-		if h.built and h.get_vie() < h.max_hp * 0.5 and feu >= 0:
+		if feu >= 0 and Saisons.brule(h):
 			effets_maisons[i].activer_effet(feu, h.x, h.y, h.width, h.height)
 		_etape_effet(effets_maisons[i])
 	for e in effets_persos:
