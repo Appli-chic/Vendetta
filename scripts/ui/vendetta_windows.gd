@@ -88,10 +88,10 @@ const CONSTR_SCROLL_DOWN_RECT := Rect2(294.0, 303.0 + CONSTR_DY, 12.0, 16.0)
 const CONSTR_DEMOLISH_RECT := Rect2(12.0, 330.0 + CONSTR_DY, 152.0, 26.0)
 const CONSTR_SEARCH_RECT := Rect2(10.0, 43.0, 300.0, 22.0)
 const CONSTR_SEARCH_CLEAR_RECT := Rect2(290.0, 46.0, 16.0, 16.0)
-const CONSTR_RES_COLS: int = 15
+const CONSTR_RES_COLS: int = 16
 const CONSTR_RES_GRID_Y: float = 99.0
-const CONSTR_RES_CELL: float = 19.0
-const CONSTR_RES_STEP: float = 19.6
+const CONSTR_RES_CELL: float = 17.8
+const CONSTR_RES_STEP: float = 18.4
 const CONSTR_SEARCH_MAX: int = 32
 
 const COL_INK: Color = Color(0.06, 0.05, 0.04, 1.0)

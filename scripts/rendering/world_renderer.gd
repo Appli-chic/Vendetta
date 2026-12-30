@@ -51,10 +51,12 @@ var _couches_terrain: Array[Node2D] = []  # MZ terrain + decor, drawn behind _dr
 var _res_tex: Texture2D
 var _tornade_tex: Texture2D            # TORNADE_ETAPES frames in a row
 var _givre_tex: Texture2D              # 4 frames 96 px wide: the shard (towards the right), the ball
+var _astres_tex: Texture2D             # 96x192 each, pointing down: 2 frames of the meteor, 2 of the star
 var _pieges_tex: Texture2D             # 96 px each: the traps as Alliages numbers them, set, then closed
 var _poissons_tex: Texture2D           # a school of fish, POISSONS_ETAPES frames in a row
 const POISSONS_ETAPES: int = 32       # of 64 px, drawn over 32 world px
 const TORNADE_ETAPES: int = 8
+const TEINTE_GARDIEN := Color(1.15, 0.8, 1.45)
 const TEINTE_GIVRE := Color(0.55, 0.85, 1.45)
 const RES_PX: int = 96   # one deposit in Decors/Ressources, drawn 32 units wide: as fine as the 48 px tiles
 const POISSONS_MS: int = 110
@@ -116,6 +118,7 @@ func _ready() -> void:
 	_tornade_tex = composer.get_tex("Decors/Tornade")
 	_givre_tex = composer.get_tex("Decors/Givre")
 	_pieges_tex = composer.get_tex("Decors/Pieges")
+	_astres_tex = composer.get_tex("Decors/Astres")
 	_maillage_ombre = _creer_disque(Color.BLACK, [Vector2(0.0, 1.0), Vector2(0.6, 0.7), Vector2(1.0, 0.0)])
 	_maillage_halo = _creer_disque(Color.WHITE, [Vector2(0.0, 0.8), Vector2(0.35, 0.55), Vector2(0.7, 0.18), Vector2(1.0, 0.0)])
 	_maillage_nuit = _creer_disque(Color(0.02, 0.03, 0.14), [Vector2(0.0, 0.12), Vector2(0.55, 0.16), Vector2(1.0, 0.55), Vector2(40.0, 0.55)])
@@ -897,6 +900,7 @@ func _draw() -> void:
 			draw_texture_rect_region(_treasures_tex, Rect2(tr.x, tr.y, 26.0, 26.0), Rect2(float(tier * 26), 0.0, 26.0, 26.0))
 
 	_dessiner_pieges(view_rect)
+	_dessiner_chutes(view_rect, true)
 
 	# 7. Selection Box around Player's Occupied Building (Afficher_CadreSelection)
 	var p: VendettaCharacter = sim.get_player()
@@ -934,6 +938,8 @@ func _draw() -> void:
 			var fr := Rect2(fm.x, fm.y, float(fd.get("width", 48)), float(fd.get("height", 48)))
 			if ftex != null and view_rect.intersects(fr):
 				draw_texture_rect_region(ftex, fr, Rect2(float(fm.step) * fr.size.x, 0.0, fr.size.x, fr.size.y))
+
+	_dessiner_chutes(view_rect, false)
 
 	# 10. Visual Effects
 	for ve in sim.effects:
@@ -1092,7 +1098,8 @@ func _draw_house(h: VendettaBuilding, _font: Font) -> void:
 
 
 ## (not in VB) The traps: those of one's side, and faintly those of the enemy
-## the hero is about to step on. A closed one is seen by everybody.
+## the hero is about to step on. A set one is a mere trace in the ground, whose
+## colours show through it. A closed one is seen by everybody.
 func _dessiner_pieges(vue: Rect2) -> void:
 	if _pieges_tex == null or sim.pieges.is_empty():
 		return
@@ -1108,10 +1115,36 @@ func _dessiner_pieges(vue: Rect2) -> void:
 		elif p == null or p.team_id != int(t["equipe"]):
 			if p == null or not p.is_visible() or ici.distance_to(Vector2(p.x + p.width * 0.5, p.y + p.height)) > Sorts.PIEGE_REPERE:
 				continue
-			alpha = 0.4
+			alpha = 0.6
 		var type: int = int(GameDB.objects[int(t["objet"])]["piege"]["image"])
-		draw_texture_rect_region(_pieges_tex, Rect2(ici - Vector2(16.0, 17.0), Vector2(32.0, 32.0)),
+		var l: float = 26.0 if ferme else 22.0
+		draw_texture_rect_region(_pieges_tex, Rect2(ici - Vector2(l, l) * 0.5, Vector2(l, l)),
 			Rect2(type * 96.0, 96.0 if ferme else 0.0, 96.0, 96.0), Color(1.0, 1.0, 1.0, alpha))
+
+
+## (not in VB) Meteors and stars: `sol`, their shadow growing on the ground
+## where they will fall; else themselves, over everybody
+func _dessiner_chutes(vue: Rect2, sol: bool) -> void:
+	for t: Dictionary in sim.chutes:
+		var ici := Vector2(t["x"], t["y"])
+		if _astres_tex == null or not vue.grow(200.0).has_point(ici):
+			continue
+		var pluie: Dictionary = GameDB.objects[int(t["objet"])]["sort"]["pluie"]
+		var duree: float = Sorts.CHUTE * maxf(1.0, sim.speed_hz)
+		var reste: float = (float(int(t["impact"]) - sim.duree_partie) + 1.0 - interp_alpha) / duree   # 1 at the top, 0 on the ground
+		var etoile: bool = int(pluie["astre"]) == 1
+		if sol:
+			var r: float = float(pluie["souffle"]) * clampf(1.2 - reste * 0.6, 0.25, 1.0)
+			if reste < 1.6:
+				draw_mesh(_maillage_halo, null, Transform2D(0.0, Vector2(r, r * 0.6), 0.0, ici),
+					Color(0.65, 0.45, 1.0, 0.45) if etoile else Color(1.0, 0.35, 0.08, 0.6))
+		elif reste < 1.0:
+			var chemin := Vector2(-110.0, -300.0)
+			var l: float = 26.0 if etoile else 52.0
+			var e: int = (Time.get_ticks_msec() / 70) % 2 + (2 if etoile else 0)
+			draw_set_transform(ici + chemin * maxf(0.0, reste), (-chemin).angle() - PI * 0.5)
+			draw_texture_rect_region(_astres_tex, Rect2(-l * 0.5, -l * 1.75, l, l * 2.0), Rect2(e * 96.0, 0.0, 96.0, 192.0))
+			draw_set_transform(Vector2.ZERO)
 
 
 ## The tornado standing on `pied`, `l` units wide
@@ -1190,6 +1223,8 @@ func _draw_character_entity(c: VendettaCharacter, player: VendettaCharacter, _fo
 		teinte = Color(1.0 + 2.2 * k, 1.0 + 1.1 * k, 1.0 + 1.1 * k)
 	if c.alive and not c.temp_effects.is_empty() and Sorts.givre(c):
 		teinte *= TEINTE_GIVRE
+	if c.is_summon and c.race_idx == int(Sorts.races.get("gardien", -1)):
+		teinte *= TEINTE_GARDIEN
 	var repaire: Fief = RepairesMZ.fief_de(sim, c)
 	if repaire == null:
 		composer.draw_character(self, c, pos, alpha, water_clip, teinte)

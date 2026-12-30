@@ -268,6 +268,8 @@ var rule_pathfinding: int:
 var evenement: Dictionary = {}
 ## Traps lying on the ground (Sorts), of every side
 var pieges: Array = []
+## Meteors and stars on their way down (Sorts)
+var chutes: Array = []
 
 # ------------------------------------------------------------ partie / engine state
 var indice_mode: int = MODE_MONDE      # Partie.IndiceMode
@@ -938,6 +940,8 @@ func step_tick() -> void:
 	deplacer_persos()
 	if not pieges.is_empty():
 		Sorts.actualiser_pieges(self)
+	if not chutes.is_empty():
+		Sorts.actualiser_chutes(self)
 	temp_vitesse += 1
 	if temp_vitesse >= 10:
 		temp_vitesse = 0
@@ -1711,6 +1715,7 @@ func reset_empty() -> void:
 	evenements = null
 	evenement = {}
 	pieges = []
+	chutes = []
 	Alliages.synchroniser(self)
 	_derniere_erreur_script = ""
 	interfaces.clear()
@@ -2359,6 +2364,7 @@ func to_save_dict() -> Dictionary:
 		"heros_distants": heros_distants.duplicate(),
 		"evenement": evenement.duplicate(true),
 		"pieges": pieges.duplicate(true),
+		"chutes": chutes.duplicate(true),
 	}
 
 
@@ -2402,7 +2408,7 @@ func from_save_dict(d: Dictionary, heros_local: bool = true) -> bool:
 		c.is_player = c.id == no_perso
 	heros_distants.assign(d.get("heros_distants", []))
 	EvenementsMonde.charger(self, d.get("evenement", {}))
-	Sorts.charger(self, d.get("pieges", []))
+	Sorts.charger(self, d.get("pieges", []), d.get("chutes", []))
 	if int(evenement.get("peche", 1)) == 0:
 		Peche.placer(self)   # a world saved before there were fish
 		evenement["peche"] = 1

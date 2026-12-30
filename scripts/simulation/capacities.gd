@@ -29,7 +29,7 @@ func gestion_utilisation_speciale() -> void:
 				continue
 			if int(od.get("summon_race", -1)) >= 0:
 				creer_invocation(int(od.get("summon_race", -1)),
-					p.objet_equipe_invocation_sup(lvl, float(od.get("qty", 0.0))),
+					1.0 if od.has("gardien") else p.objet_equipe_invocation_sup(lvl, float(od.get("qty", 0.0))),
 					i, int(od.get("attack_effect", -1)), false,
 					VB.vint(p.objet_equipe_invocation_sup(lvl, float(od.get("qty_max", 0.0)))),
 					str(od.get("summon_ia", "")))
@@ -43,6 +43,11 @@ func gestion_utilisation_speciale() -> void:
 					int(od.get("resurrect_count", 0)),
 					p.objet_equipe_bonus_sup(lvl, float(od.get("qty", 0.0))),
 					int(od.get("attack_effect", -1)), lvl, int(od.get("attack_resistance", -1)))
+				if od.has("soin"):   # not in VB: the healer too
+					var soin: float = p.objet_equipe_bonus_sup(lvl, float(od["gain_hp"]))
+					p.hp_regen_pool += soin
+					S.ajouter_degat(p.x + p.width / 2.0, p.y, soin, 1)
+					S.activer_effet(int(od.get("attack_effect", -1)), p.x, p.y, p.width, p.height)
 			else:
 				if bool(od.get("self_resurrect", false)):
 					ressusciter_perso(i, int(od.get("attack_effect", -1)))

@@ -1015,8 +1015,9 @@ func ia_chercher_matieres_premiere(i: int) -> void:
 		var mp: int = _bat_mp(t, i)
 		if _res_recoltable(mp):
 			ia_chercher_ressource(i, _bat_mp(t, i))
-		elif Alliages.est_materiau(mp) and _f(p.fief_id).get_ressource(mp) >= 1.0 and _c(p.fief_id).is_visible():
-			ia_rentrer_chateau(i, true)
+		elif (Alliages.est_materiau(mp) or Alliages.est_atelier(t)) and _f(p.fief_id).get_ressource(mp) >= 1.0 and _c(p.fief_id).is_visible():
+			if not p.in_own_castle:   # once there, ia_travail buys: going in again would never end
+				ia_rentrer_chateau(i, true)
 		else:
 			if p.get_argent() > 1:
 				if trouver_maison_proche(p, i, _bat_mp(t, i), 0, 0):
@@ -1407,7 +1408,7 @@ func ia_travail(i: int) -> void:
 		if hm.is_shop:
 			if _bat_rf(hm.building_type) == _bat_mp(h.building_type, i):
 				if Alliages.est_materiau(_bat_rf(hm.building_type)) or Alliages.est_atelier(h.building_type):
-					hm.acheter(Alliages.LOT, p)   # gold must be left for the other materials
+					hm.acheter(Alliages.quantite_boutique(p, h.building_type, _bat_rf(hm.building_type)), p)   # gold must be left for the other materials
 				else:
 					hm.acheter(0, p, true)
 			else:

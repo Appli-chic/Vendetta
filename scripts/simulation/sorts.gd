@@ -11,6 +11,11 @@ const PROJECTILES: Dictionary = {
 	"grand_givre": {"width": 30, "height": 30, "speed": 10, "cause": "givre", "attack_effect": 39, "attack_resistance": 3, "aoe_radius": 44},
 	"tornade": {"width": 34, "height": 40, "speed": 9, "cause": "envol", "attack_effect": 13, "attack_resistance": -1, "aoe_radius": 36},
 }
+## The guardian of the imperial era, a race of its own: characteristics that
+## differ from those of its model, the crystal golem
+const GARDIEN: Dictionary = {"attack": 85, "defense": 50, "armor": 20, "coef_hp": 2.5, "speed": 4}
+const MODELE_GARDIEN: int = 70
+const CHUTE: float = 0.7               # seconds a star or a meteor is seen falling
 const MODELE: int = 89                 # in GameDB.races, the frost orb
 
 const ENVOL: float = 3.0               # seconds in the air
@@ -31,6 +36,13 @@ const IA_RESERVE: int = 2              # traps an AI carries
 const IA_BOURSE: float = 1.5           # x the price they must own to buy one
 const IA_MAGES: Array[String] = ["Magicien.ia", "Magicien offensif.ia", "Pyromage.ia", "Necromancien.ia",
 	"Necromancien offensif.ia", "Elementaliste offensif.ia", "Clerc.ia"]
+
+## Who buys the spells marked `ia`
+const IA_METIERS: Dictionary = {
+	"mage": IA_MAGES,
+	"soin": ["Clerc.ia", "Pretre.ia", "Guerisseur.ia"],
+	"gardien": ["Tecto-mage.ia", "Magicien.ia", "Magicien offensif.ia", "Elementaliste offensif.ia"],
+}
 
 static var races: Dictionary = {}      # key of PROJECTILES -> number in GameDB.races
 static var effets: Dictionary = {}     # "givre", "envol" -> number in GameDB.objects
@@ -53,12 +65,20 @@ static func creer() -> void:
 		r["attack_cause_effect"] = effets[PROJECTILES[cle]["cause"]]
 		races[cle] = r["id"]
 		GameDB.races.append(r)
+	var g: Dictionary = GameDB.races[MODELE_GARDIEN].duplicate(true)
+	g.merge(GARDIEN, true)
+	g["id"] = GameDB.races.size()
+	races["gardien"] = g["id"]
+	GameDB.races.append(g)
 	for o in range(Alliages.premier, GameDB.objects.size()):
 		var od: Dictionary = GameDB.objects[o]
-		if od.has("sort"):
-			var r: Dictionary = GameDB.races[races[od["sort"]["projectile"]]]
-			for g in ["name_m", "name_f", "name_m_plural", "name_f_plural"]:
-				r[g] = od["name"]
+		var race: String = "gardien" if od.has("gardien") else str(od.get("sort", {}).get("projectile", ""))
+		if race != "":
+			for c in ["name_m", "name_f", "name_m_plural", "name_f_plural"]:
+				GameDB.races[races[race]][c] = od["name"]
+		if od.has("gardien"):
+			od["summon_race"] = races[race]
+			od["summon_raw"] = str(races[race] + 1)
 
 
 static func _ticks(S: GameSimulation, secondes: float) -> int:
@@ -108,6 +128,9 @@ static func lancer(S: GameSimulation, p: VendettaCharacter, objet: int) -> void:
 	var q: VendettaCharacter = cible(S, p, _portee(p, od) + 32.0)
 	if q == null:
 		return
+	if sort.has("pluie"):
+		_faire_tomber(S, p, objet, q)
+		return
 	var avant: Array = [p.action, p.target_ground_x, p.target_ground_y]
 	var k: int = S.capacities.creer_invocation(races[sort["projectile"]], 1, p.id, -1, true)
 	p.action = avant[0]
@@ -130,6 +153,34 @@ static func lancer(S: GameSimulation, p: VendettaCharacter, objet: int) -> void:
 	vers = vers.normalized() * _portee(p, od) * 1.4
 	t.aller_a(VB.clng(t.x + vers.x), VB.clng(t.y + vers.y))
 	p.orienter_direction(int(q.x), int(q.y))
+
+
+# ================================================================ what falls from the sky
+static func _faire_tomber(S: GameSimulation, p: VendettaCharacter, objet: int, q: VendettaCharacter) -> void:
+	var pluie: Dictionary = GameDB.objects[objet]["sort"]["pluie"]
+	for k in range(int(pluie["coups"])):
+		var ici: Vector2 = _pieds(q)
+		if k > 0:   # the first one for the opponent, the others around
+			ici += Vector2.from_angle(VB.rnd() * TAU) * sqrt(VB.rnd()) * float(pluie["rayon"])
+		S.chutes.append({"x": int(ici.x), "y": int(ici.y), "objet": objet, "auteur": p.id, "equipe": p.team_id,
+			"impact": S.duree_partie + _ticks(S, float(pluie["attente"]) + k * float(pluie.get("intervalle", 0.0)))})
+	p.orienter_direction(int(q.x), int(q.y))
+
+
+## Every tick: what reaches the ground
+static func actualiser_chutes(S: GameSimulation) -> void:
+	for k in range(S.chutes.size() - 1, -1, -1):
+		var t: Dictionary = S.chutes[k]
+		if S.duree_partie < int(t["impact"]):
+			continue
+		S.chutes.remove_at(k)
+		var sort: Dictionary = GameDB.objects[int(t["objet"])]["sort"]
+		var ici := Vector2(t["x"], t["y"])
+		S.activer_effet(int(sort["pluie"]["effet"]), ici.x - 16.0, ici.y - 24.0, 32, 32)
+		for p in S.characters:
+			if p.team_id != int(t["equipe"]) and p.is_attackable() and not p.is_projectile \
+					and _pieds(p).distance_to(ici) < float(sort["pluie"]["souffle"]):
+				_blesser(S, S.characters[int(t["auteur"])], p, sort, int(t["objet"]))
 
 
 # ================================================================ the tornado
@@ -183,6 +234,15 @@ static func utilisable(S: GameSimulation, p: VendettaCharacter, od: Dictionary) 
 				p.set_commentaires("No enemy within range." if GameDB.lang_idx == 1 else "Aucun ennemi à portée.")
 			return false
 		return true
+	if od.has("gardien"):
+		if S.characters.any(func(q: VendettaCharacter) -> bool: return q.master_id == p.id and q.race_idx == races["gardien"] and q.is_alive()):
+			if not p.is_ai:
+				p.set_commentaires("My guardian is already here." if GameDB.lang_idx == 1 else "Mon gardien est déjà là.")
+			return false
+		return p.is_visible() and (not p.is_ai or _ennemi_proche(S, p))
+	if od.has("soin"):   # a computer player waits for somebody to be wounded
+		return not p.is_ai or S.characters.any(func(q: VendettaCharacter) -> bool:
+			return q.team_id == p.team_id and q.is_attackable() and q.hp < q.get_max_vie() * 0.6 and _pieds(q).distance_to(_pieds(p)) < float(od["use_range"]))
 	if not od.has("piege"):
 		return true
 	if not p.is_alive() or not p.is_visible() or p.get_volant():
@@ -220,15 +280,21 @@ static func poser(S: GameSimulation, p: VendettaCharacter, objet: int) -> void:
 		"pose": S.duree_partie, "ferme": 0})
 
 
-static func charger(S: GameSimulation, liste: Array) -> void:
-	S.pieges = []
+static func charger(S: GameSimulation, pieges: Array, chutes: Array) -> void:
+	S.pieges = _relire(S, pieges, "piege", ["x", "y", "objet", "auteur", "equipe", "pose", "ferme"])
+	S.chutes = _relire(S, chutes, "sort", ["x", "y", "objet", "auteur", "equipe", "impact"])
+
+
+static func _relire(S: GameSimulation, liste: Array, genre: String, cles: Array) -> Array:
+	var lus: Array = []
 	for t in liste:
-		if t is Dictionary and Alliages.est(int(t.get("objet", -1))) and GameDB.objects[int(t["objet"])].has("piege"):
+		if t is Dictionary and Alliages.est(int(t.get("objet", -1))) and GameDB.objects[int(t["objet"])].has(genre):
 			var d: Dictionary = {}
-			for k in ["x", "y", "objet", "auteur", "equipe", "pose", "ferme"]:
+			for k in cles:
 				d[k] = int(t.get(k, 0))
 			if d["auteur"] >= 0 and d["auteur"] < S.characters.size():
-				S.pieges.append(d)
+				lus.append(d)
+	return lus
 
 
 ## Every tick: who walks on one?
@@ -258,7 +324,7 @@ static func _declencher(S: GameSimulation, t: Dictionary, p: VendettaCharacter) 
 	var piege: Dictionary = GameDB.objects[int(t["objet"])]["piege"]
 	var rayon: float = float(piege.get("rayon", 0))
 	var ici := Vector2(t["x"], t["y"])
-	S.activer_effet(39 if piege.get("givre", false) else 17, ici.x - PIEGE_TAILLE / 2.0, ici.y - PIEGE_TAILLE / 2.0, PIEGE_TAILLE, PIEGE_TAILLE)
+	S.activer_effet(int(piege.get("effet", 39 if piege.get("givre", false) else 17)), ici.x - PIEGE_TAILLE / 2.0, ici.y - PIEGE_TAILLE / 2.0, PIEGE_TAILLE, PIEGE_TAILLE)
 	var touches: Array = [p]
 	if rayon > 0.0:
 		touches = S.characters.filter(func(q: VendettaCharacter) -> bool:
@@ -268,9 +334,10 @@ static func _declencher(S: GameSimulation, t: Dictionary, p: VendettaCharacter) 
 		_blesser(S, auteur, q, piege, int(t["objet"]))
 
 
-## The same sums as a blow (CombatSystem.perso_attaquer_perso), by nobody there
-static func _blesser(S: GameSimulation, auteur: VendettaCharacter, p: VendettaCharacter, piege: Dictionary, objet: int) -> void:
-	var force: float = auteur.objet_equipe_bonus_sup(auteur.get_niveau_comp_objets(int(GameDB.objects[objet]["skill_idx"])), float(piege["force"]))
+## The same sums as a blow (CombatSystem.perso_attaquer_perso), by nobody there.
+## `coup`: the entry `piege` or `sort` of the object
+static func _blesser(S: GameSimulation, auteur: VendettaCharacter, p: VendettaCharacter, coup: Dictionary, objet: int) -> void:
+	var force: float = auteur.objet_equipe_bonus_sup(auteur.get_niveau_comp_objets(int(GameDB.objects[objet]["skill_idx"])), float(coup["force"]))
 	var degats: float = minf(p.hp, maxf(1.0, (force - p.defense) * float(GameDB.combat_cfg.get("coef_dmg_char", 1.0))))
 	S.ajouter_degat(p.x + p.width / 2.0, p.y, degats)
 	p.set_defense(p.defense - force)
@@ -280,9 +347,14 @@ static func _blesser(S: GameSimulation, auteur: VendettaCharacter, p: VendettaCh
 		auteur.kills_chars += 1
 		S.combat.perso_tuer_perso(auteur, p)
 		return
-	if not trop_lourd(S, p):
-		p.entrave_fin = maxi(p.entrave_fin, S.duree_partie + _ticks(S, float(piege["retient"])))
-	if piege.get("givre", false):
+	var retient: float = float(coup.get("retient", 0.0))
+	if retient > 0.0 and not trop_lourd(S, p):
+		p.entrave_fin = maxi(p.entrave_fin, S.duree_partie + _ticks(S, retient))
+	if coup.get("envol", false):
+		soulever(S, p, effets["envol"])
+	if coup.has("pluie") and p.is_ai and not p.is_in_combat() and auteur.is_attackable():
+		p.attaquer_perso(auteur.id)   # a caster is seen; whoever laid a trap is not
+	if coup.get("givre", false):
 		var e: int = effets["givre"]
 		p.effet_temp_ajouter(e, int(GameDB.objects[e]["duration"]), int(GameDB.objects[e]["duration"]), auteur.id)
 		S.ajouter_texte(p.x + p.width / 2.0, p.y, GameDB.get_object_effect_name(e, p.female))
@@ -298,13 +370,14 @@ static func a_acheter(S: GameSimulation, p: VendettaCharacter) -> int:
 	for o in range(Alliages.premier, GameDB.objects.size()):
 		if GameDB.objects[o].has("piege"):
 			en_poche += p.objet_nombre_type(o)
+	var metier: String = p.ia_par_defaut() if p.ia_par_defaut() != "" else p.ai_file
 	for o in range(GameDB.objects.size() - 1, Alliages.premier - 1, -1):
 		var od: Dictionary = GameDB.objects[o]
 		var voulu: bool = false
 		if od.has("piege"):
 			voulu = en_poche < IA_RESERVE
-		elif od.has("sort"):   # mages, one of each: they keep it for good
-			voulu = IA_MAGES.has(p.ai_file) and p.objet_nombre_type(o) == 0
+		elif od.has("ia") or od.has("sort"):   # one of each: they keep it for good
+			voulu = (IA_METIERS[od.get("ia", "mage")] as Array).has(metier) and p.objet_nombre_type(o) == 0
 		if voulu and Alliages.peut_payer(p, o, IA_BOURSE) and Alliages.en_vente(S, p, o):
 			return o
 	return -1

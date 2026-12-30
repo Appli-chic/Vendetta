@@ -20,15 +20,15 @@ Batiment_RUNES
 Travailler
 
 Age_4
-#Grave l'acier.
+#Fond l'orichalque.
 ChangerMode_1
-Batiment_RUNES
+Batiment_ORICHALQUE
 Travailler
 
 Age_5
-#Grave l'acier.
+#Distille la quintessence.
 ChangerMode_1
-Batiment_RUNES
+Batiment_ASTRAL
 Travailler
 
 #Fin

@@ -1141,7 +1141,8 @@ func _test_sorts() -> void:
 	sim.setup_custom_world(GameConfig)
 	VB.sim = sim
 	sim.speed_hz = 10
-	for w in [["Ice shard", "11"], ["Frost ball", "32"], ["Tornado", "29"], ["Stake trap", "11"], ["Jaw trap", "21"], ["Runic trap", "29"]]:
+	for w in [["Ice shard", "11"], ["Frost ball", "32"], ["Tornado", "29"], ["Stake trap", "11"], ["Jaw trap", "21"], ["Runic trap", "29"],
+			["Meteor", "30"], ["Great healing", "32"], ["Explosive trap", "37"], ["Astral storm", "29"], ["Astral guardian", "38"], ["Wind trap", "37"]]:
 		_assert((GameDB.buildings[int(GameDB.building_id_map[w[1]])]["crafted_objects"] as Array).has(num.call(w[0])), "%s is made in its trade" % w[0])
 	_assert(not GameDB.buildings.any(func(b: Dictionary) -> bool: return (b.get("crafted_objects", []) as Array).any(func(o: int) -> bool: return Sorts.effets.values().has(o))), "Their effects are not goods")
 	var a: VendettaCharacter = sim.characters.filter(func(c: VendettaCharacter) -> bool: return c.fief_id == 0)[0]
@@ -1193,7 +1194,7 @@ func _test_sorts() -> void:
 		var touches: int = 0
 		var lances: int = 0
 		var arme: Array = a.equipped.duplicate()
-		for _essai in range(6):
+		for _essai in range(15):
 			pret.call(a, sol.x, sol.y)
 			pret.call(b, sol.x + 60, sol.y)
 			b.envol_fin = 0
@@ -1239,15 +1240,65 @@ func _test_sorts() -> void:
 	_assert(not Sorts.soulever(sim, ennemis[1], 0) and Sorts.trop_lourd(sim, ennemis[1]), "Not the chief of a lair")
 	sim.fiefs[1].repaire_chef = -1
 
+	# what falls from the sky, the great healing and the guardian
+	var lance := func(en: String) -> bool:
+		var o: int = num.call(en)
+		if a.objet_nombre_type(o) == 0:
+			a.objet_ajouter_inventaire(o, true)
+		a.cooldowns.clear()
+		a.used_obj_idx = -1
+		a.magic = a.get_max_magie()
+		a.x = sol.x
+		a.y = sol.y
+		var k: int = range(a.inventory.size()).filter(func(i: int) -> bool: return a._inv_actif(i) and int(a.inventory[i]["obj_idx"]) == o)[0]
+		return a.objet_equiper(k)
+	for w in [["Meteor", 1], ["Astral storm", 12]]:
+		pret.call(a, sol.x, sol.y)
+		pret.call(b, sol.x + 90, sol.y)
+		pret.call(ennemis[1], sol.x + 110, sol.y)
+		_assert(lance.call(w[0]) and a.magic < a.get_max_magie(), "%s: cast" % w[0])
+		sim.capacities.gestion_utilisation_speciale()
+		_assert(sim.chutes.size() == w[1] and b.hp == b.get_max_vie(), "%s: %d on their way" % [w[0], w[1]])
+		var relu_c := GameSimulation.new()
+		relu_c.from_save_dict(sim.to_save_dict())
+		_assert(relu_c.chutes.size() == w[1], "...and saved")
+		VB.sim = sim
+		for c in [b, ennemis[1]]:
+			c.hp = 200.0
+		for _t in range(70):
+			sim.duree_partie += 1
+			Sorts.actualiser_chutes(sim)
+		_assert(sim.chutes.is_empty() and b.hp < 200.0 and ennemis[1].hp < 200.0 and a.hp == a.get_max_vie(), "%s: wounds all of them (%.0f, %.0f), not its side" % [w[0], 200.0 - b.hp, 200.0 - ennemis[1].hp])
+		_assert(a.objet_nombre_type(num.call(w[0])) == 1, "%s stays in the bag" % w[0])
+	for w in ["Meteor", "Great healing", "Astral storm", "Astral guardian"]:
+		_assert(bool(GameDB.objects[num.call(w)]["usable"]) and not bool(GameDB.objects[num.call(w)]["single_use"]), "%s: a spell to keep" % w)
+	var ami: VendettaCharacter = sim.characters.filter(func(c: VendettaCharacter) -> bool: return c.fief_id == 0)[1]
+	pret.call(a, sol.x, sol.y)
+	pret.call(ami, sol.x + 40, sol.y)
+	for c in [a, ami]:
+		c.hp = 1.0
+		c.hp_regen_pool = 0.0
+	_assert(lance.call("Great healing"), "Great healing: cast")
+	sim.capacities.gestion_utilisation_speciale()
+	_assert(a.hp_regen_pool + a.hp > 10.0 and ami.hp_regen_pool + ami.hp > 10.0 and a.objet_nombre_type(num.call("Great healing")) == 1, "Great healing: the healer and the ally (%.0f, %.0f)" % [a.hp_regen_pool, ami.hp_regen_pool])
+	var gardiens := func() -> Array:
+		return sim.characters.filter(func(c: VendettaCharacter) -> bool: return c.master_id == a.id and c.is_alive() and c.race_idx == Sorts.races["gardien"])
+	_assert(lance.call("Astral guardian"), "Astral guardian: cast")
+	sim.capacities.gestion_utilisation_speciale()
+	_assert(gardiens.call().size() == 1 and gardiens.call()[0].get_max_vie() >= 50.0 and gardiens.call()[0].team_id == a.team_id, "One guardian, on our side")
+	_assert(not lance.call("Astral guardian") and a.objet_nombre_type(num.call("Astral guardian")) == 1, "Never two")
+	gardiens.call()[0].set_vivant(false)
+
 	# traps
 	for c in sim.characters:
 		if c != a:
 			c.set_visible(false)
-	for w in ["Stake trap", "Jaw trap", "Runic trap"]:
+	for w in ["Stake trap", "Jaw trap", "Runic trap", "Explosive trap", "Wind trap"]:
 		var o: int = num.call(w)
 		pret.call(a, sol.x, sol.y)
 		pret.call(b, sol.x + 90, sol.y)
 		b.entrave_fin = 0
+		b.envol_fin = 0
 		sim.pieges.clear()
 		a.cooldowns.clear()
 		a.used_obj_idx = -1
@@ -1266,13 +1317,14 @@ func _test_sorts() -> void:
 		b.hp = 200.0   # enough to live through it
 		var pv: float = b.hp
 		Sorts.actualiser_pieges(sim)
-		_assert(int(sim.pieges[0]["ferme"]) > 0 and b.hp < pv and Sorts.retenu(sim, b), "%s: wounds (%.0f) and holds" % [w, pv - b.hp])
+		_assert(int(sim.pieges[0]["ferme"]) > 0 and b.hp < pv, "%s: wounds (%.0f)" % [w, pv - b.hp])
+		_assert(Sorts.retenu(sim, b) == (not w in ["Explosive trap", "Wind trap"]) and (b.envol_fin > sim.duree_partie) == (w == "Wind trap"), "%s: holds, or not" % w)
 		_assert(Sorts.givre(b) == (w == "Runic trap"), "Only the runes freeze")
 		var bx: float = b.x
 		b.aller_a(int(b.x) + 200, int(b.y))
 		sim.duree_partie += 1
 		sim.deplacer_persos()
-		_assert(b.x == bx, "Held in place")
+		_assert((b.x == bx) == (w != "Explosive trap"), "Held in place")
 		sim.duree_partie += Sorts._ticks(sim, 5.0)
 		Sorts.actualiser_pieges(sim)
 		_assert(sim.pieges.is_empty() and not Sorts.retenu(sim, b), "Then it is gone")
@@ -1330,7 +1382,7 @@ func _test_alliages() -> void:
 	for k in range(Alliages.LISTE.size()):
 		var o: Dictionary = GameDB.objects[Alliages.premier + k]
 		var b: Dictionary = GameDB.objects[int(Alliages.LISTE[k]["base"])]
-		if o.has("givre") or o.has("envol") or o.has("sort") or o.has("piege"):
+		if o.has("givre") or o.has("envol") or o.has("sort") or o.has("piege") or o.has("ia"):
 			continue   # of Sorts: see _test_sorts
 		var force := func(d: Dictionary) -> float:
 			return float(d["bonus_attack"]) + float(d["bonus_defense"]) + float(d["bonus_armor"]) + float(d["bonus_hp"]) + float(d["bonus_magic"])
@@ -1377,6 +1429,28 @@ func _test_alliages() -> void:
 	var acier: float = p.get_ressource(16)
 	p.recolter_ressources(Alliages.ACIER_RUNIQUE, h)
 	_assert(p.get_ressource(Alliages.ACIER_RUNIQUE) == fait and p.get_ressource(16) == acier, "Nothing made nor lost when one is missing")
+
+	# a master at the castle buys a bit of everything and leaves: they used to
+	# go in again and again. Without gold, the village provides
+	var rf: int = Alliages.ACIER_RUNIQUE
+	h.creer(int(h.x), int(h.y), int(GameDB.building_id_map["RUNES"]), p.id)
+	h.built = true
+	h.set_vie(float(h.max_hp))
+	for bourse in [400.0, 0.0]:
+		for m: Array in Alliages.matieres(rf):
+			p.set_ressource(m[0], 0.0)
+			sim.fiefs[p.fief_id].set_ressource(m[0], 50.0)
+		p.set_argent(bourse)
+		p.arreter()
+		p.action = 0
+		p.in_own_house = false
+		p.in_own_castle = true
+		sim.ai.quitter_batiment[p.id] = false
+		sim.ai.ia_chercher_matieres_premiere(p.id)
+		_assert(p.is_inactif(), "Already at the castle: stays to buy")
+		sim.ai.ia_travail(p.id)
+		_assert(Alliages.matieres(rf).all(func(m: Array) -> bool: return p.get_ressource(m[0]) >= m[1]), "With %d gold: enough of all the materials" % bourse)
+	p.in_own_castle = false
 
 	# a smith buys the alloy at the castle, makes the object, and it is sold
 	var forgeron: VendettaCharacter = null
@@ -2777,7 +2851,7 @@ func _test_audio_system() -> void:
 func _test_gameplay_fixes() -> void:
 	print("[5c] Testing resource icons...")
 	var comp := AppearanceComposer.new()
-	_assert(GameDB.resources.size() == 31, "26 VB resources, 2 of fish and 3 alloys defined")
+	_assert(GameDB.resources.size() == 33, "26 VB resources, 2 of fish and 5 alloys defined")
 	for ri in range(GameDB.resources.size()):
 		var rtex: Texture2D = comp.get_resource_icon(ri)
 		_assert(rtex != null and rtex.get_width() == 64 and rtex.get_height() == 64, "Resource %d icon resolved as 64x64" % ri)

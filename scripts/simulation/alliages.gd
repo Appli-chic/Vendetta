@@ -14,7 +14,9 @@ extends RefCounted
 const BOIS_RENFORCE: int = 28          # in GameDB.resources
 const ECAILLES: int = 29
 const ACIER_RUNIQUE: int = 30
-const ATELIERS: Array[String] = ["RENFORT", "ECAILLES", "RUNES"]   # in GameDB.building_id_map
+const ORICHALQUE: int = 31
+const QUINTESSENCE: int = 32
+const ATELIERS: Array[String] = ["RENFORT", "ECAILLES", "RUNES", "ORICHALQUE", "ASTRAL"]   # in GameDB.building_id_map
 const IA_MAITRE: String = "Maitre artisan.ia"
 const VILLAGES: Array[int] = [8, 20, 35]   # AI villagers for one master craftsman, two, three
 const METIER_DE_SECOURS: int = 9       # workshop, where there are no alloys
@@ -22,6 +24,7 @@ const METIER_DE_SECOURS: int = 9       # workshop, where there are no alloys
 const FORCE: float = 1.25              # bonuses, against the ordinary object
 const DUREE: float = 2.0               # x the time to make it
 const LOT: int = 6                     # bought at a time by the AI
+const PART_VILLAGE: float = 2.0        # recipes a village provides to a master without gold
 const MARGE: float = 1.25              # sale price, against what the materials cost to buy
 
 ## base: object copied (index in GameDB.objects); pour: those the AI wears it
@@ -80,6 +83,46 @@ const LISTE: Array[Dictionary] = [
 		"desc_fr": "Un cercle de runes qui explose en glace au passage d'un ennemi : tous ceux qui sont proches sont blessés et gelés.",
 		"desc_en": "A circle of runes that bursts into ice when an enemy walks by: all those near it are wounded and frozen.",
 		"plus": {"craft_duration": 500, "piege": {"image": 2, "force": 38, "retient": 1.5, "rayon": 56, "givre": true}}},
+	# golden age
+	{"base": 14, "fr": "Hallebarde d'orichalque", "en": "Orichalcum halberd", "image": "Hallebarde d orichalque", "bat": "21", "age": 4, "prix": {2: 8, 14: 8, 31: 4}, "pour": [14, 221],
+		"plus": {"bonus_attack": 30, "bonus_defense": 10}},
+	{"base": 24, "fr": "Heaume d'orichalque", "en": "Orichalcum helm", "image": "Heaume d orichalque", "bat": "23", "age": 4, "prix": {16: 3, 31: 3}, "pour": [21, 24],
+		"plus": {"bonus_hp": 18, "bonus_defense": 4}},
+	{"base": 99, "fr": "Anneau d'orichalque", "en": "Orichalcum ring", "image": "Anneau d orichalque", "bat": "36", "age": 4, "prix": {24: 5, 31: 3}, "pour": [68, 69, 70, 71, 99],
+		"plus": {"bonus_hp": 12, "bonus_magic": 12}},
+	{"base": 85, "fr": "Météore", "en": "Meteor", "image": "Meteore", "bat": "30", "age": 4, "prix": {21: 8, 25: 8, 31: 3}, "pour": [],
+		"desc_fr": "Sort réutilisable : un rocher en feu tombe du ciel sur votre adversaire et brûle tous les ennemis autour.",
+		"desc_en": "Reusable spell: a burning rock falls from the sky on your opponent and burns every enemy around.",
+		"plus": {"skill_idx": 20, "craft_duration": 1500, "cost_magic": 12.0, "cooldown": 20, "attack_resistance": -1,
+			"sort": {"force": 60, "portee": 192, "pluie": {"coups": 1, "rayon": 0, "souffle": 60, "attente": 1.0, "effet": 26, "astre": 0}}}},
+	{"base": 41, "fr": "Grande guérison", "en": "Great healing", "image": "Grande guerison", "bat": "32", "age": 4, "prix": {0: 10, 21: 8, 31: 2}, "pour": [],
+		"desc_fr": "Sort réutilisable qui soigne vos blessures et celles des six alliés les plus proches.",
+		"desc_en": "Reusable spell that heals your wounds and those of the six nearest allies.",
+		"plus": {"craft_duration": 1500, "cost_magic": 14.0, "cooldown": 20, "qty": 6.0, "gain_hp": 18.0, "soin": true, "single_use": false, "ia": "soin"}},
+	{"base": 147, "fr": "Piège explosif", "en": "Explosive trap", "image": "Piege explosif", "bat": "37", "age": 4, "prix": {15: 1, 25: 5, 31: 1}, "pour": [],
+		"desc_fr": "Une charge cachée sous une plaque. Elle explose sous le premier ennemi qui marche dessus et blesse gravement tous ceux qui l'entourent.",
+		"desc_en": "A charge hidden under a plate. It blows up under the first enemy to step on it and badly wounds all those around.",
+		"plus": {"craft_duration": 600, "piege": {"image": 3, "force": 58, "retient": 0.0, "rayon": 64, "effet": 26}}},
+	# imperial era
+	{"base": 103, "fr": "Lame astrale", "en": "Astral blade", "image": "Lame astrale", "bat": "21", "age": 5, "prix": {16: 8, 32: 4}, "pour": [13, 103, 204],
+		"plus": {"bonus_attack": 22, "bonus_magic": 12}},
+	{"base": 20, "fr": "Armure astrale", "en": "Astral armour", "image": "Armure astrale", "bat": "23", "age": 5, "prix": {16: 10, 32: 5}, "pour": [19, 20, 57, 83, 101, 107],
+		"plus": {"bonus_armor": 9, "bonus_hp": 65}},
+	{"base": 27, "fr": "Robe d'archimage", "en": "Archmage's robe", "image": "Robe d archimage", "bat": "29", "age": 5, "prix": {4: 18, 32: 4}, "pour": [26, 27, 88],
+		"plus": {"bonus_magic": 32, "bonus_defense": 8}},
+	{"base": 85, "fr": "Tempête astrale", "en": "Astral storm", "image": "Tempete astrale", "bat": "29", "age": 5, "prix": {17: 8, 21: 12, 32: 4}, "pour": [],
+		"desc_fr": "Sort réutilisable : douze étoiles tombent pendant 5 secondes tout autour de votre adversaire.",
+		"desc_en": "Reusable spell: twelve stars fall for 5 seconds all around your opponent.",
+		"plus": {"craft_duration": 2000, "cost_magic": 18.0, "cooldown": 40, "attack_resistance": -1,
+			"sort": {"force": 42, "portee": 208, "pluie": {"coups": 12, "rayon": 88, "souffle": 36, "attente": 0.9, "intervalle": 0.4, "effet": 24, "astre": 1}}}},
+	{"base": 43, "fr": "Gardien astral", "en": "Astral guardian", "image": "Gardien astral", "bat": "38", "age": 5, "prix": {12: 15, 24: 6, 32: 4}, "pour": [],
+		"desc_fr": "Sort réutilisable : appelle un colosse qui combat à vos côtés. On ne peut en avoir qu'un à la fois.",
+		"desc_en": "Reusable spell: calls a colossus that fights by your side. Only one at a time.",
+		"plus": {"craft_duration": 2000, "cost_magic": 20.0, "cooldown": 60, "gardien": true, "single_use": false, "ia": "gardien"}},
+	{"base": 147, "fr": "Piège des vents", "en": "Wind trap", "image": "Piege des vents", "bat": "37", "age": 5, "prix": {17: 5, 32: 1}, "pour": [],
+		"desc_fr": "Un tourbillon enfermé sous une dalle. Il blesse et projette en l'air pendant 3 secondes tous les ennemis proches.",
+		"desc_en": "A whirlwind locked under a slab. It wounds every enemy near it and throws them into the air for 3 seconds.",
+		"plus": {"craft_duration": 600, "piege": {"image": 4, "force": 36, "retient": 0.0, "rayon": 60, "envol": true, "effet": 13}}},
 ]
 
 ## Dark, middle and light colours of the objects worn, per alloy
@@ -87,6 +130,8 @@ const TEINTES: Dictionary = {
 	BOIS_RENFORCE: [Color(0.16, 0.07, 0.03), Color(0.66, 0.34, 0.13), Color(1.0, 0.86, 0.55)],
 	ECAILLES: [Color(0.03, 0.12, 0.11), Color(0.20, 0.55, 0.47), Color(0.85, 1.0, 0.88)],
 	ACIER_RUNIQUE: [Color(0.03, 0.07, 0.20), Color(0.16, 0.50, 0.86), Color(0.86, 1.0, 1.0)],
+	ORICHALQUE: [Color(0.20, 0.05, 0.02), Color(0.88, 0.42, 0.14), Color(1.0, 0.93, 0.66)],
+	QUINTESSENCE: [Color(0.09, 0.04, 0.24), Color(0.50, 0.34, 0.90), Color(0.96, 0.92, 1.0)],
 }
 
 static var actifs: bool = false
@@ -151,7 +196,7 @@ static func est(objet: int) -> bool:
 
 
 static func est_materiau(ressource: int) -> bool:
-	return ressource >= BOIS_RENFORCE and ressource <= ACIER_RUNIQUE
+	return ressource >= BOIS_RENFORCE and ressource <= QUINTESSENCE
 
 
 static func est_atelier(type_batiment: int) -> bool:
@@ -307,12 +352,45 @@ static func _disponible(S: GameSimulation, p: VendettaCharacter, ressource: int)
 	return false
 
 
+## How many times the recipe of their workshop a master can fill up to with
+## their purse, LOT at most: buying one material without looking at the others
+## leaves them with a full bag, no gold and nothing to do
+static func _parts(p: VendettaCharacter, type_batiment: int) -> float:
+	var parts: float = LOT
+	while parts > 0.0:
+		var cout: float = 0.0
+		for m: Array in matieres(int(VB.bat(type_batiment)["crafted_resource"])):
+			cout += ceilf(maxf(0.0, parts * m[1] - p.get_ressource(m[0]))) * float(VB.res(m[0])["sell_price"]) * float(GameDB.persos_cfg.get("buy_multiplier", 2.0))
+		if cout <= p.get_argent():
+			break
+		parts -= 0.5
+	return parts
+
+
+## A master of the computer without the gold for one alloy: the village
+## provides (PART_VILLAGE)
+static func a_sec(p: VendettaCharacter, type_batiment: int) -> bool:
+	return p.joueur <= 0 and est_atelier(type_batiment) and _parts(p, type_batiment) < 1.0
+
+
+## What a master buys of a material in a shop
+static func quantite_boutique(p: VendettaCharacter, type_batiment: int, ressource: int) -> float:
+	for m: Array in matieres(int(VB.bat(type_batiment).get("crafted_resource", -1))):
+		if m[0] == ressource and est_atelier(type_batiment):
+			return maxf(1.0, ceilf(_parts(p, type_batiment) * m[1] - p.get_ressource(ressource)))
+	return LOT
+
+
 ## At the castle: small amounts of everything the alloys ask for. True when
 ## the ordinary purchases of the trade have nothing more to do.
 static func acheter_au_chateau(f: Fief, p: VendettaCharacter, type_batiment: int) -> bool:
 	if est_atelier(type_batiment):
+		var parts: float = _parts(p, type_batiment)
 		for m: Array in matieres(int(VB.bat(type_batiment)["crafted_resource"])):
-			f.acheter(m[0], maxf(0.0, LOT * m[1] - p.get_ressource(m[0])), p)
+			if a_sec(p, type_batiment):
+				_acheter_au_prix_coutant(f, p, m[0], ceilf(PART_VILLAGE * m[1] - p.get_ressource(m[0])))
+			else:
+				f.acheter(m[0], ceilf(maxf(0.0, parts * m[1] - p.get_ressource(m[0]))), p)
 		return true
 	var o: int = objet_vise(VB.sim, p, type_batiment)
 	if o >= 0:
@@ -360,16 +438,18 @@ static func en_vente(S: GameSimulation, p: VendettaCharacter, objet: int) -> boo
 
 
 ## The object an IA script asks for, or a stronger one made of an alloy when
-## they have it, or can buy it now. Not everybody takes the same one
+## they have it, or can buy it now: the latest age first, and not everybody
+## takes the same one of an age
 static func mieux(S: GameSimulation, p: VendettaCharacter, objet: int) -> int:
-	var choix: Array = range(LISTE.size()).filter(func(k: int) -> bool: return (LISTE[k]["pour"] as Array).has(objet))
-	for k: int in choix:
-		if p.objet_nombre_type(premier + k) > 0:
-			return premier + k
-	for j in range(choix.size()):
-		var o: int = premier + int(choix[(j + p.id) % choix.size()])
-		if peut_payer(p, o) and en_vente(S, p, o):
-			return o
+	for age in range(5, 0, -1):
+		var choix: Array = range(LISTE.size()).filter(func(k: int) -> bool: return LISTE[k]["age"] == age and (LISTE[k]["pour"] as Array).has(objet))
+		for k: int in choix:
+			if p.objet_nombre_type(premier + k) > 0:
+				return premier + k
+		for j in range(choix.size()):
+			var o: int = premier + int(choix[(j + p.id) % choix.size()])
+			if peut_payer(p, o) and en_vente(S, p, o):
+				return o
 	return objet
 
 
