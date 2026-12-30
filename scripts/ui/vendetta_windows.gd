@@ -89,9 +89,10 @@ const CONSTR_DEMOLISH_RECT := Rect2(12.0, 330.0 + CONSTR_DY, 152.0, 26.0)
 const CONSTR_SEARCH_RECT := Rect2(10.0, 43.0, 300.0, 22.0)
 const CONSTR_SEARCH_CLEAR_RECT := Rect2(290.0, 46.0, 16.0, 16.0)
 const CONSTR_RES_COLS: int = 16
-const CONSTR_RES_GRID_Y: float = 99.0
+const CONSTR_RES_CADRE := Rect2(10.0, 99.0, 300.0, 50.0)
 const CONSTR_RES_CELL: float = 17.8
-const CONSTR_RES_STEP: float = 18.4
+const CONSTR_RES_STEP := Vector2(18.4, 21.0)
+const CONSTR_RES_ICONE: float = 15.0
 const CONSTR_SEARCH_MAX: int = 32
 
 const COL_INK: Color = Color(0.06, 0.05, 0.04, 1.0)
@@ -3327,7 +3328,9 @@ static func _constr_res_rect(i: int) -> Rect2:
 	@warning_ignore("integer_division")
 	var ligne: int = i / CONSTR_RES_COLS
 	var col: int = i % CONSTR_RES_COLS
-	return Rect2(13.0 + float(col) * CONSTR_RES_STEP, CONSTR_RES_GRID_Y + 2.0 + float(ligne) * (CONSTR_RES_CELL + 2.0), CONSTR_RES_CELL, CONSTR_RES_CELL)
+	var cellule := Vector2(CONSTR_RES_CELL, CONSTR_RES_CELL)
+	var grille: Vector2 = CONSTR_RES_STEP * Vector2(CONSTR_RES_COLS - 1, 1) + cellule   # two rows, centred in the frame
+	return Rect2(CONSTR_RES_CADRE.get_center() - grille * 0.5 + CONSTR_RES_STEP * Vector2(col, ligne), cellule)
 
 
 ## Resources in the grid: all but the smoked fish (the fish's cell already
@@ -3705,7 +3708,7 @@ func _draw_win_constructions(canvas: CanvasItem, font: Font, wp: Vector2, p: Ven
 
 	# 3c. Resource grid (y = 99..149): a resource keeps the buildings that
 	# make it, transform it or make objects from it
-	_boite(canvas, Rect2(wp + Vector2(10.0, CONSTR_RES_GRID_Y), Vector2(300.0, 50.0)), Color(0.06, 0.07, 0.11, 0.78), Color(ThemeFactory.COL_GOLD_DIM, 0.35), 4)
+	_boite(canvas, Rect2(wp + CONSTR_RES_CADRE.position, CONSTR_RES_CADRE.size), Color(0.06, 0.07, 0.11, 0.78), Color(ThemeFactory.COL_GOLD_DIM, 0.35), 4)
 	var res_liste: Array[int] = _constr_res_liste()
 	for ci in range(res_liste.size()):
 		var ri: int = res_liste[ci]
@@ -3719,7 +3722,7 @@ func _draw_win_constructions(canvas: CanvasItem, font: Font, wp: Vector2, p: Ven
 			var rtex_g: Texture2D = composer.get_resource_icon(ri)
 			if rtex_g != null:
 				var dim: bool = constructions_ressource >= 0 and not r_on and not r_hov
-				canvas.draw_texture_rect(rtex_g, Rect2(rr.position + Vector2(3.0, 3.0), Vector2(16.0, 16.0)), false, Color(1, 1, 1, 0.45) if dim else Color.WHITE)
+				canvas.draw_texture_rect(rtex_g, rr.grow((CONSTR_RES_ICONE - CONSTR_RES_CELL) * 0.5), false, Color(1, 1, 1, 0.45) if dim else Color.WHITE)
 
 	# 4. Recessed building list well (y = 151..403)
 	_boite(canvas, Rect2(wp + Vector2(10.0, 71.0 + CONSTR_DY), Vector2(300.0, 252.0)), Color(0.06, 0.07, 0.11, 0.72), Color(ThemeFactory.COL_GOLD_DIM, 0.35), 5)
