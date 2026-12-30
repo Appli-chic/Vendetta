@@ -6340,11 +6340,21 @@ func _test_scenes_instantiation() -> void:
 		_assert(vr_z.position.x >= -0.5 and vr_z.position.y >= -0.5 and vr_z.end.x <= float(gw_inst.sim.world.pixel_w) + 0.5 and vr_z.end.y <= float(gw_inst.sim.world.pixel_h) + 0.5, "Min zoom keeps viewport inside map bounds (zoom=%.3f, vr=%s)" % [wr.zoom_level, str(vr_z)])
 		wr.set_zoom_level(1.0)
 
+		# in the fog the default view is not wider than what one sees around
+		var brouillard_avant = wr.sim.evenement.get("brouillard", 0)
+		wr.sim.evenement["brouillard"] = 1
+		var large_ecran: float = wr.get_viewport_rect().size.x
+		_assert(large_ecran / wr.zoom_defaut() <= WorldRenderer.LARGEUR_VUE_BROUILLARD + 0.5, "Default view in the fog: %.0f px wide" % (large_ecran / wr.zoom_defaut()))
+		_assert(WorldRenderer.largeur_brouillard(3000.0, 6000.0) == WorldRenderer.LARGEUR_VUE_BROUILLARD
+			and WorldRenderer.largeur_brouillard(100.0, 6000.0) == WorldRenderer.LARGEUR_VUE_BORD, "Closer for who begins at the edge of the world")
+		wr.sim.evenement["brouillard"] = 0
 		# Default camera: HAUTEUR_VUE world pixels high; the wheel multiplies it
 		var vue_h: float = wr.get_viewport_rect().size.y
 		_assert(is_equal_approx(wr.zoom_defaut(), maxf(1.0, vue_h / WorldRenderer.HAUTEUR_VUE)), "Default zoom = view height / %d (got %.3f for %.0f)" % [WorldRenderer.HAUTEUR_VUE, wr.zoom_defaut(), vue_h])
 		wr.definir_zoom_utilisateur(1.0, false)
 		_assert(is_equal_approx(wr.get_view_world_rect().size.y, WorldRenderer.HAUTEUR_VUE) or vue_h < WorldRenderer.HAUTEUR_VUE, "The default view is %d world pixels high (got %.1f)" % [WorldRenderer.HAUTEUR_VUE, wr.get_view_world_rect().size.y])
+		wr.sim.evenement["brouillard"] = brouillard_avant
+		wr.appliquer_zoom()
 		var z0: float = wr.zoom_level
 		wr.zoomer(2, Vector2(vue_h * 0.5, vue_h * 0.5), false)
 		_assert(is_equal_approx(wr.zoom_level, z0), "The wheel glides: the zoom has not jumped yet")

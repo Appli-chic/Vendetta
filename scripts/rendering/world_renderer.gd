@@ -28,6 +28,15 @@ var ij: InterfaceJoueur:
 ## not shown smaller than the interface). 1080p: x1.5 in all, 1440p: x2,
 ## 2160p: x3. The mouse wheel multiplies it by zoom_utilisateur.
 const HAUTEUR_VUE: float = 720.0
+## In the fog of war, not wider than this: about what one sees around the
+## castle, with a little fog at the edges (an ultra-wide screen showed mostly
+## fog). A 16:9 screen is within it already
+const LARGEUR_VUE_BROUILLARD: float = 1340.0
+## ...and for who begins at the edge of the world: the camera stops there, all
+## the fog is on the other side
+const LARGEUR_VUE_BORD: float = 1060.0
+var _largeur_brouillard: float = LARGEUR_VUE_BROUILLARD
+var _largeur_pour: GameSimulation      # the game it was chosen for, at its start
 const ZOOM_MIN: float = 0.5    # zoom_utilisateur range
 const ZOOM_MAX: float = 4.0
 const PAS_MOLETTE: float = 1.414213562   # 2^(1/2): two notches double the zoom
@@ -261,6 +270,9 @@ func bind_simulation(p_sim: GameSimulation) -> void:
 	zoom_utilisateur = clampf(float(SaveManager.settings.get("zoom_camera", 1.0)), ZOOM_MIN, ZOOM_MAX)
 	if ij != null:
 		ij.zoom = zoom_utilisateur
+	if sim != null and sim != _largeur_pour and sim.get_player() != null:
+		_largeur_pour = sim
+		_largeur_brouillard = largeur_brouillard(sim.get_player().x, sim.world.pixel_w)
 	appliquer_zoom()
 	center_on_player()
 	queue_redraw()
@@ -280,7 +292,15 @@ func zoom_defaut() -> float:
 	var h: float = get_viewport_rect().size.y
 	if h <= 0.0:
 		h = 768.0
-	return maxf(1.0, h / HAUTEUR_VUE)
+	var z: float = maxf(1.0, h / HAUTEUR_VUE)
+	if Brouillard.actif(sim):
+		z = maxf(z, get_viewport_rect().size.x / _largeur_brouillard)
+	return z
+
+
+static func largeur_brouillard(x: float, largeur_monde: float) -> float:
+	var vu: float = minf(Nuit.VUE_HEROS, x) + minf(Nuit.VUE_HEROS, largeur_monde - x)
+	return clampf(vu * 1.05, LARGEUR_VUE_BORD, LARGEUR_VUE_BROUILLARD)
 
 
 func appliquer_zoom() -> void:
