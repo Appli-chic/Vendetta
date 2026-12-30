@@ -29,6 +29,8 @@ func _run_all() -> void:
 	_test_evenements_monde()
 	_test_mer()
 	_test_faune()
+	_test_chasse()
+	_test_auberge()
 	_test_nuit()
 	_test_saisons()
 	_test_mode_auto()
@@ -1006,6 +1008,231 @@ func _test_evenements_monde() -> void:
 
 
 ## The night: stronger undead, shorter sight, villagers at home or in the tavern
+## A custom world of two villages, as in _test_faune. Returns [sim, what to restore]
+func _monde_essai() -> Array:
+	var avant: Dictionary = {"_sim": VB.sim}
+	for k in ["world_width", "world_height", "resource_count", "use_premade_map", "repaires", "fief_configs", "world_preset_idx"]:
+		avant[k] = GameConfig.get(k)
+	GameConfig.use_premade_map = false
+	GameConfig.world_width = 192
+	GameConfig.world_height = 192
+	GameConfig.resource_count = 40
+	GameConfig.repaires = 1
+	GameConfig.world_preset_idx = 1
+	var royaumes: Array[Dictionary] = [
+		{"people_idx": 0, "team_id": 1, "citizens": 14, "name": "A"},
+		{"people_idx": 0, "team_id": 2, "citizens": 6, "name": "B"},
+	]
+	GameConfig.fief_configs = royaumes
+	var sim := GameSimulation.new()
+	sim.setup_custom_world(GameConfig)
+	VB.sim = sim
+	Faune.actualiser(sim)
+	var heros: VendettaCharacter = sim.characters[sim.nopersos[0]]
+	heros.is_ai = false
+	heros.set_visible(true)
+	return [sim, avant]
+
+
+func _fin_monde_essai(avant: Dictionary) -> void:
+	VB.sim = avant["_sim"]
+	avant.erase("_sim")
+	for k in avant:
+		GameConfig.set(k, avant[k])
+
+
+func _batir(sim: GameSimulation, p: VendettaCharacter, cle: String) -> VendettaBuilding:
+	var h: VendettaBuilding = sim.houses[p.id]
+	h.creer(300, 300, int(GameDB.building_id_map[cle]), p.id)
+	h.built = true
+	h.hp = h.max_hp
+	return h
+
+
+func _test_chasse() -> void:
+	print("[5a13] Hunter's cabin and tame wolf...")
+	var essai: Array = _monde_essai()
+	var sim: GameSimulation = essai[0]
+	var heros: VendettaCharacter = sim.characters[sim.nopersos[0]]
+	var harde := func(espece: int) -> Array:
+		return Repaires._membres(sim, sim.fiefs.filter(func(f: Fief) -> bool: return f.animaux == espece)[0])
+	var type_cabane: int = int(GameDB.building_id_map[Chasse.CABANE])
+	_assert(Chasse.est_cabane(type_cabane) and Chasse.possible(sim) and not Chasse.est_cabane(-1), "The cabin exists where animals live")
+	_assert(sim.characters.filter(func(p: VendettaCharacter) -> bool: return p.ai_file == Chasse.IA_CHASSEUR and p.fief_id == 0).size() >= 1, "The big village has a hunter")
+	_assert(sim.ai._bat_mp(type_cabane, heros.id) == -1, "It needs no cattle")
+
+	# the villager
+	var chasseur: VendettaCharacter = sim.characters.filter(func(p: VendettaCharacter) -> bool: return p.ai_file == Chasse.IA_CHASSEUR and p.fief_id == 0)[0]
+	var cabane: VendettaBuilding = _batir(sim, chasseur, Chasse.CABANE)
+	var cerfs: Array = harde.call(Faune.CERF)
+	cabane.x = int(cerfs[0].x)
+	cabane.y = int(cerfs[0].y)
+	chasseur.set_visible(true)
+	chasseur.arreter()
+	_assert(Chasse.ia(sim, chasseur) and chasseur.action == 300 and Chasse.gibier(sim, sim.characters[chasseur.target_char_id]), "The hunter goes after an animal that flees")
+	chasseur.x = cerfs[0].x + 100
+	chasseur.y = cerfs[0].y
+	chasseur.target_char_id = cerfs[0].id
+	_assert(Faune._menace(sim, cerfs[0], Faune._pied(cerfs[0])) == null, "It does not hear them come")
+	sim.combat.perso_tuer_perso(chasseur, cerfs[0])
+	_assert(chasseur.get_ressource(Faune.VIANDE) == 5.0 and chasseur.get_ressource(Faune.CUIR) == 2.0, "A hunter gets more out of a deer (%s, %s)" % [chasseur.get_ressource(Faune.VIANDE), chasseur.get_ressource(Faune.CUIR)])
+	for f in sim.fiefs:
+		if f.animaux == Faune.CERF or f.animaux == Faune.LAPIN:
+			f.dead_count = f.citizen_count - 1
+	chasseur.arreter()
+	_assert(Chasse._proie(sim, chasseur, cabane) == -1, "The last of a herd is spared")
+	Chasse.deposer(chasseur, cabane)
+	_assert(cabane.stock == 5.0 and cabane.stock_cuir == 2.0 and chasseur.get_ressource(Faune.CUIR) == 0.0, "Meat and leather in the shop")
+
+	# the shop
+	heros.gold = 1000.0
+	heros.target_house_id = chasseur.id
+	Chasse.prendre_cuir(sim, heros, cabane, 5.0)
+	_assert(cabane.stock_cuir == 2.0, "Nothing is bought from outside")
+	heros.in_other_house = true
+	Chasse.prendre_cuir(sim, heros, cabane, 5.0)
+	_assert(cabane.stock_cuir == 0.0 and heros.get_ressource(Faune.CUIR) == 2.0 and heros.gold < 1000.0 and is_equal_approx(cabane.gold, 1000.0 - heros.gold), "The hero buys the leather left")
+	cabane.stock_cuir = 3.0
+	var relu := VendettaBuilding.new()
+	relu.from_dict(cabane.to_dict())
+	_assert(relu.stock_cuir == 3.0, "The leather is saved")
+	chasseur.set_ressource(Faune.VIANDE, 0.0)
+	chasseur.in_own_house = true
+	chasseur.action = 102
+	chasseur.recolter_ressources(Faune.VIANDE, cabane)
+	_assert(chasseur.get_ressource(Faune.VIANDE) > 0.0 and cabane.stock_cuir > 3.0, "The snares catch a little, without cattle")
+
+	# the wolf
+	var loups: Array = harde.call(Faune.LOUP)
+	var loup: VendettaCharacter = loups[0]
+	heros.set_visible(true)
+	heros.set_ressource(Faune.VIANDE, 10.0)
+	heros.x = loup.x
+	heros.y = loup.y
+	_assert(sim.type_curseur(int(loup.x + loup.width / 2.0), int(loup.y + loup.height / 2.0), true)[0] == 14 and sim.type_curseur(int(loup.x + loup.width / 2.0), int(loup.y + loup.height / 2.0), false)[0] == 9, "Ctrl+click holds out meat, a click attacks")
+	Faune.apprivoiser(sim, heros, loup)
+	_assert(loup.alive and heros.get_ressource(Faune.VIANDE) == 10.0, "A healthy wolf refuses, the meat is kept")
+	loup.hp = loup.get_max_vie() * 0.4
+	heros.aller_donner(loup.id)
+	heros.deplacement2(loup, sim.houses[heros.id], sim.castles[0])
+	var amis: Array = sim.characters.filter(func(q: VendettaCharacter) -> bool: return q.compagnon == Auberge.LOUP and q.alive)
+	_assert(amis.size() == 1 and not loup.alive and heros.get_ressource(Faune.VIANDE) == 5.0 and heros.action == 0, "A wounded one follows, for 5 pieces of meat")
+	if amis.size() == 1:
+		var ami: VendettaCharacter = amis[0]
+		_assert(ami.master_id == heros.id and ami.team_id == heros.team_id and ami.is_summon and not Faune.est(sim, ami) and heros.soldiers_count == 1, "It is a soldier of the hero")
+		var autre: VendettaCharacter = loups[1]
+		autre.hp = 1.0
+		Faune.apprivoiser(sim, heros, autre)
+		_assert(autre.alive, "Only one wolf")
+		var copie := VendettaCharacter.new()
+		copie.from_dict(ami.to_dict())
+		_assert(copie.compagnon == Auberge.LOUP and copie.max_attack == ami.max_attack, "The wolf is saved")
+		ami.set_vivant(false)
+		_assert(Auberge.compagnons(sim, heros, Auberge.LOUP) == 0 and heros.soldiers_count == 0, "Dead, another can be tamed")
+	_fin_monde_essai(essai[1])
+
+
+func _test_auberge() -> void:
+	print("[5a14] Inn and bounty board...")
+	var essai: Array = _monde_essai()
+	var sim: GameSimulation = essai[0]
+	var heros: VendettaCharacter = sim.characters[sim.nopersos[0]]
+	var type_auberge: int = int(GameDB.building_id_map[Auberge.AUBERGE])
+	_assert(str(GameDB.resources[Auberge.REPAS]["name"]) != "" and int(GameDB.buildings[type_auberge]["crafted_resource"]) == Auberge.REPAS and Alliages.matieres(Auberge.REPAS).size() == 3, "The inn cooks meals out of three goods")
+	_assert(sim.characters.any(func(p: VendettaCharacter) -> bool: return p.ai_file == Auberge.IA_AUBERGISTE and p.fief_id == 0), "The big village has an innkeeper")
+	_assert(sim.fiefs.all(func(f: Fief) -> bool: return f.get_ressource(Auberge.REPAS) == 0.0), "No castle starts with meals")
+	var hote: VendettaCharacter = sim.characters.filter(func(p: VendettaCharacter) -> bool: return p.ai_file == Auberge.IA_AUBERGISTE and p.fief_id == 0)[0]
+	var auberge: VendettaBuilding = _batir(sim, hote, Auberge.AUBERGE)
+	hote.in_own_house = true
+	hote.action = 102
+	for r in [Faune.VIANDE, 8, 10]:
+		hote.set_ressource(r, 10.0)
+	hote.recolter_ressources(Auberge.REPAS, auberge)
+	_assert(auberge.stock > 0.0 and hote.get_ressource(Auberge.REPAS) == 0.0 and hote.get_ressource(8) < 10.0, "What the innkeeper cooks goes to the table")
+
+	# meals
+	auberge.stock = 2.0
+	heros.gold = 5000.0
+	heros.target_house_id = hote.id
+	Auberge.manger(sim, heros, auberge)
+	_assert(auberge.stock == 2.0, "Nobody eats from outside")
+	heros.in_other_house = true
+	Auberge.manger(sim, heros, auberge)
+	_assert(auberge.stock == 1.0 and heros.gold < 5000.0 and heros.get_ressource(Auberge.REPAS) == 0.0 and Auberge.repas(sim, heros) > 200.0 and Peche.bien_nourri(sim, heros) > 200.0, "A meal: paid, eaten, and its bonus")
+	_assert(Auberge.coef(sim, heros) == Auberge.FORCE_REPAS and Auberge.coef(sim, hote) == 1.0, "Stronger, the others are not")
+	sim.duree_partie += int(Auberge.DUREE_REPAS * sim.speed_hz) + 1
+	_assert(Auberge.coef(sim, heros) == 1.0, "...for a while")
+
+	# mercenaries
+	var or_avant: float = heros.gold
+	Auberge.engager(sim, heros, auberge)
+	var troupe: Array = sim.characters.filter(func(q: VendettaCharacter) -> bool: return q.compagnon == Auberge.MERCENAIRE and q.alive)
+	_assert(troupe.size() == 1 and heros.gold < or_avant and heros.soldiers_count == 1, "A mercenary for gold")
+	if troupe.size() == 1:
+		var m: VendettaCharacter = troupe[0]
+		_assert(m.master_id == heros.id and m.equipped.has(13) and m.is_visible() and m.get_max_attaque() > m.max_attack, "Armed, and follows the hero")
+	Auberge.engager(sim, heros, auberge)
+	Auberge.engager(sim, heros, auberge)
+	_assert(Auberge.compagnons(sim, heros, Auberge.MERCENAIRE) == Auberge.MERCENAIRES_MAX, "Two at most")
+
+	# bounties
+	Primes.actualiser(sim)
+	var f: Fief = sim.fiefs[heros.fief_id]
+	_assert(f.primes.size() == 3 and f.primes.all(func(b: Dictionary) -> bool: return b["g"] != "" and int(b["or"]) > 0 and Primes.texte(b) != ""), "Three bounties on the board")
+	_assert(f.primes[2]["g"] == Primes.LIVRER and sim.fiefs.filter(func(x: Fief) -> bool: return not x.primes.is_empty()).size() == 1, "One delivery, and only for the kingdoms of players")
+	for l: Array in Primes.LIVRAISONS:
+		_assert(Primes.COEF_LIVRAISON < float(GameDB.persos_cfg.get("buy_multiplier", 2.0)), "Buying at the castle to deliver there loses gold")
+		break
+	f.primes[1] = {"g": Primes.OURS, "c": Faune.OURS, "n": 1, "f": 0, "or": 260, "t": 0}
+	var annonces: Array = []
+	var ecoute := func(a: Dictionary) -> void: annonces.append(a)
+	sim.evenement_annonce.connect(ecoute)
+	var ours: Array = sim.fiefs.filter(func(x: Fief) -> bool: return x.animaux == Faune.OURS)
+	_assert(not ours.is_empty(), "A bear somewhere")
+	heros.in_other_house = false
+	if not ours.is_empty():
+		var b: VendettaCharacter = Repaires._membres(sim, ours[0])[0]
+		Primes.tuer(sim, hote, b)
+		_assert(f.primes[1]["f"] == 0, "A villager's hunt does not count")
+		sim.combat.perso_tuer_perso(heros, b)
+		_assert(f.primes[1]["f"] == 1 and annonces.size() == 1 and EvenementsMonde.textes(annonces[0])[1].contains(Primes.texte(f.primes[1])), "The bear is dead: announced")
+	or_avant = heros.gold
+	heros.in_own_castle = false
+	Primes.encaisser(sim, heros, 1)
+	_assert(heros.gold == or_avant, "Paid at the castle only")
+	heros.in_own_castle = true
+	Primes.encaisser(sim, heros, 1)
+	_assert(heros.gold == or_avant + 260 and f.primes[1]["g"] == "", "The bounty is paid, once")
+	var liv: Dictionary = f.primes[2]
+	heros.set_ressource(liv["c"], 0.0)
+	Primes.encaisser(sim, heros, 2)
+	_assert(f.primes[2]["g"] == Primes.LIVRER, "Nothing to deliver, nothing paid")
+	heros.set_ressource(liv["c"], liv["n"] + 1)
+	Primes.encaisser(sim, heros, 2)
+	_assert(heros.get_ressource(liv["c"]) == 1.0 and f.primes[2]["g"] == "", "The goods are handed over")
+	sim.duree_partie += EvenementsMonde._ticks(sim, Primes.PAUSE) + 1
+	Primes.actualiser(sim)
+	_assert(f.primes.all(func(b: Dictionary) -> bool: return b["g"] != ""), "New ones after a pause")
+	f.primes[1] = {"g": Primes.REPAIRE, "c": -1, "n": 1, "f": 0, "or": 500, "t": 0}
+	Primes.repaire_tombe(sim, Vector2(heros.x + 5000.0, heros.y))
+	_assert(f.primes[1]["f"] == 0, "A lair fallen far away does not count")
+	Primes.repaire_tombe(sim, Vector2(heros.x + 100.0, heros.y))
+	_assert(f.primes[1]["f"] == 1, "A lair the hero was at does")
+	var relu := Fief.new()
+	relu.from_dict(JSON.parse_string(JSON.stringify(f.to_dict())))
+	_assert(relu.primes == f.primes, "The board is saved")
+
+	# the windows' orders
+	heros.in_own_castle = false
+	heros.in_other_house = true
+	auberge.stock = 3.0
+	sim.cmd_perso_manger_auberge(heros.id, hote.id)
+	sim.lire_commandes()
+	_assert(auberge.stock == 2.0, "Order: eat")
+	sim.evenement_annonce.disconnect(ecoute)
+	_fin_monde_essai(essai[1])
+
+
 func _test_faune() -> void:
 	print("[5a12] Wild animals...")
 	var vb_avant = VB.sim
@@ -1984,7 +2211,7 @@ func _test_peche() -> void:
 		and VendettaWindows._constr_res_sous(VendettaWindows._constr_res_rect(Peche.POISSON_FUME).get_center()) == -1, "Build window: a fish filter, none for the smoked fish")
 	_assert(VendettaWindows.batiment_lie_a_ressource(GameDB.buildings[bt], Peche.POISSON), "The fish filter finds the hut")
 	_assert(GameDB.ai_player_list.has("Pecheur.ia"), "The fisherman is among the AIs offered to heroes and villagers")
-	_assert(bt == GameDB.buildings.size() - 1 - Alliages.ATELIERS.size(), "The fishing hut comes after the VB buildings, before the alloy workshops")
+	_assert(bt == int(GameDB.building_id_map["RENFORT"]) - 1 and int(GameDB.building_id_map[Auberge.AUBERGE]) == GameDB.buildings.size() - 1, "The fishing hut comes after the VB buildings, before the alloy workshops; the inn is the last")
 	_assert(int(GameDB.resources[Peche.POISSON]["terrain_res_type"]) == Peche.BANC and bool(GameDB.resources[Peche.POISSON]["harvestable"]), "Fish is caught in the schools")
 	_assert(int(GameDB.buildings[bt]["crafted_resource"]) == Peche.POISSON_FUME and int(GameDB.resources[Peche.POISSON_FUME]["raw_material"]) == Peche.POISSON, "The hut smokes it")
 	var sim := GameSimulation.new()
@@ -3291,7 +3518,7 @@ func _test_audio_system() -> void:
 func _test_gameplay_fixes() -> void:
 	print("[5c] Testing resource icons...")
 	var comp := AppearanceComposer.new()
-	_assert(GameDB.resources.size() == 33, "26 VB resources, 2 of fish and 5 alloys defined")
+	_assert(GameDB.resources.size() == 34, "26 VB resources, 2 of fish, 5 alloys and the meal defined")
 	for ri in range(GameDB.resources.size()):
 		var rtex: Texture2D = comp.get_resource_icon(ri)
 		_assert(rtex != null and rtex.get_width() == 64 and rtex.get_height() == 64, "Resource %d icon resolved as 64x64" % ri)

@@ -261,6 +261,8 @@ var force_sort: int = 0                 # not in VB: strength of a spell in flig
 var entrave_fin: int = 0                # not in VB: duree_partie until which a trap holds it (Sorts)
 var envol_debut: int = 0                # ... and between which a tornado carries it
 var envol_fin: int = 0
+var repas_fin: int = 0                  # not in VB: duree_partie until which a meal of the inn helps it fight (Auberge)
+var compagnon: int = 0                  # not in VB: a hired mercenary or a tame wolf (Auberge), 0: neither
 var nourri_fin: int = 0                 # not in VB: duree_partie until which it is well fed (Peche)
 var xp_morale: float = 0.0
 var lvl_morale: int = 0
@@ -552,6 +554,8 @@ func init(p_id: int) -> void:
 	choose_appearance = false
 	gold = 0.0
 	attitude = 0
+	compagnon = 0
+	repas_fin = 0
 	master_id = -1
 	used_obj_idx = -1
 	force_sort = 0
@@ -1251,7 +1255,10 @@ func deplacement2(perso_cible: VendettaCharacter, maison_cible: VendettaBuilding
 		or (action == 302 and _overlap_range(chateau_cible.x, chateau_cible.y, chateau_cible.width, chateau_cible.height, pa)) \
 		or action == 303
 	if in_range:
-		if action == 205:
+		if action == 205 and Faune.est(S, perso_cible):   # (not in VB) meat for a wolf
+			Faune.apprivoiser(S, self, perso_cible)
+			arreter()
+		elif action == 205:
 			if selected_obj_idx >= 0:
 				if not bool(VB.of(selected_obj_idx, "inseparable", false)):
 					perso_cible.objet_ajouter_inventaire(selected_obj_idx, true)
@@ -1964,6 +1971,10 @@ func recolter_ressources(index: int, maison: VendettaBuilding) -> void:
 	var vit_ext: float = float(rd.get("extract_speed", 0.0))
 	var vr: float = 1.0 / VitesseAction * vitality * (get_niveau_comp_ressources(index) + pmr)
 	var gain: float = vit_ext * vr * EvenementsMonde.coef_recolte(S, index) * Saisons.coef_recolte(S, index) * Peche.coef_recolte(S, index)   # world events, seasons, rain (not in VB)
+	if index == Faune.VIANDE and in_own_house and Chasse.est_cabane(maison.building_type):   # snares, no cattle
+		mats = []
+		gain *= Chasse.COLLETS
+		maison.stock_cuir = minf(Chasse.MAX_CUIR, maison.stock_cuir + gain * Chasse.CUIR_PAR_VIANDE)
 	if index >= 0:
 		if get_ressource(index) < get_max_ressources(index):
 			if not mats.is_empty():
@@ -1991,6 +2002,8 @@ func recolter_ressources(index: int, maison: VendettaBuilding) -> void:
 		else:
 			arreter()
 			S.no_commentaire = 0
+	if index == Auberge.REPAS and in_own_house:
+		Auberge.garnir(self, maison)
 	if action != 0 and action != 100:
 		if bonus_competence_ressources(index):
 			vr = vr * (_arr_i(resource_skills, index) + pmr) / float(_arr_i(bonus_resource_skills, index) + pmr)
@@ -2042,6 +2055,8 @@ func manger_ressources(index: int) -> void:
 		magic_regen_pool += float(rd.get("gain_magic", 0.0)) * manger_ressources_coef(2)
 		morale_regen_pool += float(rd.get("gain_morale", 0.0)) * manger_ressources_coef(3)
 		Peche.nourrir(VB.sim, self, index)
+		if index == Auberge.REPAS:
+			Auberge.rassasier(VB.sim, self)
 
 
 func manger_ressources_coef(no: int) -> float:
@@ -2081,6 +2096,8 @@ func peut_construire_maison(type_maison: int) -> bool:
 	if Peche.est_pecherie(type_maison) and not Peche.il_y_en_a(VB.sim):
 		return false
 	if Alliages.est_atelier(type_maison) and not Alliages.actifs:
+		return false
+	if Chasse.est_cabane(type_maison) and not Chasse.possible(VB.sim):
 		return false
 	if type_maison >= 0:
 		var bd: Dictionary = VB.bat(type_maison)
@@ -3362,6 +3379,7 @@ func set_vivant(valeur: bool) -> void:
 		magic_regen_pool = 0.0
 		morale_regen_pool = 0.0
 		nourri_fin = 0
+		repas_fin = 0
 		entrave_fin = 0
 		envol_fin = 0
 		stun_ticks = 0.0
@@ -4236,7 +4254,7 @@ const _SAVE_FIELDS: Array[String] = [
 	"action", "target_house_id", "target_castle_id", "target_char_id", "target_resource_id",
 	"target_treasure_id", "current_resource", "current_service", "craft_idx", "craft_progress",
 	"hp", "energy", "magic", "morale", "attack", "defense",
-	"hp_regen_pool", "energy_regen_pool", "magic_regen_pool", "morale_regen_pool", "nourri_fin",
+	"hp_regen_pool", "energy_regen_pool", "magic_regen_pool", "morale_regen_pool", "nourri_fin", "repas_fin", "compagnon",
 	"force_sort", "entrave_fin", "envol_debut", "envol_fin",
 	"attitude", "formation", "resurrection_lives", "resurrection_speed", "resurrection_timer",
 	"stun_ticks", "attack_cooldown", "is_projectile", "projectile_target_type",

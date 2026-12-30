@@ -126,6 +126,8 @@ func _res_mp(r: int) -> int:  # Ressources_TypeMatierePremiere
 ## perso: who looks for it. An alloy needs several: the one they lack the most.
 func _bat_mp(t: int, perso: int = -1) -> int:
 	var b: Dictionary = _bat(t)
+	if Chasse.est_cabane(t):
+		return -1   # its meat is hunted
 	if perso >= 0 and Alliages.actifs:
 		var voulu: int = Alliages.matiere_voulue(_S(), _p(perso), t)
 		if voulu >= 0:
@@ -283,7 +285,7 @@ func comportement_ia_persos(i: int, simple: bool = false) -> void:
 		elif Raids.ia_membre(S, p):
 			pass
 		elif p.choose_ai or p.ia_par_defaut() != "":
-			if not Nuit.ia(S, p):
+			if not Nuit.ia(S, p) and not Chasse.ia(S, p):
 				comportement_ia2(i, simple)
 		else:
 			if p.is_summon:
@@ -1075,8 +1077,8 @@ func _ia_acheter_ressources_pour_manger(i: int) -> void:
 			for j in range(nr - 1, -1, -1):
 				if float(VB.res(j).get(spec[2], 0.0)) > 0.0:
 					if not _res_recoltable(j):
-						if Peche.est_poisson(j) and f.get_ressource(j) < 1.0:
-							continue   # no fish: the VB foods
+						if j == Auberge.REPAS or (Peche.est_poisson(j) and f.get_ressource(j) < 1.0):
+							continue   # too dear, no fish: the VB foods
 						f.acheter(j, 0, p, true)
 						return
 
@@ -1090,7 +1092,7 @@ func _ia_acheter_ressources_pour_travailler(i: int) -> void:
 			return
 		if bool(_bat(mtb).get("is_factory", false)):
 			for j in range(VB.n_res()):
-				if Alliages.est_materiau(j):
+				if Alliages.hors_echange(j):
 					continue
 				if not _res_recoltable(j):
 					for k in range(_bat_n_obj(mtb)):
@@ -1230,18 +1232,18 @@ func choisir_batiment(numero_perso: int, numero_fief: int, niveau: int = -1) -> 
 			i -= 1
 	if _nombre_batiments(mt, numero_fief) > 1:
 		for i in range(nb):
-			if _nombre_batiments(i, numero_fief) == 0 and _niveau(i) < _niveau(mt) and (not Peche.est_pecherie(i) or peche) and not Alliages.est_atelier(i):
+			if _nombre_batiments(i, numero_fief) == 0 and _niveau(i) < _niveau(mt) and (not Peche.est_pecherie(i) or peche) and not Alliages.est_atelier(i) and not Chasse.est_cabane(i):
 				out = i
 				break
 	if out == -1:
 		var k: int = 0
 		for i in range(nb):
-			if _niveau(i) == niveau and (not Peche.est_pecherie(i) or peche) and not Alliages.est_atelier(i):
+			if _niveau(i) == niveau and (not Peche.est_pecherie(i) or peche) and not Alliages.est_atelier(i) and not Chasse.est_cabane(i):
 				k += 1
 		k = VB.vint(VB.rnd() * k)
 		var j: int = 0
 		for i in range(nb):
-			if _niveau(i) == niveau and (not Peche.est_pecherie(i) or peche) and not Alliages.est_atelier(i):
+			if _niveau(i) == niveau and (not Peche.est_pecherie(i) or peche) and not Alliages.est_atelier(i) and not Chasse.est_cabane(i):
 				if j == k:
 					out = i
 					break
@@ -1320,7 +1322,7 @@ func trouver_maison_proche(perso: VendettaCharacter, n: int, type_ressource: int
 		elif h.is_shop or h.is_factory:
 			if type_ressource == 0:
 				var pbm: int = _bat_rf(h.building_type)
-				if pbm >= 0 and type_besoin < 5 and h.built and h.get_stock() >= 1 and same_fief and near:
+				if pbm >= 0 and pbm != Auberge.REPAS and type_besoin < 5 and h.built and h.get_stock() >= 1 and same_fief and near:
 					var rd: Dictionary = VB.res(pbm)
 					match type_besoin:
 						1:
@@ -1912,7 +1914,7 @@ func _ia2_etapes(i: int) -> void:
 		var val: int = int(st["value"])
 		var qty: int = int(st["qty"])
 		if int(st["type"]) in [1, 8]:
-			val = Alliages.maison_voulue(S, p, Peche.maison_voulue(S, p.fief_id, val))
+			val = Alliages.maison_voulue(S, p, Chasse.maison_voulue(S, Peche.maison_voulue(S, p.fief_id, val)))
 		elif int(st["type"]) == 2 and qty == 1 and Alliages.actifs:
 			val = Alliages.mieux(S, p, val)
 		if int(st["type"]) in [3, 4, 5, 6] and Alliages.actifs:   # equipped: something more before going on
@@ -2155,7 +2157,7 @@ func _ia2_choisir_maison(i: int, type_batiment: int) -> void:
 	if bool(b.get("is_factory", false)):
 		var done: bool = false
 		for j in range(VB.n_res()):
-			if int(VB.res(j).get("age", 0)) <= _f(p.fief_id).age and not Alliages.est_materiau(j):
+			if int(VB.res(j).get("age", 0)) <= _f(p.fief_id).age and not Alliages.hors_echange(j):
 				for k in range(_bat_n_obj(type_batiment)):
 					if _obj_prix_res(_bat_obj(type_batiment, k), j) > 0.0 and p.get_ressource(j) < max_res:
 						ia2_fabriquer_ressource(i, j, max_res)
@@ -2169,7 +2171,7 @@ func _ia2_choisir_maison(i: int, type_batiment: int) -> void:
 			ia2_fabriquer_ressource(i, j2, p.get_max_ressources(j2))
 	elif int(b.get("crafted_resource", -1)) >= 0:
 		var j3: int = _res_mp(int(b.get("crafted_resource", -1)))
-		if j3 >= 0 and p.get_ressource(j3) < p.get_max_ressources(j3) and not Alliages.est_atelier(type_batiment):
+		if j3 >= 0 and p.get_ressource(j3) < p.get_max_ressources(j3) and not Alliages.est_atelier(type_batiment) and not Chasse.est_cabane(type_batiment):
 			ia2_fabriquer_ressource(i, j3, p.get_max_ressources(j3))
 	if ressource_a_fabriquer[i] == -1:
 		batiment_a_construire[i] = type_batiment

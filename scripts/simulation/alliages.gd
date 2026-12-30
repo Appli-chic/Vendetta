@@ -201,8 +201,14 @@ static func est_materiau(ressource: int) -> bool:
 	return ressource >= BOIS_RENFORCE and ressource <= QUINTESSENCE
 
 
+## The castle neither starts with it nor swaps for it, nobody eats it by chance
+static func hors_echange(ressource: int) -> bool:
+	return est_materiau(ressource) or ressource == Auberge.REPAS
+
+
+## A shop that works several materials together, the inn too
 static func est_atelier(type_batiment: int) -> bool:
-	return type_batiment >= 0 and ATELIERS.any(func(id: String) -> bool: return int(GameDB.building_id_map.get(id, -1)) == type_batiment)
+	return Auberge.est_auberge(type_batiment) or type_batiment >= 0 and ATELIERS.any(func(id: String) -> bool: return int(GameDB.building_id_map.get(id, -1)) == type_batiment)
 
 
 ## What a resource is made of: [[resource, quantity], ...], one at most in VB
@@ -265,6 +271,8 @@ static func maison_voulue(S: GameSimulation, p: VendettaCharacter, type_batiment
 		return type_batiment
 	if not actifs:
 		return METIER_DE_SECOURS
+	if Auberge.est_auberge(type_batiment):
+		return type_batiment
 	var k: int = ATELIERS.find(str(GameDB.buildings[type_batiment]["id"]))
 	if k > 0 and p.joueur <= 0 and _rang(S, p) % 2 == 1:
 		return int(GameDB.building_id_map[ATELIERS[k - 1]])
@@ -389,7 +397,7 @@ static func acheter_au_chateau(f: Fief, p: VendettaCharacter, type_batiment: int
 	if est_atelier(type_batiment):
 		var parts: float = _parts(p, type_batiment)
 		for m: Array in matieres(int(VB.bat(type_batiment)["crafted_resource"])):
-			if a_sec(p, type_batiment):
+			if a_sec(p, type_batiment) or (Auberge.est_auberge(type_batiment) and p.joueur <= 0):
 				_acheter_au_prix_coutant(f, p, m[0], ceilf(PART_VILLAGE * m[1] - p.get_ressource(m[0])))
 			else:
 				f.acheter(m[0], ceilf(maxf(0.0, parts * m[1] - p.get_ressource(m[0]))), p)

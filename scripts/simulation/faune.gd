@@ -3,7 +3,8 @@ extends RefCounted
 ## Wild animals (not in the VB game), in the plains of the custom worlds. Rabbits
 ## and deer run away, a boar strikes back, wolves and bears attack who comes
 ## near. Killed, they give meat and leather. The villagers leave them alone and
-## are left alone: only players, their soldiers and creatures hunt.
+## are left alone: only players, their soldiers and creatures, and the hunters
+## (Chasse) hunt. A wounded wolf can be tamed with meat.
 ##
 ## Each herd is a fief like those of the lairs (`repaire`, already fallen),
 ## without a building: its castle only marks the place it lives around.
@@ -17,8 +18,8 @@ const CUIR: int = 11
 ## boars take some equipment, a bear a good one.
 ## vue: px, attacks who comes nearer. loin: px from the castles
 const ESPECES: Array[Dictionary] = [
-	{"nom": ["Lapin", "Rabbit"], "race": "lapin", "nombre": 3, "fuit": true, "vue": 0.0, "loin": 300.0, "viande": 1, "cuir": 0},
-	{"nom": ["Cerf", "Deer"], "race": "cerf", "nombre": 2, "fuit": true, "vue": 0.0, "loin": 400.0, "viande": 3, "cuir": 1},
+	{"nom": ["Lapin", "Rabbit"], "race": "lapin", "nombre": 4, "fuit": true, "vue": 0.0, "loin": 300.0, "viande": 1, "cuir": 0},
+	{"nom": ["Cerf", "Deer"], "race": "cerf", "nombre": 3, "fuit": true, "vue": 0.0, "loin": 400.0, "viande": 3, "cuir": 1},
 	{"nom": ["Sanglier", "Wild boar"], "race": "sanglier", "nombre": 2, "fuit": false, "vue": 0.0, "loin": 450.0, "viande": 3, "cuir": 1},
 	{"nom": ["Loup", "Wolf"], "race": 18, "nombre": 2, "fuit": false, "vue": 120.0, "force": 0.6, "loin": 700.0, "viande": 1, "cuir": 2},
 	{"nom": ["Ours", "Bear"], "race": 76, "nombre": 1, "fuit": false, "vue": 90.0, "force": 2.2, "vie": 2.0, "loin": 800.0, "viande": 8, "cuir": 5},
@@ -28,7 +29,7 @@ const CERF: int = 1
 const SANGLIER: int = 2
 const LOUP: int = 3
 const OURS: int = 4
-const ORDRE: Array[int] = [CERF, LAPIN, LOUP, SANGLIER, CERF, OURS, LAPIN, LOUP]   # species of the herds, again and again
+const ORDRE: Array[int] = [CERF, LAPIN, LOUP, CERF, SANGLIER, LAPIN, CERF, OURS, LAPIN, LOUP]   # species of the herds, again and again
 
 ## Races added after those of the game, made from the wolf's
 const MODELE: int = 18
@@ -42,8 +43,8 @@ const NOUVELLES: Dictionary = {
 }
 static var races: Dictionary = {}      # key of NOUVELLES -> number in GameDB.races
 
-const CASES_PAR_HARDE: int = 4600      # of the map, for each herd
-const HARDES_MAX: int = 12
+const CASES_PAR_HARDE: int = 3000      # of the map, for each herd
+const HARDES_MAX: int = 20
 const CASES_MIN: int = 10000           # no animals on smaller maps
 const ECART: float = 420.0             # px between two herds, if possible
 const TERRITOIRE: float = 150.0        # px round its place
@@ -52,10 +53,16 @@ const POURSUITE: float = 380.0         # px: an angry one gives up
 const PEUR: float = 60.0               # px: too near for those who flee
 const ALERTE: float = 170.0            # px: when somebody hunts them
 const BOND: float = 110.0              # px run at a time
-const RETOUR: float = 8.0              # minutes before a hunted herd is whole again
+const RETOUR: float = 5.0              # minutes before a hunted herd is whole again
 const DISTANCE_HEROS: float = 700.0    # px: never before a player's eyes
 const PORTEE_BUTIN: float = 60.0       # px: the hunter takes it at once, from further it lies on the ground
 const NIVEAU_MAX: int = 4              # of wolves and bears, one more every 25 minutes
+
+# ---- The tame wolf
+const VIANDES_LOUP: int = 5            # to win it over
+const VIE_LOUP: float = 0.5            # it listens under that part of its life
+const FORCE_COMPAGNON: float = 0.9     # x the attack and defense of its master, without equipment
+const VIE_COMPAGNON: float = 2.0
 
 
 # ================================================================ data
@@ -107,6 +114,8 @@ static func actualiser(S: GameSimulation) -> void:
 		for k in range(nombre(S.world)):
 			_creer_harde(S, ORDRE[k % ORDRE.size()])
 		return
+	if hardes.size() < nombre(S.world) and S.duree_partie % EvenementsMonde._ticks(S, 1.0) < 10:   # an older save, or no room at first
+		_creer_harde(S, ORDRE[hardes.size() % ORDRE.size()])
 	for f in hardes:
 		var membres: Array[VendettaCharacter] = Repaires._membres(S, f)
 		if membres.all(func(p: VendettaCharacter) -> bool: return p.alive):
@@ -274,7 +283,7 @@ static func _menace(S: GameSimulation, p: VendettaCharacter, moi: Vector2) -> Ve
 		if q.team_id == p.team_id or not q.is_attackable() or q.is_projectile or Repaires._monstre(S, q):
 			continue
 		var d: float = moi.distance_to(_pied(q))
-		if d < ALERTE and ((q.action == 300 and q.target_char_id == p.id) or (d < PEUR and Iles.combattant(S, q))):
+		if d < (Chasse.APPROCHE if d < ALERTE and Chasse.chasseur(S, q) else ALERTE) and ((q.action == 300 and q.target_char_id == p.id) or (d < PEUR and Iles.combattant(S, q))):
 			return q
 	return null
 
@@ -306,13 +315,17 @@ static func depecer(S: GameSimulation, att: VendettaCharacter, def: VendettaChar
 		return false
 	var e: Dictionary = ESPECES[S.fiefs[def.fief_id].animaux]
 	var butin: Dictionary = {VIANDE: int(e["viande"]), CUIR: int(e["cuir"])}
+	var portee: float = PORTEE_BUTIN
+	if Chasse.chasseur(S, att):
+		butin = {VIANDE: ceili(butin[VIANDE] * Chasse.COEF_VIANDE), CUIR: ceili(butin[CUIR] * Chasse.COEF_CUIR)}
+		portee = Chasse.PORTEE_BUTIN
 	var au_sol: Treasure = null
 	var k: int = 0
 	for r: int in butin:
 		if butin[r] <= 0:
 			continue
 		var place: int = 0
-		if _pied(att).distance_to(_pied(def)) < PORTEE_BUTIN and not Repaires._monstre(S, att):
+		if _pied(att).distance_to(_pied(def)) < portee and not Repaires._monstre(S, att):
 			place = clampi(int(att.get_max_ressources(r) - att.get_ressource(r)), 0, butin[r])
 			att.set_ressource(r, att.get_ressource(r) + place)
 		if place > 0:
@@ -324,3 +337,43 @@ static func depecer(S: GameSimulation, att: VendettaCharacter, def: VendettaChar
 			au_sol.set_ressource(r, float(butin[r] - place))
 	def.set_visible(false)
 	return true
+
+
+# ================================================================ the tame wolf
+static func est_loup(S: GameSimulation, q: VendettaCharacter) -> bool:
+	return q != null and est(S, q) and q.alive and S.fiefs[q.fief_id].animaux == LOUP
+
+
+## Why this wolf will not follow p now, "": it will
+static func refus(S: GameSimulation, p: VendettaCharacter, q: VendettaCharacter) -> String:
+	var en: bool = GameDB.lang_idx == 1
+	if Auberge.compagnons(S, p, Auberge.LOUP) > 0:
+		return "I already have a wolf." if en else "J'ai déjà un loup."
+	if q.get_vie() > q.get_max_vie() * VIE_LOUP:
+		return "Too fierce: wound it first." if en else "Trop farouche : il faut d'abord l'affaiblir."
+	if p.get_ressource(VIANDE) < VIANDES_LOUP:
+		return ("I need %d pieces of meat." if en else "Il me faut %d viandes.") % VIANDES_LOUP
+	return ""
+
+
+## p holds out meat to a wolf. The wild one leaves its herd, which counts it as
+## hunted, and a companion takes its place.
+static func apprivoiser(S: GameSimulation, p: VendettaCharacter, q: VendettaCharacter) -> void:
+	if not est_loup(S, q) or p.is_summon:
+		return
+	var non: String = refus(S, p, q)
+	if non != "":
+		p.set_commentaires("")
+		p.set_commentaires(non)
+		return
+	p.set_ressource(VIANDE, p.get_ressource(VIANDE) - VIANDES_LOUP)
+	var ou := Vector2(q.x, q.y)
+	q.set_vivant(false)
+	q.set_visible(false)
+	var ami: VendettaCharacter = Auberge.compagnon(S, p, _race(LOUP), Auberge.LOUP, FORCE_COMPAGNON, VIE_COMPAGNON)
+	ami.x = ou.x
+	ami.y = ou.y
+	ami.ai_eat = false   # soldiers gather herbs to heal
+	ami.name = ("%s's wolf" if GameDB.lang_idx == 1 else "Loup de %s") % p.name
+	S.ajouter_texte(ami.x + ami.width / 2.0, ami.y - 14, "Tamed!" if GameDB.lang_idx == 1 else "Apprivoisé !")
+	S.sfx_requested.emit("055-Right01.wav")

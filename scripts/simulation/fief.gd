@@ -28,6 +28,7 @@ var repaire_retour: int = 0          # duree_partie from which a fallen lair com
 var ile: int = -1                    # the guards of this treasure island (Iles), index in WorldMap.iles
 var animaux: int = -1                # a herd of wild animals (Faune), index in ESPECES
 var horde: bool = false              # the hidden fief of the world events (EvenementsMonde)
+var primes: Array[Dictionary] = []   # the bounty board of a kingdom with players (Primes)
 # Not in VB: this kingdom's expedition against a lair (see Raids)
 var raid_cible: int = -1             # fief index of the lair, -1: none
 var raid_phase: int = 0
@@ -96,10 +97,10 @@ func transaction_ressources() -> void:
 	var imin: int = 0
 	var imax: int = 0
 	for i in range(resources.size()):
-		if VB.vint(resources[i]) < VB.vint(resources[imin]) and int(VB.res(i).get("age", 0)) <= age and not Alliages.est_materiau(i):
+		if VB.vint(resources[i]) < VB.vint(resources[imin]) and int(VB.res(i).get("age", 0)) <= age and not Alliages.hors_echange(i):
 			imin = i
 	for i in range(resources.size()):
-		if VB.vint(resources[i]) > VB.vint(resources[imax]) and not Alliages.est_materiau(i):   # the castle never swaps for them
+		if VB.vint(resources[i]) > VB.vint(resources[imax]) and not Alliages.hors_echange(i):   # the castle never swaps for them
 			imax = i
 	if resources.size() > 0 and absf(resources[imax] - resources[imin]) > 1.0:
 		resources[imin] += VitesseTransaction * citizen_count
@@ -258,7 +259,7 @@ func to_dict() -> Dictionary:
 		"repaire": repaire, "horde": horde, "ile": ile, "animaux": animaux, "repaire_niveau": repaire_niveau,
 		"repaire_chef": repaire_chef, "repaire_vaincu": repaire_vaincu, "repaire_retour": repaire_retour,
 		"raid_cible": raid_cible, "raid_phase": raid_phase, "raid_membres": raid_membres.duplicate(),
-		"raid_effectif": raid_effectif, "raid_x": raid_x, "raid_y": raid_y, "raid_fin": raid_fin,
+		"raid_effectif": raid_effectif, "raid_x": raid_x, "raid_y": raid_y, "raid_fin": raid_fin, "primes": primes.duplicate(true),
 	}
 
 
@@ -294,6 +295,7 @@ func from_dict(d: Dictionary) -> void:
 	raid_x = int(d.get("raid_x", 0))
 	raid_y = int(d.get("raid_y", 0))
 	raid_fin = int(d.get("raid_fin", 0))
+	primes = Primes.lire(d.get("primes", []))
 	var ra: Array = d.get("resources", [])
 	for i in range(mini(resources.size(), ra.size())):
 		resources[i] = float(ra[i])

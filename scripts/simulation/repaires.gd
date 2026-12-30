@@ -426,6 +426,7 @@ static func _tomber(S: GameSimulation, f: Fief, c: VendettaBuilding) -> void:
 		S.activer_effet(int(GameDB.global_effects.get("castle_destroy", -1)), c.x, c.y, c.width, c.height)
 		c.set_vie(0.0)
 	var centre: Vector2 = _centre(c)
+	Primes.repaire_tombe(S, centre)
 	var it: int = S.tresor_creer(int(centre.x) - S.AFF_TRESOR_W / 2, int(centre.y) - S.AFF_TRESOR_H / 2)
 	_remplir_tresor(S.treasures[it], f.repaire_niveau)
 	# the boss's epic object lies where it died, in the hoard if it still lives

@@ -36,6 +36,7 @@ func perso_attaquer_perso(att: VendettaCharacter, def: VendettaCharacter, experi
 	if att.is_projectile and chef != null and attaque > chef.attack and att.force_sort == 0:
 		attaque = chef.attack
 	attaque *= Nuit.coef_attaque(S, chef if att.is_projectile and chef != null else att)
+	attaque *= Auberge.coef(S, chef if att.is_projectile and chef != null else att) / Auberge.coef(S, def)
 	var defense: float = def.defense
 	var coup_detat: bool = false
 	var temp: float = 0.0
@@ -169,6 +170,7 @@ func perso_attaquer_perso(att: VendettaCharacter, def: VendettaCharacter, experi
 ## Perso_Tuer_Perso
 func perso_tuer_perso(att: VendettaCharacter, def: VendettaCharacter, coup_detat: bool = false) -> void:
 	var S = VB.sim
+	Primes.tuer(S, att, def)
 	if Faune.depecer(S, att, def):
 		return
 	var tc: VendettaCharacter = S.get_character(def.target_char_id)

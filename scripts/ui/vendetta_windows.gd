@@ -58,6 +58,11 @@ const RES_SCROLL_TRACK_RECT := Rect2(294.0, 96.0, 12.0, 238.0)
 const RES_SCROLL_DOWN_RECT := Rect2(294.0, 336.0, 12.0, 16.0)
 
 const BLD_EMPEROR_RECT := Rect2(258.0, 7.0, 24.0, 24.0)
+const BLD_PRIMES_RECT := Rect2(176.0, 7.0, 78.0, 24.0)       # castle: opens the bounty board
+const PRIME_Y: float = 46.0
+const PRIME_H: float = 104.0
+const BLD_REPAS_RECT := Rect2(18.0, 320.0, 138.0, 32.0)      # inn
+const BLD_MERCENAIRE_RECT := Rect2(164.0, 320.0, 138.0, 32.0)
 const BLD_SERVICE_BTN_RECT := Rect2(194.0, 146.0, 108.0, 26.0)
 const BLD_CRAFT_ROWS: int = 8
 const BLD_CRAFT_LIST_Y: float = 138.0
@@ -119,6 +124,7 @@ var win_pos: Array[Vector2] = []
 var scroll_res: int = 0
 var scroll_castle_res: int = 0
 var scroll_craft: int = 0
+var primes_ouvertes: bool = false   # the castle window shows the bounty board
 var _craft_batiment: int = 0   # the building scroll_craft belongs to (instance id)
 var scroll_skills: int = 0
 var scroll_constructions: int = 0
@@ -322,6 +328,18 @@ static func _bld_shop_btn_rect(j: int) -> Rect2:
 	var xs: Array[float] = [202.0, 230.0, 258.0]
 	var ws: Array[float] = [26.0, 26.0, 31.0]
 	return Rect2(xs[j], 145.5, ws[j], 21.0)
+
+
+static func _bld_cuir_btn_rect(j: int) -> Rect2:
+	return Rect2(210.0 + 45.0 * float(j), 284.0, 42.0, 22.0)
+
+
+static func _prime_carte_rect(k: int) -> Rect2:
+	return Rect2(10.0, PRIME_Y + PRIME_H * float(k), 300.0, PRIME_H - 6.0)
+
+
+static func _prime_btn_rect(k: int) -> Rect2:
+	return Rect2(196.0, PRIME_Y + PRIME_H * float(k) + 66.0, 106.0, 24.0)
 
 
 static func _bld_craft_obj_icon_rect(row: int) -> Rect2:
@@ -779,6 +797,20 @@ func _click_win_building(lp: Vector2, btn: int, ctrl: bool, shift: bool, p: Vend
 				if gauche or droit:
 					ij.bouton_empereur()
 				return
+			if _a_des_primes(p):
+				if BLD_PRIMES_RECT.has_point(lp):
+					if gauche:
+						primes_ouvertes = not primes_ouvertes
+					return
+				if primes_ouvertes and lp.y >= 38.0:
+					for k in range(sim.fiefs[p.fief_id].primes.size()):
+						if gauche and _prime_btn_rect(k).has_point(lp) and Primes.gagnee(p, sim.fiefs[p.fief_id].primes[k]):
+							sim.cmd_perso_encaisser_prime(p.id, k)
+							return
+					if gauche:
+						_live_drag_win_idx = 0
+						_live_drag_offset = lp
+					return
 			for j in range(3):
 				if _bld_castle_repair_rect(j).has_point(lp):
 					if gauche:
@@ -834,6 +866,18 @@ func _click_win_building(lp: Vector2, btn: int, ctrl: bool, shift: bool, p: Vend
 						ij.bouton_stock_maison_prendre(j)
 					else:
 						ij.bouton_acheter_maison(j)
+				return
+	if Auberge.est_auberge(h.building_type) and h.built and gauche:
+		if BLD_REPAS_RECT.has_point(lp):
+			sim.cmd_perso_manger_auberge(p.id, h.id)
+			return
+		if BLD_MERCENAIRE_RECT.has_point(lp):
+			sim.cmd_perso_engager(p.id, h.id)
+			return
+	if Chasse.est_cabane(h.building_type) and h.built and gauche:
+		for j in range(2):
+			if _bld_cuir_btn_rect(j).has_point(lp):
+				sim.cmd_perso_prendre_cuir(p.id, h.id, 1.0 if j == 0 else Chasse.MAX_CUIR)
 				return
 	if h.service_type > 0 and h.built and h.max_stock > 0.0:
 		if BLD_SERVICE_BTN_RECT.has_point(lp):
@@ -1358,6 +1402,16 @@ func _hover_win_building(lp: Vector2, p: VendettaCharacter) -> String:
 					GameDB.tr_fen("BoutonDevenirEmpereurSuffixe", " (Entrée)"),
 					prefix, pr, GameDB.tr_ui("EtiquetteArgent", "argent"),
 				]
+			if _a_des_primes(p):
+				if BLD_PRIMES_RECT.has_point(lp):
+					_bld_hover_part = "primes"
+					return "Bounty board: small jobs paid in gold" if GameDB.lang_idx == 1 else "Tableau de primes : petites missions payées"
+				if primes_ouvertes and lp.y >= 38.0:
+					for k in range(sim.fiefs[p.fief_id].primes.size()):
+						if _prime_btn_rect(k).has_point(lp):
+							_bld_hover_part = "prime"
+							_bld_hover_row = k
+					return ""
 			for j in range(3):
 				if _bld_castle_repair_rect(j).has_point(lp):
 					_bld_hover_part = "repair"
@@ -1399,6 +1453,24 @@ func _hover_win_building(lp: Vector2, p: VendettaCharacter) -> String:
 					if p.in_own_house:
 						return GameDB.tr_fen("BoutonTransferStockMaison%dEtiquette" % (j + 1), "Récupérer stock")
 					return info_bulle_commerce(int(GameDB.buildings[h.building_type].get("crafted_resource", -1)), j, true, p)
+		if Auberge.est_auberge(h.building_type) and h.built:
+			var ang: bool = GameDB.lang_idx == 1
+			if BLD_REPAS_RECT.has_point(lp):
+				_bld_hover_part = "repas"
+				return ("One meal at the table: blows 15 % stronger and\n15 % better taken for 4 minutes, and well fed" if ang \
+					else "Un repas à table : coups 15 % plus forts et\nmieux encaissés pendant 4 minutes, et bien nourri") \
+					+ (("\n&" + ("No meal ready" if ang else "Aucun plat prêt")) if h.get_stock() < 1.0 else "")
+			if BLD_MERCENAIRE_RECT.has_point(lp):
+				_bld_hover_part = "mercenaire"
+				var non: String = Auberge.refus(sim, p)
+				return ("A mercenary armed for the age of the village.\nThey follow you and fight until they fall" if ang \
+					else "Un mercenaire armé selon l'époque du village.\nIl vous suit et se bat jusqu'à sa mort") + ("\n&" + non if non != "" else "")
+		if Chasse.est_cabane(h.building_type) and h.built:
+			for j in range(2):
+				if _bld_cuir_btn_rect(j).has_point(lp):
+					_bld_hover_part = "cuir"
+					_bld_hover_col = j
+					return ""
 		if h.service_type > 0 and h.max_stock > 0.0 and BLD_SERVICE_BTN_RECT.has_point(lp):
 			_bld_hover_part = "service"
 			var sd: Dictionary = GameDB.services[h.service_type]
@@ -1904,6 +1976,8 @@ func _draw_win_building(canvas: CanvasItem, font: Font, wp: Vector2, p: Vendetta
 	var is_trade: bool = in_castle or (h != null and h.is_market)
 	var bd: Dictionary = GameDB.buildings[h.building_type] if h != null and h.building_type >= 0 and h.building_type < GameDB.buildings.size() else {}
 	var title: String = GameDB.tr_iface("TitreFenetreAchat", "Acheter") if is_trade else str(bd.get("name", ""))
+	if primes_ouvertes and _a_des_primes(p):
+		title = "Bounty board" if en else "Tableau de primes"
 	var is_live_drag: bool = _live_drag_win_idx == 0
 
 	# 1. Outer dark-slate & gold frame with soft drop shadow
@@ -1914,7 +1988,7 @@ func _draw_win_building(canvas: CanvasItem, font: Font, wp: Vector2, p: Vendetta
 	var header_bg: Color = Color(0.10, 0.11, 0.17, 0.92) if (is_live_drag or _bld_hover_part == "header") else Color(0.06, 0.07, 0.11, 0.85)
 	_boite(canvas, Rect2(wp + Vector2(1.0, 1.0), Vector2(WIN_W - 2.0, 37.0)), header_bg, Color.TRANSPARENT, 5)
 	canvas.draw_line(wp + Vector2(8.0, 38.0), wp + Vector2(WIN_W - 8.0, 38.0), Color(ThemeFactory.COL_GOLD_DIM, 0.55), 1.0)
-	var title_max_w: float = 238.0 if in_castle else (178.0 if (h != null and not h.built) else 264.0)
+	var title_max_w: float = (158.0 if _a_des_primes(p) else 238.0) if in_castle else (178.0 if (h != null and not h.built) else 264.0)
 	_texte_ombre(canvas, font, wp + Vector2(12.0, 24.0), title, HORIZONTAL_ALIGNMENT_LEFT, title_max_w, 13, ThemeFactory.COL_GOLD)
 	_draw_modern_close_btn(canvas, Rect2(wp + _btn_close_pos(0), Vector2(24.0, 24.0)), _bld_hover_part == "close")
 
@@ -1930,6 +2004,14 @@ func _draw_win_building(canvas: CanvasItem, font: Font, wp: Vector2, p: Vendetta
 			_boite(canvas, emp_r, Color(0.26, 0.20, 0.10, 0.96) if emp_lit else Color(0.09, 0.10, 0.15, 0.92), ThemeFactory.COL_GOLD if emp_lit else Color(ThemeFactory.COL_GOLD_DIM, 0.65), 4)
 			if _tex_action != null:
 				canvas.draw_texture_rect_region(_tex_action, Rect2(emp_r.position + Vector2(3.0, 3.0), Vector2(18.0, 18.0)), Rect2(10.0 * 24.0, 0.0 if (can_emp or f.emperor_id >= 0) else 24.0, 24.0, 24.0))
+
+			if _a_des_primes(p):
+				var pretes: bool = f.primes.any(func(b: Dictionary) -> bool: return Primes.gagnee(p, b))
+				_bouton(canvas, font, Rect2(wp + BLD_PRIMES_RECT.position, BLD_PRIMES_RECT.size), "Bounties" if en else "Primes",
+					pretes or primes_ouvertes, _bld_hover_part == "primes")
+				if primes_ouvertes:
+					_draw_primes(canvas, font, wp, p, f)
+					return
 
 		# Top HP & castle repair bar
 		_boite(canvas, Rect2(wp + Vector2(10.0, 43.0), Vector2(300.0, 26.0)), Color(0.06, 0.07, 0.11, 0.78), Color(ThemeFactory.COL_GOLD_DIM, 0.35), 4)
@@ -2078,7 +2160,17 @@ func _draw_win_building(canvas: CanvasItem, font: Font, wp: Vector2, p: Vendetta
 		var rec_r := Rect2(wp + Vector2(18.0, 276.0), Vector2(284.0, 38.0))
 		_boite(canvas, rec_r, Color(0.04, 0.05, 0.08, 0.90), Color(ThemeFactory.COL_GOLD_DIM, 0.35), 4)
 		var mats: Array = Alliages.matieres(r_fab)
-		if mats.size() > 1:   # "icon x2 + icon x1 -> name"
+		if Chasse.est_cabane(h.building_type):   # its second stock
+			var plein: bool = h.built and p.alive and h.stock_cuir >= 1.0
+			var nom_cuir: String = "%s : %d / %d" % [str(GameDB.resources[Faune.CUIR].get("name", "")), int(h.stock_cuir), int(Chasse.MAX_CUIR)]
+			if not p.in_own_house:
+				nom_cuir += "  (%d)" % Chasse.prix_cuir(p)
+			_draw_inv_item_icon(canvas, composer.get_resource_icon(Faune.CUIR), Rect2(rec_r.position + Vector2(8.0, 9.0), Vector2(20.0, 20.0)))
+			_texte_ombre(canvas, font, rec_r.position + Vector2(34.0, 23.0), nom_cuir, HORIZONTAL_ALIGNMENT_LEFT, 152.0, 10, ThemeFactory.COL_TEXT if plein else ThemeFactory.COL_TEXT_DIM)
+			for j in range(2):
+				var cr_rel: Rect2 = _bld_cuir_btn_rect(j)
+				_bouton(canvas, font, Rect2(wp + cr_rel.position, cr_rel.size), ["1", "MAX"][j], plein, _bld_hover_part == "cuir" and _bld_hover_col == j)
+		elif mats.size() > 1:   # "icon x2 + icon x1 -> name"
 			var mx: float = 6.0
 			for mat: Array in mats:
 				var peu: bool = p.get_resource(mat[0]) < mat[1]
@@ -2102,7 +2194,15 @@ func _draw_win_building(canvas: CanvasItem, font: Font, wp: Vector2, p: Vendetta
 			if r_fab >= 0:
 				_draw_inv_item_icon(canvas, composer.get_resource_icon(r_fab), Rect2(rec_r.position + Vector2(8.0, 9.0), Vector2(20.0, 20.0)))
 			_texte_ombre(canvas, font, rec_r.position + Vector2(34.0, 23.0), "Self-producing" if en else "Production autonome", HORIZONTAL_ALIGNMENT_LEFT, 240.0, 10, Color(0.68, 0.90, 0.52))
-		if r_fab >= 0:
+		if Auberge.est_auberge(h.building_type):
+			var prix_r: int = Auberge.prix_repas(p, h)
+			_bouton(canvas, font, Rect2(wp + BLD_REPAS_RECT.position, BLD_REPAS_RECT.size),
+				("Eat a meal" if en else "Manger un repas") + ("\n%d %s" % [prix_r, "gold" if en else "or"] if prix_r > 0 else ""),
+				h.built and p.alive and h.stock >= 1.0 and p.gold >= prix_r, _bld_hover_part == "repas")
+			_bouton(canvas, font, Rect2(wp + BLD_MERCENAIRE_RECT.position, BLD_MERCENAIRE_RECT.size),
+				("Hire a mercenary" if en else "Engager un mercenaire") + "\n%d %s" % [Auberge.prix_mercenaire(sim, p), "gold" if en else "or"],
+				h.built and p.alive and Auberge.refus(sim, p) == "", _bld_hover_part == "mercenaire")
+		elif r_fab >= 0:
 			var base_sell: int = int(r_dic.get("sell_price", 1))
 			_texte_ombre(canvas, font, wp + Vector2(18.0, 336.0), "%s : %d" % [("Base price" if en else "Prix de base"), base_sell], HORIZONTAL_ALIGNMENT_LEFT, 280.0, 10, ThemeFactory.COL_TEXT_DIM)
 
@@ -2246,6 +2346,59 @@ func _draw_win_building(canvas: CanvasItem, font: Font, wp: Vector2, p: Vendetta
 			_texte_ombre(canvas, font, wp + Vector2(18.0, 344.0), "%s : %d / %d" % [("House storage" if en else "Stock maison"), used_hs, h.house_inventory.size()], HORIZONTAL_ALIGNMENT_LEFT, 280.0, 10, ThemeFactory.COL_TEXT_DIM)
 
 
+## A small button with one or two lines
+func _bouton(canvas: CanvasItem, font: Font, r: Rect2, texte: String, actif: bool, survol: bool) -> void:
+	_boite(canvas, r, Color(0.28, 0.21, 0.10, 0.96) if survol else (Color(0.18, 0.13, 0.06, 0.92) if actif else Color(0.08, 0.09, 0.14, 0.88)),
+		ThemeFactory.COL_GOLD if survol else (Color(0.84, 0.66, 0.28, 0.78) if actif else Color(0.28, 0.30, 0.38, 0.65)), 4)
+	var lignes: PackedStringArray = texte.split("\n")
+	for i in range(lignes.size()):
+		_texte_ombre(canvas, font, r.position + Vector2(2.0, r.size.y * 0.5 + 4.0 + 13.0 * (i - (lignes.size() - 1) * 0.5)), lignes[i],
+			HORIZONTAL_ALIGNMENT_CENTER, r.size.x - 4.0, 10, (Color(1.0, 0.94, 0.74) if i == 0 else Color(0.96, 0.84, 0.44)) if actif else Color(0.50, 0.52, 0.56))
+
+
+## The bounty board hangs in the player's own castle, in the worlds with events
+func _a_des_primes(p: VendettaCharacter) -> bool:
+	return p.in_own_castle and not sim.evenement.is_empty() and not sim.fiefs[p.fief_id].primes.is_empty()
+
+
+func _draw_primes(canvas: CanvasItem, font: Font, wp: Vector2, p: VendettaCharacter, f: Fief) -> void:
+	var en: bool = GameDB.lang_idx == 1
+	for k in range(f.primes.size()):
+		var b: Dictionary = f.primes[k]
+		var r := Rect2(wp + _prime_carte_rect(k).position, _prime_carte_rect(k).size)
+		var prete: bool = Primes.gagnee(p, b)
+		_boite(canvas, r, Color(0.06, 0.07, 0.11, 0.78), ThemeFactory.COL_GOLD if prete else Color(ThemeFactory.COL_GOLD_DIM, 0.40), 5)
+		if b["g"] == "":
+			var reste: int = ceili(float(b["t"] - sim.duree_partie) / maxf(1.0, sim.speed_hz))
+			_texte_ombre(canvas, font, r.position + Vector2(10.0, 52.0), ("New bounty in %d s" if en else "Nouvelle prime dans %d s") % maxi(0, reste),
+				HORIZONTAL_ALIGNMENT_CENTER, 280.0, 11, ThemeFactory.COL_TEXT_DIM)
+			continue
+		var fait: int = Primes.fait(p, b)
+		_draw_icone_prime(canvas, b, Rect2(r.position + Vector2(8.0, 8.0), Vector2(36.0, 36.0)))
+		_texte_ombre(canvas, font, r.position + Vector2(54.0, 24.0), Primes.texte(b), HORIZONTAL_ALIGNMENT_LEFT, 240.0, 12, ThemeFactory.COL_TEXT)
+		var barre := Rect2(r.position + Vector2(54.0, 34.0), Vector2(190.0, 5.0))
+		_boite(canvas, barre, Color(0.03, 0.03, 0.05, 0.90), Color.TRANSPARENT, 2)
+		if fait > 0:
+			_boite(canvas, Rect2(barre.position, Vector2(barre.size.x * fait / b["n"], barre.size.y)), Color(0.55, 0.78, 0.40) if prete else Color(0.92, 0.74, 0.30), Color.TRANSPARENT, 2)
+		_texte_ombre(canvas, font, r.position + Vector2(250.0, 41.0), "%d / %d" % [fait, b["n"]], HORIZONTAL_ALIGNMENT_RIGHT, 42.0, 10, ThemeFactory.COL_TEXT)
+		if _tex_gold != null:
+			_draw_inv_item_icon(canvas, _tex_gold, Rect2(r.position + Vector2(12.0, 70.0), Vector2(16.0, 16.0)))
+		_texte_ombre(canvas, font, r.position + Vector2(34.0, 83.0), "%d %s" % [b["or"], "gold" if en else "or"], HORIZONTAL_ALIGNMENT_LEFT, 140.0, 12, Color(0.96, 0.84, 0.44))
+		var br: Rect2 = _prime_btn_rect(k)
+		_bouton(canvas, font, Rect2(wp + br.position, br.size), ("Deliver" if en else "Livrer") if b["g"] == Primes.LIVRER else ("Collect" if en else "Encaisser"),
+			prete, prete and _bld_hover_part == "prime" and _bld_hover_row == k)
+
+
+func _draw_icone_prime(canvas: CanvasItem, b: Dictionary, r: Rect2) -> void:
+	_boite(canvas, r, Color(0.04, 0.05, 0.08, 0.92), Color(ThemeFactory.COL_GOLD_DIM, 0.65), 4)
+	if b["g"] == Primes.LIVRER:
+		_draw_inv_item_icon(canvas, composer.get_resource_icon(b["c"]), r.grow(-5.0))
+	elif Primes.CHASSES.has(b["g"]) and FauneRendu.feuille() != null:
+		canvas.draw_texture_rect_region(FauneRendu.feuille(), r.grow(-2.0), Rect2((int(b["c"]) * 3 + 1) * 48.0, 48.0, 48.0, 48.0))
+	else:   # crossed swords
+		_draw_inv_item_icon(canvas, composer.get_item_icon(13), r.grow(-5.0))
+
+
 ## What eating a resource gives, without the zeros (herbs: +0.5 Vie, beer:
 ## +2 Moral); "" when it gives nothing
 static func gains_ressource(rd: Dictionary) -> String:
@@ -2259,6 +2412,8 @@ static func gains_ressource(rd: Dictionary) -> String:
 	if nourri > 0.0:
 		parts.append(("\nWell fed for %d s: energy comes back,\nattack and defense recharge faster" if GameDB.lang_idx == 1 \
 			else "\nBien nourri %d s : l'énergie remonte,\nattaque et défense se rechargent plus vite") % int(nourri))
+	if is_same(rd, VB.res(Auberge.REPAS)):
+		parts.append("\nBlows 15 % stronger and better taken" if GameDB.lang_idx == 1 else "\nCoups 15 % plus forts et mieux encaissés")
 	return ("\n" + " ".join(parts)) if not parts.is_empty() else ""
 
 
@@ -3338,7 +3493,7 @@ static func _constr_res_rect(i: int) -> Rect2:
 static func _constr_res_liste() -> Array[int]:
 	var l: Array[int] = []
 	for i in range(GameDB.resources.size()):
-		if i != Peche.POISSON_FUME and (Alliages.actifs or not Alliages.est_materiau(i)) and l.size() < CONSTR_RES_COLS * 2:
+		if i != Peche.POISSON_FUME and (Alliages.actifs or not Alliages.hors_echange(i)) and l.size() < CONSTR_RES_COLS * 2:
 			l.append(i)
 	return l
 
@@ -3357,6 +3512,8 @@ static func _constr_res_sous(lp: Vector2) -> int:
 ## count: wood is in nearly every price and would match everything
 static func batiment_lie_a_ressource(bd: Dictionary, ri: int) -> bool:
 	var cr: int = int(bd.get("crafted_resource", -1))
+	if str(bd.get("id", "")) == Chasse.CABANE:
+		return ri == Faune.VIANDE or ri == Faune.CUIR
 	if cr == ri:
 		return true
 	if cr >= 0 and cr < GameDB.resources.size() and Alliages.matieres(cr).any(func(m: Array) -> bool: return m[0] == ri):
@@ -3429,7 +3586,7 @@ func _constructions_list(p: VendettaCharacter) -> Array[int]:
 	for bi in GameDB.buildings_sorted:
 		if bi < 0 or bi >= GameDB.buildings.size():
 			continue
-		if (Peche.est_pecherie(bi) and not Peche.il_y_en_a(sim)) or (Alliages.est_atelier(bi) and not Alliages.actifs):
+		if (Peche.est_pecherie(bi) and not Peche.il_y_en_a(sim)) or (Alliages.est_atelier(bi) and not Alliages.actifs) or (Chasse.est_cabane(bi) and not Chasse.possible(sim)):
 			continue
 		var bd: Dictionary = GameDB.buildings[bi]
 		match constructions_filter:

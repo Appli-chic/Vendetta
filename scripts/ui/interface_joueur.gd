@@ -514,6 +514,10 @@ func info_bulle_terrain(curseur: int, cible: int, sur_interface: bool = false) -
 			for te in c.temp_effects:
 				var oi9: int = int(te["obj_idx"])
 				t9 += nl + "&(" + str(VB.of(oi9, "effect_name_f" if c.female else "effect_name_m", "")) + ")"
+			if Faune.est_loup(sim, c) and p.alive:
+				var non: String = Faune.refus(sim, p, c)
+				t9 += nl + ("Ctrl+click: tame it (%d meat)" if GameDB.lang_idx == 1 else "Ctrl+clic : l'apprivoiser (%d viandes)") % Faune.VIANDES_LOUP
+				t9 += nl + "&" + non if non != "" else ""
 			return t9
 		10:
 			var h10: VendettaBuilding = sim.houses[cible]

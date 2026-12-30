@@ -1,0 +1,34 @@
+#IA officielle. Un villageois qui cuisine de la viande, du pain et de la bière.
+Equiper_0
+
+Age_1
+#Un villageois qui cuisine de la viande, du pain et de la bière.
+ChangerMode_1
+Batiment_AUBERGE
+Travailler
+
+Age_2
+#Un villageois qui cuisine de la viande, du pain et de la bière.
+ChangerMode_1
+Batiment_AUBERGE
+Travailler
+
+Age_3
+#Un villageois qui cuisine de la viande, du pain et de la bière.
+ChangerMode_1
+Batiment_AUBERGE
+Travailler
+
+Age_4
+#Un villageois qui cuisine de la viande, du pain et de la bière.
+ChangerMode_1
+Batiment_AUBERGE
+Travailler
+
+Age_5
+#Un villageois qui cuisine de la viande, du pain et de la bière.
+ChangerMode_1
+Batiment_AUBERGE
+Travailler
+
+#Fin

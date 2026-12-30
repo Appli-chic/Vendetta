@@ -1,0 +1,44 @@
+#IA officielle. Un villageois qui chasse les lapins et les cerfs, et vend leur viande et leur cuir.
+Equiper_0
+
+Age_1
+#Un villageois qui chasse les lapins et les cerfs, et vend leur viande et leur cuir.
+ChangerMode_1
+GagnerArgent_CHASSE=76
+Objet_51=1
+Batiment_CHASSE
+Travailler
+
+Age_2
+#Un villageois qui chasse les lapins et les cerfs, et vend leur viande et leur cuir.
+ChangerMode_1
+GagnerArgent_CHASSE=76
+Objet_51=1
+Batiment_CHASSE
+Travailler
+
+Age_3
+#Un villageois qui chasse les lapins et les cerfs, et vend leur viande et leur cuir.
+ChangerMode_1
+GagnerArgent_CHASSE=76
+Objet_51=1
+Batiment_CHASSE
+Travailler
+
+Age_4
+#Un villageois qui chasse les lapins et les cerfs, et vend leur viande et leur cuir.
+ChangerMode_1
+GagnerArgent_CHASSE=76
+Objet_51=1
+Batiment_CHASSE
+Travailler
+
+Age_5
+#Un villageois qui chasse les lapins et les cerfs, et vend leur viande et leur cuir.
+ChangerMode_1
+GagnerArgent_CHASSE=76
+Objet_51=1
+Batiment_CHASSE
+Travailler
+
+#Fin

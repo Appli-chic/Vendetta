@@ -162,6 +162,7 @@ static func actualiser(S: GameSimulation) -> void:
 		return
 	Iles.actualiser(S)
 	Faune.actualiser(S)
+	Primes.actualiser(S)
 	var type: String = en_cours(S)
 	if type == "":
 		if S.duree_partie >= int(S.evenement["prochain"]) and not (_kraken_attendu(S) and declencher(S, KRAKEN)) and not declencher(S, _tirer(S)):
@@ -272,7 +273,7 @@ static func _annoncer(S: GameSimulation, cle: String) -> void:
 
 ## [title, text] of an announcement
 static func textes(annonce: Dictionary) -> Array[String]:
-	var t: Array = TEXTES.get(str(annonce.get("cle", "")), Saisons.TEXTES.get(str(annonce.get("cle", "")), Peche.TEXTES.get(str(annonce.get("cle", "")), [["", ""], ["", ""]])))[1 if GameDB.lang_idx == 1 else 0]
+	var t: Array = TEXTES.get(str(annonce.get("cle", "")), Saisons.TEXTES.get(str(annonce.get("cle", "")), Peche.TEXTES.get(str(annonce.get("cle", "")), Primes.TEXTES.get(str(annonce.get("cle", "")), [["", ""], ["", ""]]))))[1 if GameDB.lang_idx == 1 else 0]
 	var texte: String = t[1]
 	return [str(t[0]), texte % str(annonce.get("nom", "")) if texte.contains("%s") else texte]
 

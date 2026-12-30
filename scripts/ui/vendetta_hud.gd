@@ -221,7 +221,7 @@ func _lister_constructions() -> void:
 	depl_peche = Peche.il_y_en_a(sim)
 	_build_list = [-1]
 	for bi in GameDB.buildings_sorted:
-		if bool(GameDB.buildings[bi].get("playable", true)) and (not Peche.est_pecherie(bi) or Peche.il_y_en_a(sim)) and (Alliages.actifs or not Alliages.est_atelier(bi)):
+		if bool(GameDB.buildings[bi].get("playable", true)) and (not Peche.est_pecherie(bi) or Peche.il_y_en_a(sim)) and (Alliages.actifs or not Alliages.est_atelier(bi)) and (not Chasse.est_cabane(bi) or Chasse.possible(sim)):
 			_build_list.append(bi)
 
 
@@ -1109,10 +1109,13 @@ func _draw_status_bars_and_action(font: Font, p: VendettaCharacter) -> void:
 
 	var nourri: float = Peche.bien_nourri(sim, p)
 	if nourri > 0.0 and p.alive and ij.affiche("BarresStatut"):
+		var repas: float = Auberge.repas(sim, p)   # of the inn: well fed, and stronger
 		var txt: String = ("Well fed  %d s" if GameDB.lang_idx == 1 else "Bien nourri  %d s") % ceili(nourri)
+		if repas > 0.0:
+			txt = ("Good meal, strength +15 %%  %d s" if GameDB.lang_idx == 1 else "Bon repas, force +15 %%  %d s") % ceili(repas)
 		var rn := Rect2(2.0, by0 - 28.0, font.get_string_size(txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 11).x + 32.0, 20.0)
 		_boite(rn, Color(ThemeFactory.COL_PANEL, 0.78), Color(ThemeFactory.COL_GOLD_DIM, 0.85), 5)
-		_draw_fitted_icon(composer.get_resource_icon(Peche.POISSON_FUME), Rect2(rn.position + Vector2(5.0, 2.0), Vector2(16.0, 16.0)), Color.WHITE)
+		_draw_fitted_icon(composer.get_resource_icon(Auberge.REPAS if repas > 0.0 else Peche.POISSON_FUME), Rect2(rn.position + Vector2(5.0, 2.0), Vector2(16.0, 16.0)), Color.WHITE)
 		_texte_ombre(font, rn.position + Vector2(25.0, 14.0), txt, HORIZONTAL_ALIGNMENT_LEFT, 200, 11, Color(1.0, 0.94, 0.72))
 
 	if ij.affiche("Action"):
@@ -1163,7 +1166,7 @@ static func etat_travail_carte(p_sim: GameSimulation, p: VendettaCharacter) -> D
 		var carry_full: bool = carry_cur >= carry_max
 		var storing: bool = p.in_own_house and h.max_stock > 0.0 and carry_full and h.get_stock() < h.max_stock
 		var inputs: Array = []
-		for mat: Array in Alliages.matieres(r):
+		for mat: Array in ([] if Chasse.est_cabane(h.building_type) else Alliages.matieres(r)):
 			var mp: int = mat[0]
 			var qmp: float = mat[1]
 			var mp_cur: float = p.get_ressource(mp)

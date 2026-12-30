@@ -139,6 +139,11 @@ const C_ENVOYER_COMMENTAIRE: int = 80
 const C_HOSTILE: int = 82
 const C_DEVENIR_EMPEREUR: int = 83
 const C_ATTAQUER_ALLIES: int = 84
+# Not in VB
+const C_AUBERGE_MANGER: int = 90
+const C_AUBERGE_ENGAGER: int = 91
+const C_CHASSE_CUIR: int = 92
+const C_PRIME: int = 93
 
 # ------------------------------------------------------------ static configuration
 static var _cfg_loaded: bool = false
@@ -802,6 +807,15 @@ func _executer_commande(i: int) -> bool:
 		C_HOSTILE: combat.perso_hostile(p)
 		C_DEVENIR_EMPEREUR: f_own.empereur_changer(idx, true)
 		C_ATTAQUER_ALLIES: p.attaquer_allies(true)
+		C_AUBERGE_MANGER, C_AUBERGE_ENGAGER, C_CHASSE_CUIR:
+			var hb: VendettaBuilding = _at(houses, _n(v1))
+			if hb == null:
+				return false
+			match c:
+				C_AUBERGE_MANGER: Auberge.manger(self, p, hb)
+				C_AUBERGE_ENGAGER: Auberge.engager(self, p, hb)
+				C_CHASSE_CUIR: Chasse.prendre_cuir(self, p, hb, _f(v2))
+		C_PRIME: Primes.encaisser(self, p, _n(v1))
 	return true
 
 
@@ -815,6 +829,10 @@ func cmd_perso_attaquer_perso(i: int, cible: int) -> void: ajouter_commande(C_AT
 func cmd_perso_attaquer_maison(i: int, cible: int) -> void: ajouter_commande(C_ATTAQUER_MAISON, i, cible)
 func cmd_perso_attaquer_chateau(i: int, cible: int) -> void: ajouter_commande(C_ATTAQUER_CHATEAU, i, cible)
 func cmd_perso_aller_tresor(i: int, cible: int) -> void: ajouter_commande(C_ALLER_TRESOR, i, cible)
+func cmd_perso_manger_auberge(i: int, maison: int) -> void: ajouter_commande(C_AUBERGE_MANGER, i, maison)
+func cmd_perso_engager(i: int, maison: int) -> void: ajouter_commande(C_AUBERGE_ENGAGER, i, maison)
+func cmd_perso_prendre_cuir(i: int, maison: int, q: float) -> void: ajouter_commande(C_CHASSE_CUIR, i, maison, q)
+func cmd_perso_encaisser_prime(i: int, place: int) -> void: ajouter_commande(C_PRIME, i, place)
 func cmd_perso_aller_donner(i: int, cible: int) -> void: ajouter_commande(C_ALLER_DONNER, i, cible)
 func cmd_perso_aller_vendre(i: int, fief: int, marche: bool) -> void: ajouter_commande(C_ALLER_VENDRE, i, fief, marche)
 func cmd_perso_aller_maison(i: int, maison: int, reparer: bool) -> void: ajouter_commande(C_ALLER_MAISON, i, maison, reparer)
@@ -1780,7 +1798,7 @@ func setup_custom_world(cfg: Node) -> void:
 		f.init(i)
 		f.age = int(_cfg(cfg, "starting_age", 0))
 		for r in range(GameDB.resources.size()):
-			if int(VB.res(r).get("age", 0)) <= f.age and not Alliages.est_materiau(r):
+			if int(VB.res(r).get("age", 0)) <= f.age and not Alliages.hors_echange(r):
 				f.set_ressource(r, float(rd.get("castle_res", 0.0)))
 	for p in characters:
 		perso_charger_ressources_depart(p)
@@ -2031,6 +2049,8 @@ func _commencer_fin(cfg, monde_ou_bataille: bool, bataille: bool) -> void:
 	Peche.recruter(self)
 	if monde_ou_bataille and not bataille:
 		Alliages.recruter(self)
+		Chasse.recruter(self)
+		Auberge.recruter(self)
 	_charger_heros(cfg)
 	for i in range(nombre_joueurs):
 		characters[nopersos[i]].is_ai = false
@@ -2257,6 +2277,9 @@ func type_curseur(mx: int, my: int, ctrl: bool = false, armee_selectionnee: bool
 			7:
 				if ctrl and houses[cible].hp < houses[cible].max_hp:
 					t = 4
+			9:
+				if ctrl and Faune.est_loup(self, characters[cible]):
+					t = 14   # holds out meat to it
 	else:
 		if p.has_selection():
 			t = 0

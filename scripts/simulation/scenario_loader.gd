@@ -386,7 +386,7 @@ static func _prop_perso(sim, ai: AIController, i: int, mini_: int, prop: String,
 				var ep: int = sim.fiefs[p.fief_id].age
 				var bt: int = sim.houses[i].building_type
 				for j in range(GameDB.resources.size()):
-					if Alliages.est_materiau(j) or (Peche.est_poisson(j) and not Peche.il_y_en_a(sim)):
+					if Alliages.hors_echange(j) or (Peche.est_poisson(j) and not Peche.il_y_en_a(sim)):
 						continue
 					var mp: int = ai._bat_mp(bt)
 					var rj: Dictionary = VB.res(j)

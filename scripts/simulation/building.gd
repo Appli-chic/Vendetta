@@ -27,6 +27,7 @@ var max_hp: int = 0                  # MaxVie
 var gold: float = 0.0                # Argent
 var stock: float = 0.0               # Stock
 var max_stock: float = 0.0           # MaxStock
+var stock_cuir: float = 0.0          # not in VB: the leather of a hunter's cabin (Chasse)
 var crafted_object_stock: Array[float] = [0.0]  # StockObjets
 var house_inventory: Array[int] = [] # ObjetsInventaire (-1 = empty)
 var is_shop: bool = false            # Magasin
@@ -70,6 +71,7 @@ func creer(px: int, py: int, batiment: int, indice_perso: int) -> void:
 		x = px
 		y = py
 		set_type_batiment(batiment)
+		stock_cuir = 0.0
 		can_shoot = bool(bd.get("can_shoot", false))
 		built = false
 		par_ia = false
@@ -399,7 +401,7 @@ func to_dict() -> Dictionary:
 		"stock": stock, "max_stock": max_stock, "gold": gold, "can_shoot": can_shoot,
 		"crafted_object_stock": crafted_object_stock.duplicate(),
 		"house_inventory": house_inventory.duplicate(),
-		"anim_frame": anim_frame, "eteinte": eteinte, "par_ia": par_ia,
+		"anim_frame": anim_frame, "eteinte": eteinte, "par_ia": par_ia, "stock_cuir": stock_cuir,
 	}
 
 
@@ -422,6 +424,7 @@ func from_dict(d: Dictionary) -> void:
 	anim_frame = int(d.get("anim_frame", 0))
 	eteinte = bool(d.get("eteinte", false))
 	par_ia = bool(d.get("par_ia", false))
+	stock_cuir = float(d.get("stock_cuir", 0.0))
 	var cs: Array = d.get("crafted_object_stock", [])
 	if not cs.is_empty():
 		crafted_object_stock.resize(cs.size())
