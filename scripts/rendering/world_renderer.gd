@@ -53,6 +53,9 @@ var _tornade_tex: Texture2D            # TORNADE_ETAPES frames in a row
 var _givre_tex: Texture2D              # 4 frames 96 px wide: the shard (towards the right), the ball
 var _astres_tex: Texture2D             # 96x192 each, pointing down: 2 frames of the meteor, 2 of the star
 var _pieges_tex: Texture2D             # 96 px each: the traps as Alliages numbers them, set, then closed
+var _embarques: Dictionary = {}        # instance id -> {"k": 0 (on foot) to 1 (in the boat), "pied", "sens": the boat}
+var _delta: float = 0.0
+const DUREE_EMBARQUER: float = 0.4     # s
 var _vie_eau: VieEau                  # animals, jetties and boats, null without the MZ terrain
 var _poissons_tex: Texture2D           # a school of fish, POISSONS_ETAPES frames in a row
 const POISSONS_ETAPES: int = 32       # of 64 px, drawn over 32 world px
@@ -240,6 +243,7 @@ func bind_simulation(p_sim: GameSimulation) -> void:
 	_gen_precedentes.clear()
 	_pv_vus.clear()
 	_flashs.clear()
+	_embarques.clear()
 	interp_alpha = 1.0
 	_bake_terrain_chunks()
 	_vie_eau = VieEau.creer(sim.world) if _terrain_mz != null and sim != null else null
@@ -558,6 +562,7 @@ func _process(delta: float) -> void:
 		camera.position = _clamp_cam_pos(camera.position)
 
 	_temps += delta
+	_delta = delta
 	_suivre_neige()
 	_suivre_flashs(delta)
 	queue_redraw()
@@ -1196,16 +1201,40 @@ func _draw_character_entity(c: VendettaCharacter, player: VendettaCharacter, _fo
 		pos += Vector2(sin(Time.get_ticks_msec() * 0.012) * 5.0 * leve, -leve * Sorts.HAUTEUR)
 	var feet := Vector2(pos.x + float(c.width) * 0.5, pos.y + float(c.height) - 3.0)
 
+	# The VB test of the terrain is half a cell off: it put people in the water on
+	# the grass. Here they sink little by little as they leave the bank
 	var water_clip: int = 0
+	var fond: float = 0.0
+	var barque: bool = false
 	if not c.effective_flying() and c.alive:
-		var w_off: Vector2i = sim.world.water_offset_at(c.x + float(c.width) * 0.5, c.y + float(c.height) - 6.0)
-		water_clip = w_off.y
-	var barque: bool = water_clip > 0 and _vie_eau != null and leve <= 0.0 and sim.world.barques().en_barque(sim, c)
-	if barque:
-		var houle: float = sin(_temps * 2.1 + c.id) * 0.7   # the boat rocks, whoever is in it with it
-		feet.y += houle
-		pos.y += houle - VieEau.ASSISE
-		water_clip = 0
+		var barques: Barques = sim.world.barques()
+		fond = barques.immersion(feet, float(c.width) * 0.33)
+		if fond > 0.0:
+			var lac: int = barques.lac_de(sim, c)
+			barque = _vie_eau != null and leve <= 0.0 and lac > 0 and barques.en_barque(sim, c, feet)
+			if lac > 0 and barques.dans_lac(feet, lac):
+				fond = minf(fond, 0.35)   # the owner of a boat wades to it, never swims there
+			water_clip = roundi(fond * float(GameDB.terrains[WorldMap.T_EAU].get("offset_y", 0)))
+	# Getting in and out takes a moment: the boat fades in under who climbs into it;
+	# left behind, it stays on the water and fades out
+	var monte: float = 0.0
+	var bateau: Dictionary = _embarques.get(c.get_instance_id(), {})
+	if barque or not bateau.is_empty():
+		monte = move_toward(float(bateau.get("k", 0.0)), 1.0 if barque else 0.0, _delta / DUREE_EMBARQUER)
+		if barque:
+			var houle: float = sin(_temps * 2.1 + c.id) * 0.7 * monte   # the boat rocks, whoever is in it with it
+			feet.y += houle
+			pos.y += houle
+			bateau = {"pied": feet, "sens": c.facing}
+		bateau["k"] = monte
+		if monte > 0.0:
+			_embarques[c.get_instance_id()] = bateau
+		else:
+			_embarques.erase(c.get_instance_id())
+		var doux: float = smoothstep(0.0, 1.0, monte)
+		pos.y -= VieEau.ASSISE * doux
+		if barque:
+			water_clip = roundi(water_clip * (1.0 - doux))
 
 	# Soft ground shadow (not for ghosts, projectiles, or feet in the water);
 	# a flying creature's shadow stays on the ground below it, smaller
@@ -1236,8 +1265,9 @@ func _draw_character_entity(c: VendettaCharacter, player: VendettaCharacter, _fo
 		_anneau(centre_anneau, 11.0 + large, ecrase, Color(1.0, 0.2, 0.2, 0.9))
 	if barque:
 		var avant: Vector2 = _pos_precedentes.get(c.get_instance_id(), Vector2(c.x, c.y))
-		_vie_eau.dessiner_sillage(self, c, feet, _temps, avant.distance_to(Vector2(c.x, c.y)) > 0.5)
-		_vie_eau.dessiner_barque(self, c, feet, false)
+		_vie_eau.dessiner_sillage(self, c, feet, _temps, avant.distance_to(Vector2(c.x, c.y)) > 0.5, monte)
+	if monte > 0.0 and _vie_eau != null:
+		_vie_eau.dessiner_barque(self, int(bateau["sens"]), bateau["pied"], false, monte)
 
 	var alpha: float = 1.0 if c.alive else 0.45
 	var teinte := Color.WHITE
@@ -1256,12 +1286,12 @@ func _draw_character_entity(c: VendettaCharacter, player: VendettaCharacter, _fo
 	elif not RepairesMZ.dessiner(self, repaire, c, pos, alpha, water_clip, teinte):
 		composer.draw_character(self, c, pos, alpha, water_clip, teinte * RepairesMZ.TEINTE)
 	if barque:
-		_vie_eau.dessiner_barque(self, c, feet, true)
-		pos.y += VieEau.ASSISE
+		_vie_eau.dessiner_barque(self, c.facing, feet, true, monte)
+	pos.y += VieEau.ASSISE * smoothstep(0.0, 1.0, monte)
 	if leve > 0.0:
 		_dessiner_tornade(pied_tornade, 58.0, leve * 0.4)
 	if dans_eau:
-		_remous(c, Vector2(feet.x, pos.y + float(c.height - water_clip)))
+		_remous(c, Vector2(feet.x, pos.y + float(c.height - water_clip)), fond)
 
 	# 3 compact bars BELOW character when < max (HP green/red, Attack red, Defense blue)
 	if c.alive and not c.is_projectile:
@@ -1290,19 +1320,19 @@ func _anneau(centre: Vector2, rayon: float, ecrase: float, col: Color) -> void:
 
 ## Ripples where a character meets the water: a light line at the waterline
 ## and rings spreading out and fading (wider, more of them while it moves)
-func _remous(c: VendettaCharacter, centre: Vector2) -> void:
+func _remous(c: VendettaCharacter, centre: Vector2, force: float = 1.0) -> void:
 	var t: float = float(Time.get_ticks_msec()) / 1000.0 + float(c.id) * 0.37
 	var bouge: bool = not c.is_idle()
 	var demi: float = float(c.width) * 0.38
 	draw_set_transform(centre, 0.0, Vector2(1.0, 0.4))
 	# the line where the body enters the water
-	draw_arc(Vector2.ZERO, demi, 0.0, TAU, 28, Color(0.85, 0.95, 1.0, 0.55), 2.0, true)
+	draw_arc(Vector2.ZERO, demi, 0.0, TAU, 28, Color(0.85, 0.95, 1.0, 0.55 * force), 2.0, true)
 	var n: int = 3 if bouge else 2
 	var periode: float = 0.9 if bouge else 1.6
 	for i in range(n):
 		var k: float = fmod(t / periode + float(i) / float(n), 1.0)
-		var r: float = demi + k * (10.0 if bouge else 6.0)
-		draw_arc(Vector2.ZERO, r, 0.0, TAU, 32, Color(0.8, 0.92, 1.0, 0.45 * (1.0 - k)), 1.6, true)
+		var r: float = demi + k * (10.0 if bouge else 6.0) * force
+		draw_arc(Vector2.ZERO, r, 0.0, TAU, 32, Color(0.8, 0.92, 1.0, 0.45 * (1.0 - k) * force), 1.6, true)
 	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 
 

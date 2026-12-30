@@ -36,6 +36,7 @@ var tex: Texture2D
 var spots: Array[Dictionary] = []      # {"pos", "rayon", "espece", "de"}
 var _monde: WorldMap
 var _planches: Array = []              # [texture, region] of the boards: jetty going up or down, then sideways
+var _amarrees: Dictionary = {}         # house id -> [how visible its moored boat is, when it was last drawn]
 var _pontons: Dictionary = {}          # house id -> Barques.rive, and "cle": where the hut stood
 
 
@@ -287,15 +288,19 @@ func dessiner_pontons(ci: CanvasItem, S: GameSimulation, vue: Rect2, t: float, n
 			ci.draw_rect(r.grow(-1.0), Color(0.93, 0.96, 1.0, 0.7 * neige))
 		# the boat, unless its owner is out in it
 		var maitre: VendettaCharacter = S.characters[h.id] if h.id >= 0 and h.id < S.characters.size() else null
-		if maitre == null or not _monde.barques().en_barque(S, maitre):
-			var cote := Vector2(Barques.cote(p["dir"]))
+		var la: float = 0.0 if maitre != null and _monde.barques().en_barque(S, maitre) else 1.0
+		var vu: Array = _amarrees.get(h.id, [la, t])
+		la = move_toward(vu[0], la, (t - vu[1]) / 0.6)
+		_amarrees[h.id] = [la, t]
+		if la > 0.0:
+			var cote := Vector2(p["cote"])
 			var b: Vector2 = bord + dir * (2.1 if dir.x == 0.0 else 2.9) * tw + cote * (17.0 if dir.x == 0.0 else 15.0) + Vector2(0.0, sin(t * 1.6 + h.id) * 0.7)
-			_image(ci, BARQUE_BOUT if dir.x == 0.0 else BARQUE_COTE, b, TAILLE_BARQUE, Color.WHITE)
+			_image(ci, BARQUE_BOUT if dir.x == 0.0 else BARQUE_COTE, b, TAILLE_BARQUE, Color(1.0, 1.0, 1.0, la))
 
 
 ## The water round a boat: it laps against the hull; when the boat goes, a wake
 ## opens behind it and small waves run along its sides
-func dessiner_sillage(ci: CanvasItem, c: VendettaCharacter, pied: Vector2, t: float, avance: bool) -> void:
+func dessiner_sillage(ci: CanvasItem, c: VendettaCharacter, pied: Vector2, t: float, avance: bool, force: float) -> void:
 	var de_cote: bool = c.facing == 2 or c.facing == 4
 	var coque := Vector2(17.0, 6.5) if de_cote else Vector2(9.5, 12.0)   # half sizes at the waterline
 	var centre: Vector2 = pied + Vector2(0.0, 0.5 if de_cote else -1.0)
@@ -307,7 +312,7 @@ func dessiner_sillage(ci: CanvasItem, c: VendettaCharacter, pied: Vector2, t: fl
 		# broken arcs that slide slowly round the hull, not a full circle
 		for m in range(3):
 			var a: float = m * TAU / 3.0 + i * 0.9 + sin(t * 0.5 + i) * 0.4
-			ci.draw_arc(Vector2.ZERO, e.x, a, a + 1.35, 12, Color(0.8, 0.93, 1.0, 0.5 * (1.0 - k)), 1.3, true)
+			ci.draw_arc(Vector2.ZERO, e.x, a, a + 1.35, 12, Color(0.8, 0.93, 1.0, 0.5 * (1.0 - k) * force), 1.3, true)
 	ci.draw_set_transform(Vector2.ZERO)
 	if not avance:
 		return
@@ -318,11 +323,11 @@ func dessiner_sillage(ci: CanvasItem, c: VendettaCharacter, pied: Vector2, t: fl
 		var k: float = fmod(t * 1.3 + i / 5.0, 1.0)
 		for sens in [-1.0, 1.0]:
 			var q: Vector2 = poupe - cap * (2.0 + k * 24.0) + travers * sens * (3.0 + k * 9.0)
-			ci.draw_line(q, q - cap * 5.0 + travers * sens * 2.0, Color(0.88, 0.96, 1.0, 0.6 * (1.0 - k)), 1.5, true)
+			ci.draw_line(q, q - cap * 5.0 + travers * sens * 2.0, Color(0.88, 0.96, 1.0, 0.6 * (1.0 - k) * force), 1.5, true)
 
 
 ## `devant`: only its near side, over the character
-func dessiner_barque(ci: CanvasItem, c: VendettaCharacter, pied: Vector2, devant: bool) -> void:
-	var de_cote: bool = c.facing == 2 or c.facing == 4
+func dessiner_barque(ci: CanvasItem, sens: int, pied: Vector2, devant: bool, alpha: float) -> void:
+	var de_cote: bool = sens == 2 or sens == 4
 	var k: int = (BARQUE_COTE if de_cote else BARQUE_BOUT) + (1 if devant else 0)
-	_image(ci, k, pied + Vector2(0.0, -5.0 if de_cote else -6.0), TAILLE_BARQUE, Color.WHITE, c.facing == 4)
+	_image(ci, k, pied + Vector2(0.0, -5.0 if de_cote else -6.0), TAILLE_BARQUE, Color(1.0, 1.0, 1.0, alpha), sens == 4)

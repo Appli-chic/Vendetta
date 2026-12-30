@@ -1176,6 +1176,12 @@ func _verifier_vie_eau(sim: GameSimulation) -> void:
 	_assert(pas.call(45, 30) == a_pied and pecheur.temp_effects.is_empty(), "A boat goes faster than a swimmer, and keeps dry")
 	_assert(not dans.call(8, 25) and pas.call(8, 25) == a_la_nage, "...but not in another lake")
 	_assert(not dans.call(25, 40), "...nor on land")
+	var B: Barques = W.barques()
+	var bord := Vector2(38 * W.tile_w, 32 * W.tile_h)   # the lake starts there, on the right
+	_assert(B.immersion(bord - Vector2(1, 0), 8.0) == 0.0 and B.immersion(bord + Vector2(6, 0), 8.0) == 0.0, "Dry on the grass and on the bank")
+	var peu: float = B.immersion(bord + Vector2(20, 0), 8.0)
+	_assert(peu > 0.0 and peu < 1.0 and B.immersion(bord + Vector2(40, 0), 8.0) == 1.0, "Deeper and deeper away from it (%.2f)" % peu)
+	_assert(not B.en_barque(sim, pecheur, bord + Vector2(12, 0)) and B.en_barque(sim, pecheur, bord + Vector2(26, 0)), "No boat against the bank")
 	pecheur.joueur = 1
 	_assert(dans.call(45, 30) and not dans.call(8, 25), "The same for a hero")
 	hutte.built = false

@@ -10,6 +10,10 @@ extends RefCounted
 const COEF: float = 1.0            # speed in a boat, x that on the plain (swimming: 0.5, Terrain.ini)
 const PORTEE: int = 14             # cells from the hut to its shore, at most
 const LONGUEUR_PONTON: int = 3     # cells over the water
+const COTES: Dictionary = {        # way of the jetty -> sides where a boat can be tied
+	Vector2i.UP: [Vector2i.RIGHT, Vector2i.LEFT], Vector2i.DOWN: [Vector2i.RIGHT, Vector2i.LEFT],
+	Vector2i.LEFT: [Vector2i.DOWN], Vector2i.RIGHT: [Vector2i.DOWN],
+}
 
 var lacs: PackedInt32Array         # per cell: which water it belongs to (cells that touch), 0 on the land
 var _monde: WeakRef                # the map owns this object
@@ -62,13 +66,55 @@ func lac_de(S: GameSimulation, c: VendettaCharacter) -> int:
 	return lac_de_hutte(h)
 
 
-## On the water, in its boat (display)
-func en_barque(S: GameSimulation, c: VendettaCharacter) -> bool:
+## On the water, in its boat (display). Near the bank there is no room for one:
+## the whole hull has to be on the water. pied: where the feet are drawn
+func en_barque(S: GameSimulation, c: VendettaCharacter, pied: Vector2 = Vector2.INF) -> bool:
 	if not c.alive or not c.is_visible():
 		return false
 	var lac: int = lac_de(S, c)
-	var W: WorldMap = S.world
-	return lac > 0 and _lac(int((c.x + c.width * 0.5) / W.tile_w), int((c.y + c.height - 6.0) / W.tile_h)) == lac
+	if lac == 0:
+		return false
+	if pied == Vector2.INF:
+		pied = Vector2(c.x + c.width * 0.5, c.y + c.height - 3.0)
+	return dans_lac(pied, lac) and _place(pied)
+
+
+func dans_lac(p: Vector2, lac: int) -> bool:
+	var W: WorldMap = _monde.get_ref()
+	return lac > 0 and _lac(floori(p.x / W.tile_w), floori(p.y / W.tile_h)) == lac
+
+
+const COQUE := Rect2(-21.0, -15.0, 42.0, 28.0)   # px round the feet: the hull, whichever way it points, and the bank
+
+func _place(p: Vector2) -> bool:
+	var W: WorldMap = _monde.get_ref()
+	var r := Rect2(p + COQUE.position, COQUE.size)
+	for y in range(maxi(0, floori(r.position.y / W.tile_h)), mini(W.height - 1, floori(r.end.y / W.tile_h)) + 1):
+		for x in range(maxi(0, floori(r.position.x / W.tile_w)), mini(W.width - 1, floori(r.end.x / W.tile_w)) + 1):
+			if _lac(x, y) == 0:
+				return false
+	return true
+
+
+const BERGE: float = 5.0           # px: the bank drawn on the edge of the water cells
+const PENTE: float = 13.0          # px from there to where one is in up to the neck
+
+## How deep somebody stands there, for the display: 0 on the land and at the very
+## edge, 1 away from it. demi: half the width of the body, which must not sink in the grass
+func immersion(p: Vector2, demi: float) -> float:
+	var W: WorldMap = _monde.get_ref()
+	var cx: int = floori(p.x / W.tile_w)
+	var cy: int = floori(p.y / W.tile_h)
+	if _lac(cx, cy) == 0:
+		return 0.0
+	var d: float = BERGE + PENTE
+	for y in range(maxi(0, cy - 2), mini(W.height - 1, cy + 2) + 1):
+		for x in range(maxi(0, cx - 2), mini(W.width - 1, cx + 2) + 1):
+			if _lac(x, y) == 0:
+				var ex: float = maxf(x * W.tile_w - p.x, p.x - (x + 1) * W.tile_w) - demi
+				var ey: float = maxf(y * W.tile_h - p.y, p.y - (y + 1) * W.tile_h)
+				d = minf(d, Vector2(maxf(ex, 0.0), maxf(ey, 0.0)).length())
+	return clampf((d - BERGE) / PENTE, 0.0, 1.0)
 
 
 func lac_de_hutte(h: VendettaBuilding) -> int:
@@ -80,14 +126,15 @@ func lac_de_hutte(h: VendettaBuilding) -> int:
 
 # ================================================================ jetties
 ## The shore cell nearest to the hut from which a jetty can go straight out,
-## with room for a boat on one side: {"x", "y", "dir", "lac"}. No such place:
+## with room for a boat on one side: {"x", "y", "dir", "cote" (the
+## side of the boat), "lac"}. No such place:
 ## "dir" is zero, and "lac" the nearest water (0: none).
 ## prises: cells of other jetties to keep away from; dans: only this lake (0: any)
 func rive(h: VendettaBuilding, prises: Array = [], dans: int = 0) -> Dictionary:
 	var W: WorldMap = _monde.get_ref()
 	var cx: int = int((h.x + h.width * 0.5) / W.tile_w)
 	var cy: int = int((h.y + h.height * 0.5) / W.tile_h)
-	var mieux: Dictionary = {"x": 0, "y": 0, "dir": Vector2i.ZERO, "lac": 0}
+	var mieux: Dictionary = {"x": 0, "y": 0, "dir": Vector2i.ZERO, "cote": Vector2i.ZERO, "lac": 0}
 	var d_min: float = INF
 	var d_eau: float = INF
 	for y in range(maxi(0, cy - PORTEE), mini(W.height, cy + PORTEE + 1)):
@@ -101,20 +148,20 @@ func rive(h: VendettaBuilding, prises: Array = [], dans: int = 0) -> Dictionary:
 			if ecart >= d_min or prises.any(func(q: Vector2) -> bool: return q.distance_to(Vector2(x, y)) < 4.0):
 				continue
 			for d: Vector2i in [Vector2i.UP, Vector2i.DOWN, Vector2i.LEFT, Vector2i.RIGHT]:
-				var c: Vector2i = cote(d)
 				var lac: int = _lac(x + d.x, y + d.y)
-				var libre: bool = lac > 0 and (dans == 0 or lac == dans)
-				for k in range(2, LONGUEUR_PONTON + 2):   # one more cell: a boat lying sideways goes past the end
-					libre = libre and _lac(x + d.x * k, y + d.y * k) > 0 and _lac(x + d.x * k + c.x, y + d.y * k + c.y) > 0
-					if d.x != 0:   # and its hull hangs lower
-						libre = libre and _lac(x + d.x * k, y + 2) > 0
-				if libre:
-					d_min = ecart
-					mieux = {"x": x, "y": y, "dir": d, "lac": lac}
+				if lac == 0 or (dans > 0 and lac != dans):
+					continue
+				for c: Vector2i in COTES[d]:
+					var libre: bool = true
+					for k in range(1, LONGUEUR_PONTON + 2):   # one more cell: a boat lying sideways goes past the end
+						libre = libre and _lac(x + d.x * k, y + d.y * k) > 0
+						for l in [1, 2]:   # the hull takes more than a cell
+							if k > 1 or d.x == 0:
+								libre = libre and _lac(x + d.x * k + c.x * l, y + d.y * k + c.y * l) > 0
+					if libre:
+						d_min = ecart
+						mieux = {"x": x, "y": y, "dir": d, "cote": c, "lac": lac}
+						break
+				if d_min == ecart:
 					break
 	return mieux
-
-
-## Which side of the jetty the boat is tied to
-static func cote(dir: Vector2i) -> Vector2i:
-	return Vector2i.DOWN if dir.x != 0 else Vector2i.RIGHT
