@@ -119,7 +119,7 @@ static func encaisser(S: GameSimulation, p: VendettaCharacter, place: int) -> vo
 		f.set_ressource(b["c"], f.get_ressource(b["c"]) + b["n"])
 	p.set_argent(p.get_argent() + b["or"])
 	f.primes[place] = {"g": "", "c": -1, "n": 0, "f": 0, "or": 0, "t": S.duree_partie + EvenementsMonde._ticks(S, PAUSE)}
-	S.sfx_requested.emit("055-Right01.wav")
+	S.son_pour(p, "055-Right01.wav")
 
 
 # ================================================================ the jobs
@@ -132,7 +132,7 @@ static func tuer(S: GameSimulation, att: VendettaCharacter, def: VendettaCharact
 	var espece: int = S.fiefs[def.fief_id].animaux
 	for b: Dictionary in S.fiefs[att.fief_id].primes:
 		if CHASSES.has(b["g"]) and int(b["c"]) == espece:
-			_avancer(S, b)
+			_avancer(S, b, att.fief_id)
 
 
 ## A lair has fallen: bounty of the kingdoms with a player nearby
@@ -143,15 +143,15 @@ static func repaire_tombe(S: GameSimulation, centre: Vector2) -> void:
 			fiefs.append(p.fief_id)
 			for b: Dictionary in S.fiefs[p.fief_id].primes:
 				if b["g"] == REPAIRE:
-					_avancer(S, b)
+					_avancer(S, b, p.fief_id)
 
 
-static func _avancer(S: GameSimulation, b: Dictionary) -> void:
+static func _avancer(S: GameSimulation, b: Dictionary, fief: int) -> void:
 	if int(b["f"]) >= int(b["n"]):
 		return
 	b["f"] = int(b["f"]) + 1
 	if b["f"] >= int(b["n"]):
-		S.evenement_annonce.emit({"cle": "prime", "nom": texte(b)})
+		S.evenement_annonce.emit({"cle": "prime", "nom": texte(b), "fief": fief})
 
 
 ## From a save: JSON made every number a float

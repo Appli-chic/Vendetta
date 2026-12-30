@@ -31,6 +31,7 @@ const RESEAU_CLIENT: int = 2
 var mode_reseau: int = RESEAU_LOCAL
 ## Host: what the clients replay this tick (effects, floating texts, signals)
 var evenements_reseau: Array = []
+var son_personnel: bool = false   # `son_pour` is playing: not for the others
 ## The friends' heroes in this world (names), kept in the world save: loaded
 ## without them, those heroes play as AI until their player joins
 var heros_distants: Array[String] = []
@@ -148,6 +149,7 @@ const C_MARCHE_VENDRE: int = 94
 const C_MARCHE_ACHETER: int = 95
 const C_MARCHE_OBJET: int = 96
 const C_CONSEIL: int = 97
+const C_SERVICE_AUTO: int = 98
 
 # ------------------------------------------------------------ static configuration
 static var _cfg_loaded: bool = false
@@ -375,6 +377,16 @@ func get_player() -> VendettaCharacter:
 		return null
 	var p = _at(characters, nopersos[0] if not nopersos.is_empty() else 0)
 	return p if p != null else characters[0]
+
+
+## A sound for this player only (they have bought or won something)
+func son_pour(p: VendettaCharacter, fichier: String) -> void:
+	if mode_reseau == RESEAU_HOTE and p.id != no_perso:
+		evenements_reseau.append(["son", p.id, fichier])
+		return
+	son_personnel = true
+	sfx_requested.emit(fichier)
+	son_personnel = false
 
 
 func emit_log(msg: String) -> void:
@@ -825,6 +837,7 @@ func _executer_commande(i: int) -> bool:
 		C_MARCHE_ACHETER: MarcheNeutre.acheter(self, p, _n(v1), _f(v2))
 		C_MARCHE_OBJET: MarcheNeutre.acheter_objet(self, p, _n(v1))
 		C_CONSEIL: Strategie.repondre(self, p, bool(v1))
+		C_SERVICE_AUTO: p.auto_service = _b(v1)
 	return true
 
 
@@ -845,6 +858,7 @@ func cmd_perso_marche_vendre(i: int, ressource: int) -> void: ajouter_commande(C
 func cmd_perso_marche_acheter(i: int, ressource: int, quantite: float) -> void: ajouter_commande(C_MARCHE_ACHETER, i, ressource, quantite)
 func cmd_perso_marche_objet(i: int, place: int) -> void: ajouter_commande(C_MARCHE_OBJET, i, place)
 func cmd_perso_conseil(i: int, oui: bool) -> void: ajouter_commande(C_CONSEIL, i, oui)
+func cmd_perso_service_auto(i: int, oui: bool) -> void: ajouter_commande(C_SERVICE_AUTO, i, oui)
 func cmd_perso_encaisser_prime(i: int, place: int) -> void: ajouter_commande(C_PRIME, i, place)
 func cmd_perso_aller_donner(i: int, cible: int) -> void: ajouter_commande(C_ALLER_DONNER, i, cible)
 func cmd_perso_aller_vendre(i: int, fief: int, marche: bool) -> void: ajouter_commande(C_ALLER_VENDRE, i, fief, marche)

@@ -314,7 +314,8 @@ func actionner_boutons_infos(index: int) -> void:
 		if index == 6 and not fenetres_visibles[6]:
 			scrolling_auto = true
 	elif index == BOUTON_INFO_PAUSE:
-		sim.paused = not sim.paused
+		if sim.mode_reseau != GameSimulation.RESEAU_CLIENT:   # the host's to decide
+			sim.paused = not sim.paused
 	elif index == BOUTON_INFO_OBJECTIFS:
 		fenetres_visibles[7] = not boutons_infos[8]
 		nouveaux_objectifs = false
@@ -776,7 +777,10 @@ func bouton_service(clic_gauche: bool, clic_droit: bool) -> void:
 	if clic_gauche and m.service_utilisable(p):
 		sim.cmd_perso_utiliser_service(p.id, m.id)
 	elif clic_droit:
-		p.auto_service = not p.auto_service
+		if sim.mode_reseau == GameSimulation.RESEAU_CLIENT:
+			sim.cmd_perso_service_auto(p.id, not p.auto_service)
+		else:
+			p.auto_service = not p.auto_service
 
 
 # ================================================================ skills window (3)
@@ -1294,7 +1298,9 @@ func dialogue_valider() -> void:
 	var message: String = dialogue_texte1 + dialogue_texte2
 	if message != "":
 		var bas: String = message.to_lower()
-		if bas.left(7) == "_heure=":
+		if sim.mode_reseau == GameSimulation.RESEAU_CLIENT and (bas.left(7) == "_heure=" or bas == "_test"):
+			pass   # they write into the world, which is the host's
+		elif bas.left(7) == "_heure=":
 			var v: String = message.substr(7)
 			if v.strip_edges().is_valid_float():
 				sim.heures = VB.clng(v.strip_edges().to_float())

@@ -107,7 +107,7 @@ static func pecher_tresor(S: GameSimulation, p: VendettaCharacter) -> void:
 	p.set_argent(p.get_argent() + montant)
 	_dire(p, "A treasure! +%d gold" if GameDB.lang_idx == 1 else "Un trésor ! +%d or", montant)
 	S.evenement_annonce.emit({"cle": "tresor_englouti", "nom": p.name})
-	S.sfx_requested.emit("055-Right01.wav")
+	S.son_pour(p, "055-Right01.wav")
 
 
 static func _dire(p: VendettaCharacter, texte: String, n: int) -> void:

@@ -593,6 +593,48 @@ func _test_reseau() -> void:
 					ecarts.append("%s[%d].%s" % [nom, i, k])
 	_assert(ecarts.is_empty(), "After 80 ticks the replica matches the host (%s)" % ", ".join(ecarts.slice(0, 8)))
 	_assert(cs.characters[heros_client].x == hs.characters[heros_client].x, "The client sees its hero where the host has it")
+	# what the interface of a client may not write by itself
+	var echange := func() -> void:
+		VB.sim = hs
+		hs.ajouter_commandes_reseau(bytes_to_var(var_to_bytes(envoyes)))
+		envoyes.clear()
+		hs.step_tick()
+		cl.appliquer(bytes_to_var(var_to_bytes(hote.delta())))
+	envoyes.clear()
+	var ij := InterfaceJoueur.new()
+	ij.sim = cs
+	ij.actionner_boutons_infos(InterfaceJoueur.BOUTON_INFO_PAUSE)
+	_assert(not cs.paused and envoyes.is_empty(), "The pause belongs to the host")
+	var or_avant: float = cs.get_player().gold
+	var heure_avant: int = cs.heures
+	for triche in ["_test", "_heure=3"]:
+		ij.dialogue_texte1 = triche
+		ij.dialogue_texte2 = ""
+		ij.dialogue_valider()
+	_assert(cs.get_player().gold == or_avant and cs.heures == heure_avant, "A client writes nothing into the world by itself")
+	cs.cmd_perso_service_auto(heros_client, true)
+	echange.call()
+	_assert(hs.characters[heros_client].auto_service and cs.get_player().auto_service, "The automatic service is an order")
+	hs.temp_en_cours = 3
+	echange.call()
+	_assert(cs.temp_en_cours == 3, "The client has the host's part of the day")
+	# a purchase is heard by who makes it
+	var entendus: Array = []
+	cs.sfx_requested.connect(func(_f: String) -> void: entendus.append("client"))
+	hs.sfx_requested.connect(func(_f: String) -> void: entendus.append("host"))
+	hs.son_pour(hs.characters[heros_client], "055-Right01.wav")
+	echange.call()
+	_assert(entendus == ["client"], "The friend alone hears their purchase (%s)" % str(entendus))
+	hs.son_pour(hs.characters[hs.no_perso], "055-Right01.wav")
+	echange.call()
+	_assert(entendus == ["client", "host"], "...the host alone theirs (%s)" % str(entendus))
+	# a friend who comes back: their hero is played, not in "mode auto"
+	hs.heros_distants.append(hs.characters[heros_client].name)
+	hs.characters[heros_client].is_ai = false
+	VB.sim = hs
+	var retour := Replication.Client.new(GameSimulation.new())
+	retour.initialiser(bytes_to_var(var_to_bytes(hote.complet())), heros_client)
+	_assert(not retour.sim.get_player().is_ai, "A friend joining plays their hero at once")
 	VB.sim = vb_avant
 
 

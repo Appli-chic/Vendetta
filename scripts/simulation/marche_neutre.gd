@@ -104,7 +104,7 @@ static func acheter_objet(S: GameSimulation, p: VendettaCharacter, place: int) -
 static func _payer(S: GameSimulation, p: VendettaCharacter, or_: int) -> void:
 	p.set_argent(p.get_argent() + or_)
 	S.ajouter_degat(p.x + p.width / 2.0, p.y, absi(or_), 2)
-	S.sfx_requested.emit("055-Right01.wav")
+	S.son_pour(p, "055-Right01.wav")
 
 
 # ================================================================ course

@@ -120,7 +120,7 @@ static func engager(S: GameSimulation, p: VendettaCharacter, h: VendettaBuilding
 		m.objet_equiper(o, false)
 	m.name = GameDB.get_random_name(m.female)
 	_en_forme(m)
-	S.sfx_requested.emit("055-Right01.wav")
+	S.son_pour(p, "055-Right01.wav")
 
 
 ## Somebody who follows `chef` until death. force, vie: x the abilities of the chief

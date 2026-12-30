@@ -379,4 +379,4 @@ static func apprivoiser(S: GameSimulation, p: VendettaCharacter, q: VendettaChar
 	ami.ai_eat = false   # soldiers gather herbs to heal
 	ami.name = ("%s's wolf" if GameDB.lang_idx == 1 else "Loup de %s") % p.name
 	S.ajouter_texte(ami.x + ami.width / 2.0, ami.y - 14, "Tamed!" if GameDB.lang_idx == 1 else "Apprivoisé !")
-	S.sfx_requested.emit("055-Right01.wav")
+	S.son_pour(p, "055-Right01.wav")

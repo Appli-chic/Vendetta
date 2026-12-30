@@ -14,7 +14,7 @@ const LISTES: Array[String] = ["fiefs", "castles", "houses", "characters", "reso
 
 ## Simulation fields the clients mirror (not the per-player ones: no_perso,
 ## nopersos, victoire, interfaces stay local)
-const SCALAIRES: Array[String] = ["duree_partie", "temp_vitesse", "heures", "minutes", "chrono", "chrono_label",
+const SCALAIRES: Array[String] = ["duree_partie", "temp_vitesse", "heures", "minutes", "temp_en_cours", "chrono", "chrono_label",
 	"paused", "speed_hz", "campagne", "victory_standard", "defeat_standard", "regles", "age_speed_coef",
 	"difficulty", "objectives", "stats", "evenement", "pieges", "chutes"]
 
@@ -66,7 +66,9 @@ class Hote:
 		# each replayed signal has one argument
 		for nom in SIGNAUX:
 			var n: String = nom
-			sim.connect(n, func(v) -> void: sim.evenements_reseau.append(["sig", n, [v]]))
+			sim.connect(n, func(v) -> void:
+				if not sim.son_personnel:
+					sim.evenements_reseau.append(["sig", n, [v]]))
 
 	## The whole world, for a client that joins (from_save_dict on its side);
 	## the next delta builds on it
@@ -144,6 +146,9 @@ class Client:
 			for e in d.get(nom, []):
 				l.append((e as Dictionary).duplicate(true))
 			_complets[nom] = l
+		# from_save_dict hands the friends' heroes to the AI: here they are played
+		for i in range(sim.characters.size()):
+			sim.characters[i].is_ai = bool(d["characters"][i].get("is_ai", true))
 		_appliquer_scalaires(d.get("scalaires", {}))
 		no_perso = heros
 		_definir_joueur()
@@ -221,6 +226,9 @@ class Client:
 				sim.activer_effet(int(ev[1]), float(ev[2]), float(ev[3]), int(ev[4]), int(ev[5]), bool(ev[6]))
 			"txt":
 				sim.floating_texts.append((ev[1] as Dictionary).duplicate())
+			"son":   # one player's own: a purchase, a reward
+				if int(ev[1]) == no_perso:
+					sim.sfx_requested.emit(str(ev[2]))
 			"sig":
 				var args: Array = [str(ev[1])]
 				args.append_array(ev[2])
