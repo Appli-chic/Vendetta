@@ -275,7 +275,7 @@ func comportement_ia_persos(i: int, simple: bool = false) -> void:
 			pass
 		elif Raids.ia_membre(S, p):
 			pass
-		elif p.choose_ai:
+		elif p.choose_ai or p.ia_par_defaut() != "":
 			if not Nuit.ia(S, p):
 				comportement_ia2(i, simple)
 		else:
@@ -1768,7 +1768,19 @@ func comportement_ia2(i: int, simple: bool = false) -> void:
 		ia_recuperation_carac(i)
 	if p.is_in_combat() or p.action in [2, 3, 102, 205, 500, 600]:
 		return
-	ia_vente_surplus_objets(i)
+	# A hero on its race's IA: nobody chose this trade, it must not cost the
+	# player the objects, nor the house unless this IA built it
+	var heros: bool = p.ia_par_defaut() != ""
+	var garde: bool = heros and h.is_visible() and not h.par_ia
+	if not heros:
+		ia_vente_surplus_objets(i)
+	if garde and batiment_a_construire[i] >= 0 and batiment_a_construire[i] != h.building_type:
+		batiment_a_construire[i] = -1
+		ressource_a_fabriquer[i] = -1
+		objet_a_fabriquer[i] = -1
+		ia_chercher_matieres_premiere(i)
+		ia_travail(i)
+		return
 	var t: int = h.building_type
 	if h.is_visible() and h.hp < h.max_hp:
 		ia_rentrer_maison(i)
@@ -1781,6 +1793,7 @@ func comportement_ia2(i: int, simple: bool = false) -> void:
 					_y2 = r[2]
 					if r[0]:
 						h.creer(_x2, _y2, batiment_a_construire[i], i)
+						h.par_ia = heros
 		else:
 			for j in range(VB.n_res()):
 				if p.get_ressource(j) < _bat_prix_res(batiment_a_construire[i], j):
@@ -1828,6 +1841,8 @@ func comportement_ia2(i: int, simple: bool = false) -> void:
 									p.objet_ramasser_maison(j, h)
 									objet_a_fabriquer[i] = -1
 								break
+					elif garde:
+						objet_a_fabriquer[i] = -1
 					elif _ia_changer_maison(i):
 						h.demolir(p)
 						comportement_ia2(i)
@@ -1854,10 +1869,13 @@ func _ia2_etapes(i: int) -> void:
 	var p: VendettaCharacter = _p(i)
 	var h: VendettaBuilding = _h(i)
 	var numero_ia: int = charger_ia(IA_EMPEREUR) if p.emperor else p.ai_number
+	if p.ia_par_defaut() != "":
+		numero_ia = charger_ia(p.ia_par_defaut())
 	var scr: AIScript = AIScript.get_ia(numero_ia)
 	if scr == null:
 		return
 	var ep: int = _f(p.fief_id).age
+	var garde: bool = p.ia_par_defaut() != "" and h.is_visible() and not h.par_ia   # the player's own house stays
 	for j in range(scr.nombre_etapes(ep)):
 		var st: Dictionary = scr.etape(ep, j)
 		var val: int = int(st["value"])
@@ -1868,7 +1886,7 @@ func _ia2_etapes(i: int) -> void:
 					_ia2_chercher_matieres_premiere(i, val, qty)
 					return
 			1:
-				if h.building_type != val:
+				if h.building_type != val and not garde:
 					if batiment_a_construire[i] != val:
 						_ia2_choisir_maison(i, val)
 						return
@@ -1879,7 +1897,7 @@ func _ia2_etapes(i: int) -> void:
 			3:
 				if h.is_visible():
 					if _c(p.fief_id).is_visible() or _marches(p.fief_id).size() > 0:
-						if scr.batiment_defini(ep):
+						if scr.batiment_defini(ep) or garde:
 							ia_chercher_matieres_premiere(i)
 							ia_travail(i)
 						else:
@@ -1949,7 +1967,7 @@ func _ia2_etapes(i: int) -> void:
 					13: p.equip_level = 2
 			8:
 				if p.get_argent() < qty:
-					if h.is_visible() and h.building_type == val:
+					if h.is_visible() and (h.building_type == val or garde):
 						if _c(p.fief_id).is_visible() or _marches(p.fief_id).size() > 0:
 							ia_travail(i)
 						else:

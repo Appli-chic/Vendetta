@@ -21,6 +21,7 @@ var built: bool = false              # Construit
 var under_construction: bool = false # EnConstruction
 var hp: float = 0.0                  # Vie
 var hp_regen_pool: float = 0.0       # RecuperationVie
+var par_ia: bool = false             # not in VB: built by the "mode auto" of a hero, which may replace it
 var eteinte: bool = false            # not in VB: the rain put its fire out (Saisons)
 var max_hp: int = 0                  # MaxVie
 var gold: float = 0.0                # Argent
@@ -71,6 +72,7 @@ func creer(px: int, py: int, batiment: int, indice_perso: int) -> void:
 		set_type_batiment(batiment)
 		can_shoot = bool(bd.get("can_shoot", false))
 		built = false
+		par_ia = false
 		max_hp = VB.clng(((perso.special_skills[0] - spec0) / spec0 * 0.5 + 1.0) * int(bd.get("max_hp", 0)))
 		hp = max_hp * CoefDepartVie
 		gold = 0.0
@@ -394,7 +396,7 @@ func to_dict() -> Dictionary:
 		"stock": stock, "max_stock": max_stock, "gold": gold, "can_shoot": can_shoot,
 		"crafted_object_stock": crafted_object_stock.duplicate(),
 		"house_inventory": house_inventory.duplicate(),
-		"anim_frame": anim_frame, "eteinte": eteinte,
+		"anim_frame": anim_frame, "eteinte": eteinte, "par_ia": par_ia,
 	}
 
 
@@ -416,6 +418,7 @@ func from_dict(d: Dictionary) -> void:
 	gold = float(d.get("gold", 0.0)); can_shoot = bool(d.get("can_shoot", false))
 	anim_frame = int(d.get("anim_frame", 0))
 	eteinte = bool(d.get("eteinte", false))
+	par_ia = bool(d.get("par_ia", false))
 	var cs: Array = d.get("crafted_object_stock", [])
 	if not cs.is_empty():
 		crafted_object_stock.resize(cs.size())

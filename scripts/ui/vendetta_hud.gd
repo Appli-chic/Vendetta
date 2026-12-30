@@ -1076,6 +1076,9 @@ func _draw_status_bars_and_action(font: Font, p: VendettaCharacter) -> void:
 
 	if ij.affiche("Action"):
 		var act: String = p.get_action_status_text(sim)
+		if p.is_ai:   # not in VB: the "mode auto" could not be told from the manual one
+			var ia: String = (p.ai_file if p.choose_ai else p.ia_par_defaut()).get_basename()
+			act = "Auto%s : %s" % [" (%s)" % ia if ia != "" else "", act]
 		if act != "":
 			var lg: float = font.get_string_size(act, HORIZONTAL_ALIGNMENT_LEFT, -1, 12).x
 			_boite(Rect2(152.0, _vp_h() - 25.0, lg + 14.0, 19.0), Color(ThemeFactory.COL_PANEL, 0.72), Color(ThemeFactory.COL_GOLD_DIM, 0.7), 5)

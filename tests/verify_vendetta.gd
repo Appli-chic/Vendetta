@@ -29,6 +29,7 @@ func _run_all() -> void:
 	_test_evenements_monde()
 	_test_nuit()
 	_test_saisons()
+	_test_mode_auto()
 	_test_epiques()
 	_test_interface_joueur()
 	_test_messages_et_scripts()
@@ -324,8 +325,11 @@ func _test_live_simulation_and_combat() -> void:
 	_assert(sim._commandes.size() == 3, "ObjetMaisonAcheter queues one command per unit (got %d)" % sim._commandes.size())
 	sim._commandes.clear()
 	p.choose_ai = false
+	var joueur: int = p.joueur
+	p.joueur = 0
 	sim.cmd_perso_definir_ia(p.id, true)
-	_assert(sim._commandes.is_empty(), "Cmd_Perso_Definir_IA ignored when ChoisirIA is off")
+	_assert(sim._commandes.is_empty(), "Cmd_Perso_Definir_IA ignored when ChoisirIA is off (but for a hero, see _test_mode_auto)")
+	p.joueur = joueur
 	sim.cmd_perso_trouver_perso_ennemi(p.id, false, true, false, false)
 	_assert(sim._commandes.size() == 2 and int(sim._commandes[1]["c"]) == GameSimulation.C_TROUVER_PERSO_ENNEMI2, "Two-part command queued as two entries")
 	sim._commandes.clear()
@@ -1011,6 +1015,77 @@ func _test_saisons() -> void:
 	vie = h.hp
 	Saisons.actualiser(sim)
 	_assert(Saisons.neige(sim) == 0.0 and Saisons.coef_recolte(sim, 7) == 1.0 and h.hp == vie, "The scenarios are unchanged")
+	for k in avant:
+		GameConfig.set(k, avant[k])
+	VB.sim = vb_avant
+
+
+## "Mode auto" of a hero without a chosen IA: the one of its race
+func _test_mode_auto() -> void:
+	print("[5a8] Auto mode...")
+	var vb_avant = VB.sim
+	var avant: Dictionary = {}
+	for k in ["world_width", "world_height", "resource_count", "use_premade_map", "repaires", "fief_configs"]:
+		avant[k] = GameConfig.get(k)
+	GameConfig.use_premade_map = false
+	GameConfig.world_width = 128
+	GameConfig.world_height = 128
+	GameConfig.resource_count = 40
+	GameConfig.repaires = 0
+	var royaumes: Array[Dictionary] = [
+		{"people_idx": 0, "team_id": 1, "citizens": 8, "name": "A"},
+		{"people_idx": 0, "team_id": 2, "citizens": 8, "name": "B"},
+	]
+	GameConfig.fief_configs = royaumes
+	var sim := GameSimulation.new()
+	sim.setup_custom_world(GameConfig)
+	VB.sim = sim
+	for r in GameDB.races:
+		if bool(r.get("playable", false)):
+			_assert(AIScript.charger_ia(str(r.get("ia_default", ""))) >= 0, "The race %s has its IA (%s)" % [r.get("name_m", r.get("name", "")), r.get("ia_default", "")])
+	var p: VendettaCharacter = sim.characters[sim.nopersos[0]]
+	p.joueur = GameSimulation.PLAYER_ID
+	p.choose_ai = false
+	p.choose_ai_script = false
+	p.is_ai = false
+	p.changer_race_personnage(1)
+	p.choose_ai = false
+	_assert(p.ia_par_defaut() == "Forgeron.ia", "A dwarf plays the blacksmith (%s)" % p.ia_par_defaut())
+	sim.cmd_perso_definir_ia(p.id, true)
+	sim.lire_commandes()
+	_assert(p.is_ai and not p.choose_ai, "The key starts the auto mode, the hero's file is unchanged")
+	for _i in range(20):
+		sim.ai.comportement_ia_persos(p.id)
+	_assert(p.action != 0 or sim.ai.batiment_a_construire[p.id] >= 0 or sim.houses[p.id].is_visible(), "The hero finds something to do (action %d)" % p.action)
+
+	# its house and its objects are safe
+	var h: VendettaBuilding = sim.houses[p.id]
+	h.creer(int(p.x) + 80, int(p.y), 7, p.id)
+	h.set_vie(float(h.max_hp))
+	p.set_argent(5000.0)
+	for i in range(GameDB.resources.size()):
+		p.set_ressource(i, 20.0)
+	sim.ai.batiment_a_construire[p.id] = 20
+	for _i in range(300):
+		p.action = 0
+		sim.ai.comportement_ia_persos(p.id)
+	_assert(h.is_visible() and h.building_type == 7, "The auto mode keeps the player's house")
+	h.par_ia = true
+	var copie := VendettaBuilding.new()
+	copie.from_dict(h.to_dict())
+	_assert(copie.par_ia, "A save remembers who built the house")
+	h.creer(h.x, h.y, 7, p.id)
+	_assert(not h.par_ia, "A house the player builds is the player's again")
+
+	sim.cmd_perso_definir_ia(p.id, false)
+	sim.lire_commandes()
+	_assert(not p.is_ai, "The key again gives the hero back")
+	p.ai_file = "Archer.ia"
+	p.choose_ai = true
+	_assert(p.ia_par_defaut() == "", "An IA chosen in the menu comes first")
+	var v: VendettaCharacter = sim.characters[3]
+	v.choose_ai = false
+	_assert(v.ia_par_defaut() == "", "Only the heroes have a default one")
 	for k in avant:
 		GameConfig.set(k, avant[k])
 	VB.sim = vb_avant

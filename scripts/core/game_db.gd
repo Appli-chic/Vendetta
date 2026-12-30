@@ -1064,6 +1064,7 @@ func _load_races() -> void:
 				"ia_incommandable": ini.get_bool(sec, "IA_Incommandable", false),
 				"ia_select": ini.get_bool(sec, "IA_Selectionner", false),
 				"ia_file": ini.get_str(sec, "IA_Fichier", ""),
+				"ia_default": ini.get_str(sec, "IA_Defaut", ""),
 				"ia_berserk": ini.get_int(sec, "IA_Berserk", 0),
 				"untiring": ini.get_bool(sec, "Infatigable", false),
 				"kamikaze": ini.get_bool(sec, "Kamikaze", false),

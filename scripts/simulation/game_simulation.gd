@@ -656,7 +656,10 @@ func _executer_commande(i: int) -> bool:
 				return false
 			h_own.creer(_n(v1), _n(v2), _n(nxt["v1"]), idx)
 		C_RENTRER_MAISON: p.rentrer_maison(h_own, _b(v1))
-		C_DEFINIR_IA: p.is_ai = _b(v1)
+		C_DEFINIR_IA:
+			p.is_ai = _b(v1)
+			if p.is_ai and p.ia_par_defaut() != "":
+				ai.comportement_ia_persos(idx)   # at once: its turn may be seconds away
 		C_ATTAQUER_TERRAIN_COORDONNEES:
 			if nxt.is_empty():
 				return false
@@ -861,7 +864,7 @@ func cmd_perso_creer_maison(i: int, x: int, y: int, type_maison: int) -> void:
 
 func cmd_perso_definir_ia(i: int, ia: bool) -> void:
 	var p: VendettaCharacter = _at(characters, i)
-	if p != null and p.choose_ai:
+	if p != null and (p.choose_ai or p.ia_par_defaut() != ""):   # VB: only with a chosen IA
 		ajouter_commande(C_DEFINIR_IA, i, ia)
 
 

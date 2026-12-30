@@ -3156,6 +3156,14 @@ func bonus_competence_objets(i: int) -> bool:
 	return _arr_i(bonus_object_skills, i) > _arr_i(object_skills, i) * _arr_f(coef_race_obj, i)
 
 
+## Not in VB: a player's hero for whom no IA was chosen in the menu plays, in
+## "mode auto", the one of its race (IA_Defaut). "": does not apply.
+func ia_par_defaut() -> String:
+	if joueur <= 0 or is_summon or choose_ai or choose_ai_script:
+		return ""
+	return str(VB.race(race_idx).get("ia_default", ""))
+
+
 func is_inactif() -> bool:
 	return action == 0 or action == 100
 
