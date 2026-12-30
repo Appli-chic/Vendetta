@@ -823,7 +823,7 @@ func _construire_cadre_fiefs() -> void:
 	var g := GridContainer.new()
 	g.columns = 4   # both on one row: the screen is short
 	_cadre_fiefs.add_child(g)
-	_curseur(g, "fiefs", _t("EtiquetteFiefsNombre", "Nombre de peuples :"), func(v: int) -> void: param.definir_fiefs(v))
+	_curseur(g, "fiefs", _t("EtiquetteFiefsNombre", "Nombre de peuples :"), func(v: int) -> void: param.definir_nombre_peuples(v))
 	_combo(g, "repaires", _t("EtiquetteMondeRepaires", "Repaires de monstres :"), func(i: int) -> void: param.repaires = i)
 	_chk_equilibre = CheckBox.new()
 	_chk_equilibre.text = _t("BoutonFiefsEquilibrer")

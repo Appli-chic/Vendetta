@@ -5,7 +5,8 @@ extends RefCounted
 
 const IMAGE: String = "res://assets/images/Decors/Faune.png"
 const COTE: float = 48.0
-const TAILLES: Array[float] = [30.0, 42.0, 38.0, 38.0, 46.0]   # world px of a frame, per species
+const TAILLES: Array[float] = [30.0, 42.0, 38.0, 38.0, 46.0, 44.0]   # world px of a frame, per species, then the mule
+const MULE: int = 5
 const RANGEES: Array[int] = [3, 2, 0, 1]   # up, right, down, left -> row
 
 static var _tex: Texture2D = null
@@ -20,9 +21,10 @@ static func feuille() -> Texture2D:
 ## False: not an animal, or no sheet
 static func dessiner(ci: CanvasItem, S: GameSimulation, c: VendettaCharacter, pos: Vector2, alpha: float, eau: int, teinte: Color) -> bool:
 	var ami: bool = c.compagnon == Auberge.LOUP
-	if not (ami or Faune.est(S, c)) or feuille() == null:
+	var mule: bool = c.race_idx == int(Faune.races.get("mule", -1))
+	if not (ami or mule or Faune.est(S, c)) or feuille() == null:
 		return false
-	var espece: int = Faune.LOUP if ami else S.fiefs[c.fief_id].animaux
+	var espece: int = Faune.LOUP if ami else MULE if mule else S.fiefs[c.fief_id].animaux
 	var t: float = TAILLES[espece]
 	var pas: int = 1 if c.walk_step == 3 or not c.moving else clampi(c.walk_step, 0, 2)
 	# standing still they keep looking somewhere, not all the same way

@@ -12,7 +12,7 @@ extends RefCounted
 const EQUIPE_BASE: int = 1000           # teams of the lairs: never a kingdom's (1..16)
 const NIVEAU_MAX: int = 10
 const GARDES: int = 5                   # besides the boss
-const REPAIRES_MAX: int = 20
+const REPAIRES_MAX: int = 32
 ## Lairs on a 256 x 256 map, per choice of the setup screen
 const QUANTITES: Array[int] = [0, 2, 4, 7]
 
@@ -27,6 +27,7 @@ const RETOUR_ESSAI: float = 20.0       # s before trying again when there is no 
 const DISTANCE_HEROS: float = 1000.0   # px: a new lair never appears before a player's eyes
 const DISTANCE_RESSOURCES: float = 400.0  # px: deposits stay out of the guards' sight (RAYON_GARDE), with a margin
 const DISTANCE_GENS: float = 480.0     # px: nor on top of anyone else, or of a house
+const DISTANCE_MARCHE: float = 380.0   # px: a market (Caravanes) keeps out of the guards' sight
 const CANDIDATS: int = 12              # free spots compared: the most isolated wins
 
 ## people (index in GameDB.peoples), guards and boss (index in its monsters),
@@ -153,7 +154,7 @@ static func _emplacement(S: GameSimulation, en_jeu: bool = false) -> Vector2i:
 static func _gene(S: GameSimulation, r: Rect2) -> bool:
 	var centre: Vector2 = r.get_center()
 	for p in S.characters:
-		if p.alive and not p.is_projectile and centre.distance_to(Vector2(p.x, p.y)) < (DISTANCE_HEROS if p.joueur > 0 else DISTANCE_GENS):
+		if p.alive and not p.is_projectile and centre.distance_to(Vector2(p.x, p.y)) < (DISTANCE_HEROS if p.joueur > 0 else DISTANCE_MARCHE if p.unattackable else DISTANCE_GENS):
 			return true
 	for m in S.houses:
 		if m.is_visible() and centre.distance_to(_centre(m)) < DISTANCE_GENS:
@@ -230,7 +231,7 @@ static func _preparer_membre(S: GameSimulation, f: Fief, p: VendettaCharacter) -
 ## Every 10 ticks, with the other slow actions
 static func actualiser(S: GameSimulation) -> void:
 	for f in S.fiefs:
-		if not f.repaire or f.horde or f.ile >= 0 or f.animaux >= 0:
+		if not f.repaire or f.horde or f.ile >= 0 or f.animaux >= 0 or not f.convoi.is_empty():
 			continue
 		if f.repaire_vaincu:
 			if S.duree_partie >= f.repaire_retour and not _revenir(S, f):

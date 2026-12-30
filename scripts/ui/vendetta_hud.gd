@@ -314,6 +314,9 @@ var _annonce: Dictionary = {}
 var _annonce_reste: float = 0.0
 
 func annoncer(a: Dictionary) -> void:
+	var p: VendettaCharacter = sim.get_player()
+	if p != null and (int(a.get("fief", p.fief_id)) != p.fief_id or int(a.get("perso", p.id)) != p.id):
+		return   # another kingdom's, or player's, business
 	_annonce = a
 	_annonce_reste = DUREE_ANNONCE
 
@@ -326,7 +329,7 @@ func _draw_evenement(font: Font) -> void:
 	if _annonce_reste > 0.0:
 		var t: Array[String] = EvenementsMonde.textes(_annonce)
 		var a: float = clampf(minf(_annonce_reste, (DUREE_ANNONCE - _annonce_reste) * 3.0), 0.0, 1.0)
-		var menace: bool = EvenementsMonde.MENACES.has(str(_annonce.get("cle", "")))
+		var menace: bool = EvenementsMonde.MENACES.has(str(_annonce.get("cle", ""))) or str(_annonce.get("cle", "")) in ["embuscade", "caravane_perdue"]
 		var col: Color = COL_MENACE if menace else ThemeFactory.COL_GOLD
 		var w: float = maxf(font.get_string_size(t[0], HORIZONTAL_ALIGNMENT_LEFT, -1, 22).x, font.get_string_size(t[1], HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x) + 48.0
 		w = minf(w, _vp_w() - 16.0)
@@ -343,6 +346,46 @@ func _draw_evenement(font: Font) -> void:
 		var r := Rect2(roundf((_vp_w() - w) * 0.5), y, w, 20.0)
 		_boite(r, Color(ThemeFactory.COL_PANEL, 0.86), Color(col, 0.85), 5)
 		_texte_ombre(font, r.position + Vector2(0.0, 14.0), nom, HORIZONTAL_ALIGNMENT_CENTER, w, 11, col.lightened(0.25))
+		y += 24.0
+	if _annonce_reste <= 0.0:
+		_draw_caravane(font, y)
+
+
+## The caravan of this kingdom: how far it is, what the escort is worth, and
+## the part of the way done with it so far
+func _draw_caravane(font: Font, y: float) -> void:
+	var p: VendettaCharacter = sim.get_player()
+	if p == null or not p.alive:
+		return
+	var en: bool = GameDB.lang_idx == 1
+	for f in Caravanes.en_route(sim):
+		var chef: VendettaCharacter = Caravanes.membre(sim, f, Caravanes.MARCHAND)
+		if int(f.convoi["n"]) == 0 or chef == null:
+			continue
+		var distance: float = Vector2(p.x, p.y).distance_to(Vector2(chef.x, chef.y))
+		if not Caravanes.concerne(f, p):   # one to plunder, near here or waited for by this village
+			if f.team_id != p.team_id and (int(f.convoi["pf"]) == p.fief_id or distance < PRES_CARAVANE):
+				y = _etiquette_caravane(font, y, "%s %s · %d %s" % ["Enemy caravan" if en else "Caravane ennemie", Caravanes.trajet(sim, f),
+					int(f.convoi["n"]), str(VB.res(f.convoi["r"]).get("name", ""))], COL_MENACE)
+			continue
+		var pres: bool = distance < Caravanes.RAYON_ESCORTE
+		var part: float = Caravanes.part_escorte(f, p)
+		var txt: String = "%s %s  %d %%" % ["Caravan" if en else "Caravane", Caravanes.trajet(sim, f), int(Caravanes.avancement(f) * 100.0)]
+		txt += (" · escort: %d gold" if en else " · escorte : %d or") % Caravanes.prime(sim, f)
+		if pres or part > 0.0:
+			txt += " (%d %%)" % int(part * 100.0)
+		y = _etiquette_caravane(font, y, txt, Color(0.55, 0.78, 0.40) if pres else ThemeFactory.COL_GOLD_DIM)
+
+
+const PRES_CARAVANE: float = 1400.0   # px
+
+## Returns where the next line goes
+func _etiquette_caravane(font: Font, y: float, txt: String, col: Color) -> float:
+	var w: float = font.get_string_size(txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 11).x + 24.0
+	var r := Rect2(roundf((_vp_w() - w) * 0.5), y, w, 20.0)
+	_boite(r, Color(ThemeFactory.COL_PANEL, 0.86), Color(col, 0.85), 5)
+	_texte_ombre(font, r.position + Vector2(0.0, 14.0), txt, HORIZONTAL_ALIGNMENT_CENTER, w, 11, Color(1.0, 0.94, 0.72))
+	return y + 24.0
 
 
 func show_end_banner() -> void:

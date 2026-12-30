@@ -201,6 +201,7 @@ func charger() -> void:
 	largeur = _curseur("MinLargeur", "MaxLargeur", "ValLargeur", 256)
 	hauteur = _curseur("MinHauteur", "MaxHauteur", "ValHauteur", 256)
 	nombre_arbres = _curseur("MinQuantitéRessources", "MaxQuantitéRessources", "ValQuantitéRessources", 200)
+	_agrandir_anciens_reglages()
 	resurrections_nombre = _liste_resurrections("Resurrections_Nombre")
 	resurrection_nombre = clampi(_ini.get_int("Resurrections_Nombre", "ResurrectionChoisie", 1) - 1, 0, maxi(0, resurrections_nombre.size() - 1))
 	resurrections_vitesse = _liste_resurrections("Resurrections_Vitesse")
@@ -308,6 +309,7 @@ func enregistrer() -> void:
 	w.call("Monde", "RessourcesDepartsChoisie", ressource_depart + 1)
 	w.call("Monde", "VitesseEpoqueChoisie", vitesse_epoque + 1)
 	w.call("Monde", "RepairesChoisis", repaires + 1)
+	w.call("Monde", "VersionTailles", 2)   # see _agrandir_anciens_reglages
 	w.call("Monde", "ValLargeur", largeur.z)
 	w.call("Monde", "ValHauteur", hauteur.z)
 	w.call("Monde", "ValQuantitéRessources", nombre_arbres.z)
@@ -498,6 +500,53 @@ func choisir_ressources(i: int) -> void:
 
 
 # ---------------------------------------------------------------- fiefs
+## Not in VB: the map follows the number of peoples, as long as its size is the
+## one advised for them (a size set by hand is kept)
+func definir_nombre_peuples(n: int) -> void:
+	var suit: bool = _dimensions(fiefs.z) == Vector2i(largeur.z, hauteur.z)
+	definir_fiefs(n)
+	if not suit or not fiefs_actif:
+		return
+	var d: Vector2i = _dimensions(fiefs.z)
+	largeur.z = clampi(d.x, largeur.x, largeur.y)
+	hauteur.z = clampi(d.y, hauteur.x, hauteur.y)
+	nombre_arbres.z = clampi(VB.clng(_entre_tailles(fiefs.z, "ressources") * float(ressources[ressource]["multiplicateur"])), nombre_arbres.x, nombre_arbres.y)
+	for i in range(tailles.size()):
+		if int(tailles[i]["fiefs"]) <= fiefs.z:
+			taille = i
+
+
+## Width and height for that many peoples, between the two nearest sizes of the list
+func _dimensions(n: int) -> Vector2i:
+	return Vector2i(roundi(_entre_tailles(n, "largeur") / 16.0) * 16, roundi(_entre_tailles(n, "hauteur") / 16.0) * 16)
+
+
+func _entre_tailles(n: int, cle: String) -> float:
+	var avant: Dictionary = tailles[0]
+	for t in tailles:
+		if int(t["fiefs"]) >= n:
+			var ecart: float = float(int(t["fiefs"]) - int(avant["fiefs"]))
+			return lerpf(float(avant[cle]), float(t[cle]), (n - int(avant["fiefs"])) / ecart) if ecart > 0.0 else float(t[cle])
+		avant = t
+	return float(avant[cle])
+
+
+## The maps have grown (lairs, herds, caravans... need room). Settings saved
+## with the former size of the list take the new one, any other is a choice.
+const ANCIENNES_TAILLES: Array[int] = [128, 192, 256, 384, 512, 640, 768, 1024]
+
+func _agrandir_anciens_reglages() -> void:
+	if _ini.get_int("Monde", "VersionTailles", 1) >= 2 or taille >= mini(tailles.size(), ANCIENNES_TAILLES.size()):
+		return
+	var ancienne: int = ANCIENNES_TAILLES[taille]
+	if largeur.z != ancienne or hauteur.z != ancienne or int(tailles[taille]["largeur"]) == ancienne:
+		return
+	var coef: float = float(int(tailles[taille]["largeur"]) * int(tailles[taille]["hauteur"])) / (ancienne * ancienne)
+	nombre_arbres.z = clampi(roundi(nombre_arbres.z * coef), nombre_arbres.x, nombre_arbres.y)
+	largeur.z = int(tailles[taille]["largeur"])
+	hauteur.z = int(tailles[taille]["hauteur"])
+
+
 ## SliderFiefs_Scroll
 func definir_fiefs(n: int) -> void:
 	fiefs.z = clampi(n, fiefs.x, fiefs.y)

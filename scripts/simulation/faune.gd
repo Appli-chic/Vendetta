@@ -40,11 +40,14 @@ const NOUVELLES: Dictionary = {
 		"dossier": "Cerfs", "coef_hp": 0.9, "coef_attack": 0.4, "coef_defense": 0.5, "speed": 4},
 	"sanglier": {"noms": ["Sanglier", "Sangliers", "Wild boar", "Wild boars"], "texte": ["Paisible, tant qu'on ne le blesse pas.", "Peaceful, until it is wounded."],
 		"dossier": "Sangliers", "coef_hp": 1.5, "coef_attack": 1.2, "coef_defense": 1.0, "speed": 4},
+	"mule": {"noms": ["Mule", "Mules", "Mule", "Mules"], "texte": ["Elle porte les marchandises des caravanes.", "It carries the goods of the caravans."],
+		"dossier": "Mules", "coef_hp": 2.0, "coef_attack": 0.1, "coef_defense": 1.0, "speed": 3},   # not wild: Caravanes
 }
 static var races: Dictionary = {}      # key of NOUVELLES -> number in GameDB.races
 
 const CASES_PAR_HARDE: int = 3000      # of the map, for each herd
-const HARDES_MAX: int = 20
+const GRANDE_CARTE: int = 60000        # cells: beyond, one more herd for twice as many
+const HARDES_MAX: int = 56
 const CASES_MIN: int = 10000           # no animals on smaller maps
 const ECART: float = 420.0             # px between two herds, if possible
 const TERRITOIRE: float = 150.0        # px round its place
@@ -101,7 +104,7 @@ static func est(S: GameSimulation, p: VendettaCharacter) -> bool:
 static func nombre(W: WorldMap) -> int:
 	var cases: int = W.width * W.height
 	@warning_ignore("integer_division")
-	return 0 if cases < CASES_MIN else clampi(cases / CASES_PAR_HARDE, 2, HARDES_MAX)
+	return 0 if cases < CASES_MIN else clampi((mini(cases, GRANDE_CARTE) + maxi(0, cases - GRANDE_CARTE) / 2) / CASES_PAR_HARDE, 2, HARDES_MAX)
 
 
 ## Every 10 ticks, in the worlds with events

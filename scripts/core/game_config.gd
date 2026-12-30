@@ -14,10 +14,10 @@ var mode: int = LaunchMode.CUSTOM_WORLD
 # World settings
 var use_premade_map: bool = false
 var premade_map_name: String = "(02) Confrontation"
-var world_width: int = 256
-var world_height: int = 256
+var world_width: int = 400
+var world_height: int = 400
 var world_preset_idx: int = 1
-var resource_count: int = 200
+var resource_count: int = 420
 var resource_density: float = 0.015  # fallback fraction of tiles if resource_count <= 0
 var starting_age: int = 0  # 0-based (Age 1 = 0)
 var starting_resources_tier: int = 1  # 0..4

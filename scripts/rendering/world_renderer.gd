@@ -879,6 +879,7 @@ func _draw() -> void:
 	# 4. Castles and houses (Afficher_Batiments). FrmMoteur2D draws whole
 	# layers in a fixed order with no depth sort between them: resources,
 	# buildings, decors, treasures, then every character on top.
+	MarcheRendu.dessiner(self, sim, view_rect, _neige)
 	for b in _batiments_a_dessiner(view_rect):
 		if b.is_castle:
 			_draw_castle(b, font)

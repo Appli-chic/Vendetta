@@ -275,6 +275,8 @@ func comportement_ia_persos(i: int, simple: bool = false) -> void:
 			EvenementsMonde.ia(S, p)
 		elif S.fiefs[p.fief_id].animaux >= 0:
 			Faune.ia(S, p)
+		elif not S.fiefs[p.fief_id].convoi.is_empty():
+			pass   # led all together: Caravanes.actualiser
 		else:
 			Repaires.ia_garde(S, p)
 		return
@@ -282,7 +284,7 @@ func comportement_ia_persos(i: int, simple: bool = false) -> void:
 		ia_equiper(i)
 		if p.get_ia_berserk() > 0:
 			pass
-		elif Raids.ia_membre(S, p):
+		elif Raids.ia_membre(S, p) or Caravanes.ia_membre(S, p):
 			pass
 		elif p.choose_ai or p.ia_par_defaut() != "":
 			if not Nuit.ia(S, p) and not Chasse.ia(S, p):

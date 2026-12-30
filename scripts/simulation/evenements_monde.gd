@@ -18,6 +18,7 @@ extends RefCounted
 ##   vivants   the village's living people when it was attacked; a kraken's victims
 ##   kraken    when it last rose, 0: never
 ##   graine    draws the weather (Saisons)
+##   convoi    when the next caravan leaves (Caravanes)
 ##   iles      when the treasures of the islands come back (Iles)
 ## The attackers and the merchant are the characters of one hidden fief (`horde`),
 ## made at the first need and used again by the next events.
@@ -104,7 +105,7 @@ static func poids(type: String, nuit: bool, duree: float) -> float:
 # ================================================================ course
 static func preparer(S: GameSimulation) -> void:
 	S.evenement = {"type": "", "prochain": _ticks(S, DEBUT + VB.rnd() * (PAUSE_MAX - PAUSE_MIN)), "debut": 0, "fin": 0,
-		"precedent": "", "fief": -1, "x": -1, "y": -1, "vivants": 0, "peche": 0, "iles": 0, "kraken": 0, "graine": VB.vint(VB.rnd() * 1000000.0)}
+		"precedent": "", "fief": -1, "x": -1, "y": -1, "vivants": 0, "peche": 0, "iles": 0, "kraken": 0, "convoi": _ticks(S, Caravanes.DEBUT), "graine": VB.vint(VB.rnd() * 1000000.0)}
 	Alliages.synchroniser(S)
 
 
@@ -118,6 +119,8 @@ static func charger(S: GameSimulation, d: Dictionary) -> void:
 	for k in S.evenement:
 		if d.has(k):
 			S.evenement[k] = str(d[k]) if S.evenement[k] is String else int(d[k])
+	if d.has("butins"):   # Caravanes: the goods being carried home
+		S.evenement["butins"] = d["butins"].duplicate(true)
 	if en_cours(S) != "" and not TYPES.has(en_cours(S)):
 		_oublier_or(S, int(d.get("noeuds", 0)))
 
@@ -164,6 +167,7 @@ static func actualiser(S: GameSimulation) -> void:
 	Faune.actualiser(S)
 	Chasse.actualiser(S)
 	Primes.actualiser(S)
+	Caravanes.actualiser(S)
 	var type: String = en_cours(S)
 	if type == "":
 		if S.duree_partie >= int(S.evenement["prochain"]) and not (_kraken_attendu(S) and declencher(S, KRAKEN)) and not declencher(S, _tirer(S)):
@@ -274,7 +278,7 @@ static func _annoncer(S: GameSimulation, cle: String) -> void:
 
 ## [title, text] of an announcement
 static func textes(annonce: Dictionary) -> Array[String]:
-	var t: Array = TEXTES.get(str(annonce.get("cle", "")), Saisons.TEXTES.get(str(annonce.get("cle", "")), Peche.TEXTES.get(str(annonce.get("cle", "")), Primes.TEXTES.get(str(annonce.get("cle", "")), [["", ""], ["", ""]]))))[1 if GameDB.lang_idx == 1 else 0]
+	var t: Array = TEXTES.get(str(annonce.get("cle", "")), Saisons.TEXTES.get(str(annonce.get("cle", "")), Peche.TEXTES.get(str(annonce.get("cle", "")), Primes.TEXTES.get(str(annonce.get("cle", "")), Caravanes.TEXTES.get(str(annonce.get("cle", "")), [["", ""], ["", ""]])))))[1 if GameDB.lang_idx == 1 else 0]
 	var texte: String = t[1]
 	return [str(t[0]), texte % str(annonce.get("nom", "")) if texte.contains("%s") else texte]
 

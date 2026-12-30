@@ -28,6 +28,8 @@ var repaire_retour: int = 0          # duree_partie from which a fallen lair com
 var ile: int = -1                    # the guards of this treasure island (Iles), index in WorldMap.iles
 var animaux: int = -1                # a herd of wild animals (Faune), index in ESPECES
 var horde: bool = false              # the hidden fief of the world events (EvenementsMonde)
+var convoi: Dictionary = {}           # a caravan on the way, or its bandits (Caravanes)
+var convoi_route: Array[int] = []
 var primes: Array[Dictionary] = []   # the bounty board of a kingdom with players (Primes)
 # Not in VB: this kingdom's expedition against a lair (see Raids)
 var raid_cible: int = -1             # fief index of the lair, -1: none
@@ -260,6 +262,7 @@ func to_dict() -> Dictionary:
 		"repaire_chef": repaire_chef, "repaire_vaincu": repaire_vaincu, "repaire_retour": repaire_retour,
 		"raid_cible": raid_cible, "raid_phase": raid_phase, "raid_membres": raid_membres.duplicate(),
 		"raid_effectif": raid_effectif, "raid_x": raid_x, "raid_y": raid_y, "raid_fin": raid_fin, "primes": primes.duplicate(true),
+		"convoi": convoi.duplicate(true), "convoi_route": convoi_route.duplicate(),
 	}
 
 
@@ -296,6 +299,10 @@ func from_dict(d: Dictionary) -> void:
 	raid_y = int(d.get("raid_y", 0))
 	raid_fin = int(d.get("raid_fin", 0))
 	primes = Primes.lire(d.get("primes", []))
+	convoi = Caravanes.lire(d.get("convoi", {}))
+	convoi_route.clear()
+	for v in d.get("convoi_route", []):
+		convoi_route.append(int(v))
 	var ra: Array = d.get("resources", [])
 	for i in range(mini(resources.size(), ra.size())):
 		resources[i] = float(ra[i])

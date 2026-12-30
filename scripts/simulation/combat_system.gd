@@ -171,6 +171,7 @@ func perso_attaquer_perso(att: VendettaCharacter, def: VendettaCharacter, experi
 func perso_tuer_perso(att: VendettaCharacter, def: VendettaCharacter, coup_detat: bool = false) -> void:
 	var S = VB.sim
 	Primes.tuer(S, att, def)
+	Caravanes.tuer(S, def)
 	if Faune.depecer(S, att, def):
 		return
 	var tc: VendettaCharacter = S.get_character(def.target_char_id)

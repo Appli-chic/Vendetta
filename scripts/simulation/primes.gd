@@ -59,7 +59,7 @@ static func actualiser(S: GameSimulation) -> void:
 
 static func _un_repaire(S: GameSimulation) -> bool:
 	return S.fiefs.any(func(f: Fief) -> bool:
-		return f.repaire and not f.repaire_vaincu and not f.horde and f.ile < 0 and f.animaux < 0)
+		return f.repaire and not f.repaire_vaincu and not f.horde and f.ile < 0 and f.animaux < 0 and f.convoi.is_empty())
 
 
 static func _tirer(S: GameSimulation, f: Fief, place: int) -> Dictionary:

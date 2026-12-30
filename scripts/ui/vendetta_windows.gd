@@ -3367,7 +3367,7 @@ func _draw_win_map(canvas: CanvasItem, font: Font, wp: Vector2, p: VendettaChara
 	var ping_phase: float = fmod(t_s * 1.4, 1.0)
 	var army_sel: bool = ij != null and ij.armee_selectionnee
 	for c in sim.characters:
-		if c.id == p.id or not _map_shows_char(c) or Faune.est(sim, c): continue
+		if c.id == p.id or not _map_shows_char(c) or Faune.est(sim, c) or Caravanes.est(sim, c): continue
 		var ppos: Vector2 = _map_world_to_rect(c.x, c.y, abs_mr)
 		if not abs_mr.has_point(ppos): continue
 		if c.is_in_combat():
@@ -3378,6 +3378,34 @@ func _draw_win_map(canvas: CanvasItem, font: Font, wp: Vector2, p: VendettaChara
 			var pcol: Color = Color(0.26, 0.58, 1.0) if c.team_id == p.team_id else (COL_REPAIRE if _de_repaire(c) else Color(0.95, 0.18, 0.16))
 			canvas.draw_rect(Rect2(ppos - Vector2(2.0, 2.0), Vector2(4.0, 4.0)), Color(0.04, 0.04, 0.06, 0.75), true)
 			canvas.draw_rect(Rect2(ppos - Vector2(1.5, 1.5), Vector2(3.0, 3.0)), pcol, true)
+
+	# The neutral markets: a small stall
+	for f_mar in Caravanes.marches(sim):
+		var m_pt: Vector2 = _map_world_to_rect(Caravanes.lieu(sim, f_mar).x, Caravanes.lieu(sim, f_mar).y, abs_mr)
+		if abs_mr.has_point(m_pt):
+			canvas.draw_rect(Rect2(m_pt + Vector2(-6.0, -6.0), Vector2(12.0, 11.0)), Color(0.05, 0.04, 0.04, 0.95), true)
+			canvas.draw_rect(Rect2(m_pt + Vector2(-3.5, -1.0), Vector2(7.0, 5.0)), Color(0.60, 0.40, 0.20), true)
+			for k_m in range(5):
+				canvas.draw_rect(Rect2(m_pt + Vector2(-5.0 + k_m * 2.0, -5.0), Vector2(2.0, 4.0)), Color(0.85, 0.24, 0.20) if k_m % 2 == 0 else Color(0.97, 0.94, 0.86), true)
+			if map_show_labels:
+				var m_l: float = font.get_string_size(f_mar.name, HORIZONTAL_ALIGNMENT_LEFT, -1, 9).x
+				_texte_ombre(canvas, font, Vector2(clampf(m_pt.x - m_l * 0.5, abs_mr.position.x + 2.0, maxf(abs_mr.position.x + 2.0, abs_mr.end.x - m_l - 2.0)), m_pt.y + 15.0), f_mar.name, HORIZONTAL_ALIGNMENT_LEFT, m_l + 4.0, 9, Color(1.0, 0.92, 0.60))
+
+	# The caravans: a small bag, gold for those of this kingdom
+	for f_car in Caravanes.en_route(sim):
+		var car: VendettaCharacter = Caravanes.membre(sim, f_car, Caravanes.MARCHAND)
+		if car == null or not car.alive:
+			continue
+		var car_pt: Vector2 = _map_world_to_rect(car.x, car.y, abs_mr)
+		if not abs_mr.has_point(car_pt):
+			continue
+		var car_col: Color = ThemeFactory.COL_GOLD if Caravanes.concerne(f_car, p) else Color(0.80, 0.55, 0.36)
+		if int(f_car.convoi["b"]) >= 0 and str(sim.fiefs[f_car.convoi["b"]].convoi["g"]) == Caravanes.BRIGANDS:
+			canvas.draw_arc(car_pt, 4.0 + ping_phase * 6.0, 0.0, TAU, 16, Color(1.0, 0.22, 0.18, 1.0 - ping_phase), 1.5, true)
+		canvas.draw_circle(car_pt + Vector2(0.0, 1.0), 4.0, Color(0.05, 0.04, 0.04, 0.95))
+		canvas.draw_rect(Rect2(car_pt + Vector2(-1.5, -4.5), Vector2(3.0, 3.0)), Color(0.05, 0.04, 0.04, 0.95), true)
+		canvas.draw_circle(car_pt + Vector2(0.0, 1.0), 2.8, car_col)
+		canvas.draw_rect(Rect2(car_pt + Vector2(-1.0, -3.5), Vector2(2.0, 1.5)), car_col, true)
 
 	# The world event going on, where it happens
 	var type_ev: String = EvenementsMonde.en_cours(sim)

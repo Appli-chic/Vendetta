@@ -68,7 +68,7 @@ static func envisager(S: GameSimulation, f: Fief, jugement: float) -> bool:
 ## Pacific people too: a kingdom of craftsmen sends its militia
 static func _peut_partir(p: VendettaCharacter) -> bool:
 	return p.is_ai and p.alive and p.joueur == 0 and not p.is_summon and not p.is_projectile and not p.emperor \
-		and not p.immobile and not p.is_in_combat()
+		and not p.immobile and not p.is_in_combat() and not Caravanes._engages.has(p.id)
 
 
 ## Fighting strength of a group: what it can take times what it deals

@@ -31,6 +31,7 @@ func _run_all() -> void:
 	_test_faune()
 	_test_chasse()
 	_test_auberge()
+	_test_caravanes()
 	_test_nuit()
 	_test_saisons()
 	_test_mode_auto()
@@ -1028,6 +1029,7 @@ func _monde_essai() -> Array:
 	sim.setup_custom_world(GameConfig)
 	VB.sim = sim
 	Faune.actualiser(sim)
+	Caravanes.preparer(sim)
 	var heros: VendettaCharacter = sim.characters[sim.nopersos[0]]
 	heros.is_ai = false
 	heros.set_visible(true)
@@ -1244,6 +1246,180 @@ func _test_auberge() -> void:
 	sim.cmd_perso_manger_auberge(heros.id, hote.id)
 	sim.lire_commandes()
 	_assert(auberge.stock == 2.0, "Order: eat")
+	sim.evenement_annonce.disconnect(ecoute)
+	_fin_monde_essai(essai[1])
+
+
+func _test_caravanes() -> void:
+	print("[5a15] Caravans...")
+	var essai: Array = _monde_essai()
+	var sim: GameSimulation = essai[0]
+	var heros: VendettaCharacter = sim.characters[sim.nopersos[0]]
+	var de: Fief = sim.fiefs[0]
+	var vers: Fief = sim.fiefs[1]
+	for f: Fief in [de, vers]:
+		for r in range(GameDB.resources.size()):
+			f.set_ressource(r, 0.0)
+	var marches: Array[Fief] = Caravanes.marches(sim)
+	_assert(marches.size() == 1 and marches[0].repaire and marches[0].name != "", "A neutral market between two kingdoms")
+	if marches.is_empty():
+		_fin_monde_essai(essai[1])
+		return
+	var marche: Vector2 = Caravanes.lieu(sim, marches[0])
+	var d_a: float = marche.distance_to(Repaires._centre(sim.castles[0]))
+	var d_b: float = marche.distance_to(Repaires._centre(sim.castles[1]))
+	_assert(minf(d_a, d_b) > 400.0 and maxf(d_a, d_b) < minf(d_a, d_b) * 3.0, "...in none of them (%d and %d px)" % [d_a, d_b])
+	var traders: Array = Repaires._membres(sim, marches[0]).filter(func(p: VendettaCharacter) -> bool: return p.alive)
+	_assert(traders.size() == 2 and traders.all(func(p: VendettaCharacter) -> bool: return not p.is_attackable()), "Its traders are left alone")
+	_assert(Caravanes.cargaison(de).is_empty() and not Caravanes.partir(sim, de), "Nothing to sell: no caravan")
+	de.set_ressource(Auberge.REPAS, 500.0)
+	_assert(Caravanes.cargaison(de).is_empty(), "The meals of the inn do not travel")
+	de.set_ressource(Faune.VIANDE, 60.0)
+	de.gold = 0.0
+	var route: Array[int] = Caravanes.chemin(sim.world, Repaires._centre(sim.castles[0]), marche)
+	var au_sec: bool = route.size() >= 4 and route.size() % 2 == 0
+	for k in range(0, route.size(), 2):
+		au_sec = au_sec and sim.world.terrain_type[floori(float(route[k + 1]) / sim.world.tile_h) * sim.world.width + floori(float(route[k]) / sim.world.tile_w)] != WorldMap.T_EAU
+	_assert(au_sec, "A way by land to the market")
+	_assert(Caravanes.partir(sim, de), "A caravan leaves")
+	var c: Fief = Caravanes.en_route(sim)[0]
+	_assert(int(c.convoi["emb"]) == -1 and int(c.convoi["pf"]) == -1, "Nobody attacks in the first minutes")
+	_assert(c.convoi["esc"].size() >= 1 and c.convoi["esc"].all(func(i: int) -> bool: return sim.characters[i].fief_id == 0 and i != heros.id), "Villagers walk with it")
+	var n: int = c.convoi["n"]
+	_assert(n > 0 and de.get_ressource(Faune.VIANDE) == 60.0 - n and c.convoi["r"] == Faune.VIANDE, "Its goods come out of the castle")
+	var chef: VendettaCharacter = Caravanes.membre(sim, c, Caravanes.MARCHAND)
+	var mule: VendettaCharacter = Caravanes.membre(sim, c, Caravanes.MULE)
+	_assert(chef.alive and chef.team_id == heros.team_id and Caravanes.est(sim, chef) and mule.race_idx == int(Faune.races["mule"]), "A merchant of the kingdom and a mule")
+	_assert(Caravanes.membre(sim, c, 2).equipped.has(13) and not Caravanes.membre(sim, c, 4).alive, "Two armed guards")
+	_assert(not Faune.est(sim, mule) and RepairesMZ.fief_de(sim, chef) == null, "Neither animals nor monsters")
+	_assert(Caravanes.description(sim, chef).contains(str(n)), "The tooltip tells the goods")
+	_assert(c.repaire and c.repaire_vaincu, "No kingdom of its own")
+	var copie := Fief.new()
+	copie.from_dict(JSON.parse_string(JSON.stringify(c.to_dict())))
+	_assert(copie.convoi == c.convoi and copie.convoi_route == c.convoi_route, "A caravan on the way is saved")
+
+	# escorted to the other castle
+	var annonces: Array = []
+	var ecoute := func(a: Dictionary) -> void: annonces.append(a)
+	sim.evenement_annonce.connect(ecoute)
+	sim.evenement["convoi"] = 1 << 30
+	sim.evenement["prochain"] = 1 << 30
+	heros.unattackable = true
+	var or_avant: float = heros.gold
+	var prime: int = Caravanes.prime(sim, c)
+	var t: int = 0
+	while c.convoi["g"] == Caravanes.MARCHANDS and t < 9 * 60 * sim.speed_hz:
+		heros.set_visible(true)
+		heros.x = chef.x
+		heros.y = chef.y
+		sim.duree_partie += 10
+		t += 10
+		sim.ai.comportement_ia()
+		for _k in range(10):
+			sim.deplacer_persos()
+		Caravanes.actualiser(sim)
+	_assert(de.gold > 0.0 and chef.x > 0.0 and Vector2(chef.x, chef.y).distance_to(marche) < 200.0, "It arrives at the market: gold for the castle (%d s)" % (t / sim.speed_hz))
+	_assert(heros.gold == or_avant + prime and annonces.size() == 1 and annonces[0]["cle"] == "escorte" and annonces[0]["perso"] == heros.id, "The escort is paid")
+	_assert(Caravanes.en_route(sim).is_empty() and not chef.is_visible() and not mule.is_visible(), "Then nobody is left on the road")
+	Caravanes.actualiser(sim)
+	_assert(Caravanes._engages.is_empty(), "The villagers go back to their trade")
+
+	# plundered: enemy caravan
+	var fiefs: int = sim.fiefs.size()
+	vers.set_ressource(Faune.VIANDE, 60.0)
+	var or_vers: float = vers.gold
+	_assert(Caravanes.partir(sim, vers), "One of the other kingdom")
+	_assert(sim.fiefs.size() == fiefs, "...with the same hidden fief")
+	c = Caravanes.en_route(sim)[0]
+	_assert(c.team_id == vers.team_id and chef.alive, "Now of the other kingdom")
+	heros.unattackable = false
+	n = c.convoi["n"]
+	var tresors: int = sim.treasures.size()
+	heros.attaquer_perso(chef.id)
+	heros.x = chef.x
+	heros.y = chef.y
+	var contre: Array[VendettaCharacter] = Caravanes._ennemis(sim, c, Caravanes._pied(chef))
+	_assert(contre.size() == 1 and contre[0] == heros, "Its attacker is an enemy")
+	Caravanes._mener(sim, c)
+	_assert(Caravanes.membre(sim, c, 2).action == 300 and Caravanes.membre(sim, c, 2).target_char_id == heros.id and chef.action == 0, "The guards strike back, the merchant stops")
+	chef.set_vie(0.0)
+	Caravanes.tuer(sim, chef)
+	Caravanes.tuer(sim, mule)
+	_assert(sim.treasures.size() == tresors + 1 and sim.treasures[-1].get_ressource(Faune.VIANDE) == float(n) and sim.treasures[-1].get_argent() > 0.0 and c.convoi["n"] == 0, "The goods and the purse lie there, once")
+	heros.arreter()
+	heros.set_visible(false)
+	c.convoi["b"] = -1
+	Caravanes._mener(sim, c)
+	_assert(Caravanes.en_route(sim).is_empty() and vers.gold == or_vers, "The caravan is over, unpaid")
+
+	# bandits
+	de.set_ressource(Faune.VIANDE, 60.0)
+	_assert(Caravanes.partir(sim, de), "A third one")
+	c = Caravanes.en_route(sim)[0]
+
+	# the nation next to the road
+	var chateau := Vector2i(sim.castles[1].x, sim.castles[1].y)
+	sim.castles[1].x = c.convoi_route[c.convoi_route.size() / 4 * 2] - 40   # beside the road
+	sim.castles[1].y = c.convoi_route[c.convoi_route.size() / 4 * 2 + 1] - 200
+	annonces.clear()
+	Caravanes._poster_pillards(sim, c)
+	_assert(int(c.convoi["pf"]) == -1 and annonces.is_empty(), "A village too weak for its guards stays at home")
+	for p in sim.characters:
+		if p.fief_id == 1:
+			p.max_attack = 400
+			p.max_hp = 600
+			p.actualiser_bonus()
+			p.hp = p.get_max_vie()
+	Caravanes._poster_pillards(sim, c)
+	sim.castles[1].x = chateau.x
+	sim.castles[1].y = chateau.y
+	var pillards: Array = c.convoi["pil"].map(func(i: int) -> VendettaCharacter: return sim.characters[i])
+	_assert(int(c.convoi["pf"]) == 1 and pillards.size() >= Caravanes.PILLARDS_MIN and pillards.all(func(p: VendettaCharacter) -> bool: return p.fief_id == 1), "The other village sends people to the road")
+	_assert(annonces.size() == 1 and annonces[0]["fief"] == 1, "...and tells its own players only")
+	Caravanes.actualiser(sim)
+	# (a hunter ends the animal it was after first)
+	_assert(pillards.all(func(p: VendettaCharacter) -> bool: return Caravanes.ia_membre(sim, p) and p.action in [1, 300]), "They walk there, away from their trade")
+	copie.from_dict(JSON.parse_string(JSON.stringify(c.to_dict())))
+	_assert(copie.convoi == c.convoi, "All of it is saved")
+	for p: VendettaCharacter in pillards:
+		p.x = chef.x + 60.0
+		p.y = chef.y
+	Caravanes._mener(sim, c)
+	_assert(int(c.convoi["vu"]) == 1 and pillards.all(func(p: VendettaCharacter) -> bool: return p.action == 300) and annonces[-1]["cle"] == "embuscade", "They attack who comes")
+	_assert(sim.characters[c.convoi["esc"][0]].action == 300 and Caravanes.prime(sim, c) > prime, "The villagers defend it")
+	for p: VendettaCharacter in pillards:
+		p.set_vivant(false)
+	Caravanes._mener(sim, c)
+	_assert(c.convoi["pil"].is_empty() and c.convoi["g"] == Caravanes.MARCHANDS, "Beaten, the caravan goes on")
+	# what a plunderer carries goes to the castle
+	var voleur: VendettaCharacter = sim.characters.filter(func(p: VendettaCharacter) -> bool: return p.fief_id == 1 and p.alive and p.is_ai)[0]
+	voleur.set_ressource(Faune.VIANDE, 12.0)
+	var stock: float = vers.get_ressource(Faune.VIANDE)
+	Caravanes._renvoyer_chez_eux(sim, {"pil": [voleur.id], "n": 0, "r": Faune.VIANDE}, "pil")
+	_assert(sim.evenement["butins"].size() == 1, "A plunderer carries the goods home")
+	voleur.x = sim.castles[1].x
+	voleur.y = sim.castles[1].y
+	EvenementsMonde.charger(sim, JSON.parse_string(JSON.stringify(sim.evenement)))   # as after a save
+	Caravanes._rapporter(sim)
+	_assert(vers.get_ressource(Faune.VIANDE) == stock + 12.0 and voleur.get_ressource(Faune.VIANDE) == 0.0 and sim.evenement["butins"].is_empty(), "...into the castle's stock")
+	Caravanes._tendre_embuscade(sim, c, Caravanes._pied(chef))
+	_assert(int(c.convoi["b"]) >= 0, "An ambush")
+	if int(c.convoi["b"]) >= 0:
+		var b: Fief = sim.fiefs[c.convoi["b"]]
+		var bandits: Array = Repaires._membres(sim, b).filter(func(p: VendettaCharacter) -> bool: return p.alive)
+		_assert(bandits.size() >= Caravanes.BRIGANDS_MIN and bandits.all(func(p: VendettaCharacter) -> bool: return p.team_id == b.team_id and p.get_argent() > 0.0 and RepairesMZ.fief_de(sim, p) == b), "Bandits with some gold")
+		Caravanes._mener_brigands(sim, b)
+		# (or on a villager who stands closer)
+		_assert(bandits.all(func(p: VendettaCharacter) -> bool: return p.action == 300 and sim.characters[p.target_char_id].team_id != b.team_id) \
+			and bandits.any(func(p: VendettaCharacter) -> bool: return sim.characters[p.target_char_id].fief_id in [c.id, 0, 1]), "They fall on the caravan")
+		Repaires.actualiser(sim)
+		_assert(b.repaire_vaincu and Caravanes.prime(sim, c) > prime, "No lair; the escort is worth more")
+		for p: VendettaCharacter in bandits:
+			p.set_vivant(false)
+		Caravanes._mener_brigands(sim, b)
+		_assert(b.convoi["g"] == "", "Beaten off")
+	for a in ["embuscade", "escorte", "caravane_perdue", "pillage"]:
+		_assert(EvenementsMonde.textes({"cle": a, "nom": "X"})[1].contains("X"), "Words: " + a)
 	sim.evenement_annonce.disconnect(ecoute)
 	_fin_monde_essai(essai[1])
 
@@ -3572,6 +3748,21 @@ func _test_param_partie() -> void:
 	_assert(pp.fiefs.x == ini.get_int("Fiefs", "MinFiefs", -1) and pp.fiefs.y == ini.get_int("Fiefs", "MaxFiefs", -1), "SliderFiefs range comes from Partie.ini")
 	if pp.option_carte == 0 and pp.fiefs_actif:
 		_assert(pp.fiefs.z == int(pp.tailles[pp.taille].get("fiefs", -1)), "ComboTaille_Click sets the fiefs of the chosen size (load-order quirk)")
+		var t_avant: Array = [pp.taille, pp.largeur, pp.hauteur, pp.nombre_arbres, pp.fiefs]
+		pp.choisir_taille(3)
+		var l6: int = pp.largeur.z
+		pp.definir_nombre_peuples(pp.fiefs.z + 2)
+		_assert(pp.largeur.z == int(pp.tailles[4]["largeur"]) and pp.largeur.z > l6 and pp.taille == 4, "More peoples: a larger map")
+		pp.definir_nombre_peuples(7)
+		_assert(pp.largeur.z > l6 and pp.largeur.z < int(pp.tailles[4]["largeur"]), "...between two sizes of the list")
+		pp.largeur.z = 200
+		pp.definir_nombre_peuples(10)
+		_assert(pp.largeur.z == 200, "A size set by hand is kept")
+		pp.taille = t_avant[0]
+		pp.largeur = t_avant[1]
+		pp.hauteur = t_avant[2]
+		pp.nombre_arbres = t_avant[3]
+		pp.fiefs = t_avant[4]
 	# LstCartes_Click: the map's castles fix the number of peoples
 	pp.selectionner_onglet(ParamPartie.NOUVEAU_MONDE)
 	if not pp.cartes.is_empty():
@@ -3662,6 +3853,18 @@ func _test_param_partie() -> void:
 	var pp2 := ParamPartie.new()
 	pp2.charger()
 	_assert(pp2.type_partie == ParamPartie.NOUVELLE_BATAILLE and pp2.difficulte == pp.difficulte, "Form_Unload / Form_Load keep the tab and the difficulty")
+	# settings saved before the maps grew
+	pp2.choisir_taille(3)
+	var l6: int = pp2.largeur.z
+	for version in [1, 2]:
+		pp2.largeur.z = 384
+		pp2.hauteur.z = 384
+		pp2.enregistrer()
+		SaveManager.definir_option_ini(ParamPartie.FICHIER, "Monde", "VersionTailles", str(version))
+		var pp3 := ParamPartie.new()
+		pp3.charger()
+		_assert(pp3.largeur.z == (l6 if version == 1 else 384) and pp3.hauteur.z == pp3.largeur.z, "Settings with the former size take the new one, once (%d)" % pp3.largeur.z)
+	pp.enregistrer()
 	# Listes documents
 	var documents: Array = [Documents.batiments(), Documents.bestiaire(), Documents.objets(), Documents.ressources(),
 		Documents.peuples(), Documents.artworks()]

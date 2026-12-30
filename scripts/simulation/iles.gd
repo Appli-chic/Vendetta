@@ -11,7 +11,7 @@ const RAYON_ILOT: int = 3              # on small maps, whose lakes are narrow
 const ANNEAU: int = 4                  # cells of water all around, at least (one less round an islet)
 const ECART: int = 12                  # between two islands
 const CASES_PAR_TRESOR: int = 32768    # of the map, for each treasure island
-const TRESORS_MAX: int = 4
+const TRESORS_MAX: int = 6
 const ESSAIS: int = 200
 
 const RETOUR_TRESOR: float = 20.0      # minutes between the last theft and a new treasure
