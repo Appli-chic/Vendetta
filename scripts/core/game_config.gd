@@ -25,6 +25,7 @@ var age_speed_idx: int = 1  # 0..N
 var difficulty: int = 1  # 0=Easy, 1=Normal, 2=Hard
 var resurrection_lives: int = -1  # -1 unlimited
 var resurrection_speed: float = 1.0
+var repaires: int = 0                 # monster lairs: 0 none .. 3 many (Repaires.QUANTITES)
 var bonus_xp: int = 0                 # FrmParam.BonusXP (difficulty)
 var castle_hp_coef: float = 1.0       # FrmParam.CoefVieChateaux (difficulty)
 

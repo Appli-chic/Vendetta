@@ -24,6 +24,9 @@ func _run_all() -> void:
 	_test_save_roundtrip()
 	_test_reseau()
 	await _test_session_reseau()
+	_test_repaires()
+	_test_raids()
+	_test_epiques()
 	_test_interface_joueur()
 	_test_messages_et_scripts()
 	_test_options_et_stastistiques()
@@ -570,6 +573,280 @@ func _test_reseau() -> void:
 					ecarts.append("%s[%d].%s" % [nom, i, k])
 	_assert(ecarts.is_empty(), "After 80 ticks the replica matches the host (%s)" % ", ".join(ecarts.slice(0, 8)))
 	_assert(cs.characters[heros_client].x == hs.characters[heros_client].x, "The client sees its hero where the host has it")
+	VB.sim = vb_avant
+
+
+## Monster lairs (not in VB): placement, victory, guards, growth, fall, saves, network
+## Kingdoms (allies and enemies alike) send expeditions against the lairs
+func _test_raids() -> void:
+	print("[5a3] Raids on the lairs...")
+	var vb_avant = VB.sim
+	var avant: Dictionary = {}
+	for k in ["world_width", "world_height", "resource_count", "use_premade_map", "repaires", "fief_configs"]:
+		avant[k] = GameConfig.get(k)
+	GameConfig.use_premade_map = false
+	GameConfig.world_width = 256
+	GameConfig.world_height = 256
+	GameConfig.resource_count = 40
+	GameConfig.repaires = 2
+	var royaumes: Array[Dictionary] = [
+		{"people_idx": 0, "team_id": 1, "citizens": 20, "name": "A"},
+		{"people_idx": 0, "team_id": 1, "citizens": 20, "name": "Ally"},
+		{"people_idx": 0, "team_id": 2, "citizens": 20, "name": "Enemy"},
+	]
+	GameConfig.fief_configs = royaumes
+	var sim := GameSimulation.new()
+	sim.setup_custom_world(GameConfig)
+	for k in [1, 2]:
+		var f: Fief = sim.fiefs[k]
+		_assert(not Raids.envisager(sim, f, 0.001), "%s stays home when it feels too weak" % f.name)
+		_assert(Raids.envisager(sim, f, 1000.0), "%s raids a lair when it feels strong" % f.name)
+		_assert(f.raid_membres.size() == Raids.MEMBRES_MIN, "Overconfident, %s sends very few people (%d)" % [f.name, f.raid_membres.size()])
+		_assert(f.raid_membres.all(func(i: int) -> bool: return sim.characters[i].joueur == 0 and sim.characters[i].fief_id == f.id), "Only its own AI people go")
+	_assert(sim.fiefs[1].raid_cible != sim.fiefs[2].raid_cible, "Two kingdoms do not raid the same lair")
+	var f1: Fief = sim.fiefs[1]
+	var copie := GameSimulation.new()
+	_assert(copie.from_save_dict(JSON.parse_string(JSON.stringify(sim.to_save_dict())), false), "A world with a raid loads")
+	_assert(copie.fiefs[1].raid_cible == f1.raid_cible and copie.fiefs[1].raid_membres == f1.raid_membres and copie.fiefs[1].raid_fin == f1.raid_fin, "A save keeps the raid")
+	VB.sim = sim
+	# they walk to the meeting point, then attack
+	var p: VendettaCharacter = sim.characters[f1.raid_membres[0]]
+	Raids.ia_membre(sim, p)
+	_assert(p.action == 1 and Vector2(p.dir_x, p.dir_y).distance_to(Vector2(f1.raid_x, f1.raid_y)) < 100.0, "A member walks to the meeting point")
+	f1.raid_fin = 0
+	Raids._suivre(sim, f1)
+	_assert(f1.raid_phase == Raids.ASSAUT, "After the wait, the assault")
+	p.arreter()
+	Raids.ia_membre(sim, p)
+	_assert(p.action == 300 and sim.characters[p.target_char_id].fief_id == f1.raid_cible, "A member attacks the people of the lair")
+	# most of them die: the others give up
+	for i in f1.raid_membres.slice(1):
+		sim.characters[i].set_vivant(false)
+	Raids._suivre(sim, f1)
+	_assert(f1.raid_cible < 0 and f1.raid_membres.is_empty(), "A raid with too many dead is given up")
+	# a won raid takes the epic object
+	var f2: Fief = sim.fiefs[2]
+	var cible: Fief = sim.fiefs[f2.raid_cible]
+	sim.characters[cible.repaire_chef].set_vivant(false)
+	Repaires.actualiser(sim)
+	Raids._suivre(sim, f2)
+	_assert(f2.raid_phase == Raids.BUTIN, "The lair fallen, they go for the hoard")
+	var b: int = Raids._butin(sim, cible)
+	_assert(b >= 0, "There is a hoard to take")
+	while b >= 0:
+		sim.tresor_ramasser(b, sim.characters[f2.raid_membres[0]])
+		b = Raids._butin(sim, cible)
+	var porteur: VendettaCharacter = sim.characters[f2.raid_membres[0]]
+	_assert(porteur.equipped.any(Epiques.est) or porteur.inventory.any(func(s: Dictionary) -> bool: return Epiques.est(int(s["obj_idx"]))), "The raider carries the epic object")
+	for k in avant:
+		GameConfig.set(k, avant[k])
+	VB.sim = vb_avant
+
+
+## Epic objects: stronger than what can be crafted, never made nor found by chance
+func _test_epiques() -> void:
+	print("[5a4] Epic objects...")
+	var n: int = 0
+	var fabriques: Array = []
+	for b in GameDB.buildings:
+		fabriques.append_array(b.get("crafted_objects", []))
+	for i in range(GameDB.objects.size()):
+		var o: Dictionary = GameDB.objects[i]
+		if not Epiques.est(i):
+			continue
+		var base: Dictionary = GameDB.objects[Epiques.LISTE[n][0]]
+		n += 1
+		_assert(i >= GameDB.nb_objets_base and int(o["id"]) == i, "%s comes after the ordinary objects" % o["name"])
+		_assert(fabriques.has(int(base["id"])) and not fabriques.has(i) and bool(o["secret"]), "%s cannot be crafted, %s can" % [o["name"], base["name"]])
+		var mieux: int = 0
+		for c in Epiques.ENTIERS:
+			_assert(int(o[c]) >= int(base[c]), "%s: %s not below %s" % [o["name"], c, base["name"]])
+			if int(o[c]) > int(base[c]):
+				mieux += 1
+		_assert(mieux > 0, "%s is stronger than %s" % [o["name"], base["name"]])
+		# a melee or shooting weapon beats every craftable one of its skill (the siege gun aside)
+		if int(o["category"]) <= 1 and int(o["bonus_attack"]) > 0:
+			for k in fabriques:
+				var x: Dictionary = GameDB.objects[k]
+				if int(x["skill_idx"]) == int(o["skill_idx"]) and int(x["category"]) == int(o["category"]) and str(x["image"]) != "Canon":
+					_assert(int(o["bonus_attack"]) > int(x["bonus_attack"]), "%s hits harder than %s" % [o["name"], x["name"]])
+		var comp := AppearanceComposer.new()
+		var ico: Texture2D = comp.get_item_icon(i)
+		_assert(ico != null and ico != comp.get_item_icon(int(base["id"])), "%s has its own icon" % o["name"])
+	_assert(n == Epiques.LISTE.size(), "Every epic object exists (%d)" % n)
+	# a full bag still takes it, and leaves its cheapest object on the ground
+	var vb_avant = VB.sim
+	var sim := GameSimulation.new()
+	VB.sim = sim
+	var p := VendettaCharacter.new()
+	p.init(0)
+	p.equip_level = 0
+	for i in range(p.inventory.size()):
+		p.inventory[i] = {"obj_idx": 13 if i != 3 else 7, "count": 1}
+	var t := Treasure.new()
+	t.init()
+	t.ajouter_objet(GameDB.nb_objets_base)
+	t.ramasser_tresor(p)
+	_assert(int(p.inventory[3]["obj_idx"]) == GameDB.nb_objets_base, "A full bag takes an epic object")
+	_assert(sim.treasures.size() == 1 and sim.treasures[0].objects == [7], "The cheapest object is put on the ground")
+	VB.sim = vb_avant
+
+
+func _test_repaires() -> void:
+	print("[5a2] Monster lairs...")
+	var vb_avant = VB.sim
+	var avant: Dictionary = {}
+	for k in ["world_width", "world_height", "resource_count", "use_premade_map", "repaires", "fief_configs"]:
+		avant[k] = GameConfig.get(k)
+	GameConfig.use_premade_map = false
+	GameConfig.world_width = 256
+	GameConfig.world_height = 256
+	GameConfig.resource_count = 40
+	GameConfig.repaires = 2
+	var royaumes: Array[Dictionary] = [
+		{"people_idx": 0, "team_id": 1, "citizens": 8, "name": "A"},
+		{"people_idx": 0, "team_id": 2, "citizens": 8, "name": "B"},
+	]
+	GameConfig.fief_configs = royaumes
+	var sim := GameSimulation.new()
+	sim.setup_custom_world(GameConfig)
+	var l: Array = sim.fiefs.filter(func(f: Fief) -> bool: return f.repaire)
+	_assert(l.size() == 4, "4 lairs on a 256 x 256 map (got %d)" % l.size())
+	_assert(sim.castles.size() == sim.fiefs.size() and sim.houses.size() == sim.characters.size(), "Castles and houses stay aligned with fiefs and characters")
+	if l.is_empty():
+		VB.sim = vb_avant
+		return
+	for f in l:
+		var c: VendettaBuilding = sim.castles[f.id]
+		_assert(sim.world.constructible(c.x, c.y, c.width, c.height), "%s stands on buildable ground" % f.name)
+		_assert(not Repaires._sur_route(sim.world, c.x, c.y, c.width, c.height), "%s is not on a road" % f.name)
+		for i in range(2):
+			_assert(Vector2(c.x, c.y).distance_to(Vector2(sim.castles[i].x, sim.castles[i].y)) >= 700.0, "%s is away from the kingdoms" % f.name)
+		_assert(f.repaire_chef >= 0 and sim.characters[f.repaire_chef].fief_id == f.id, "%s has its boss" % f.name)
+	print("  ", l.map(func(f: Fief) -> String: return "%s, %s" % [f.name, sim.characters[f.repaire_chef].name]))
+	_assert(GameDB.names_m.size() > 10 and GameDB.names_f.size() > 10, "The lists of names are read (%d, %d)" % [GameDB.names_m.size(), GameDB.names_f.size()])
+	# guards stay home while nobody comes; each lair lives on
+	# (the villagers kept still: one passing by would start a fight)
+	for p in sim.characters:
+		if not sim.fiefs[p.fief_id].repaire:
+			p.is_ai = false
+	for _i in range(600):
+		sim.step_tick()
+	for f in l:
+		_assert(not f.repaire_vaincu and f.dead_count == 0, "%s holds with nobody around" % f.name)
+		for p in Repaires._membres(sim, f):
+			_assert(Repaires._centre(sim.castles[f.id]).distance_to(Vector2(p.x, p.y)) <= Repaires.RAYON_LAISSE + 64.0, "The guards of %s stay near it" % f.name)
+	# an intruder is attacked, and chased no further than the leash
+	var f0: Fief = l[0]
+	var c0: VendettaBuilding = sim.castles[f0.id]
+	var garde: VendettaCharacter = sim.characters[f0.repaire_chef]
+	var intrus: VendettaCharacter = sim.characters[1]
+	intrus.set_visible(true)
+	intrus.x = c0.x
+	intrus.y = c0.y
+	Repaires.ia_garde(sim, garde)
+	_assert(garde.action == 300 and sim.characters[garde.target_char_id].team_id != garde.team_id, "A guard attacks an intruder (action %d, alive %s, distance %d)" % [garde.action, garde.alive, int(Repaires._centre(c0).distance_to(Vector2(garde.x, garde.y)))])
+	garde.x = c0.x + (900.0 if c0.x < 2000 else -900.0)
+	Repaires.ia_garde(sim, garde)
+	_assert(garde.action == 1, "A guard too far gives up and walks home")
+	# the kingdoms' AI does not look for lairs, the player may
+	intrus.is_ai = true
+	var j: int = sim.ai.trouver_ennemi(intrus.id)
+	_assert(j < 0 or not sim.fiefs[sim.characters[j].fief_id].repaire, "A villager beside a lair looks for another enemy")
+	intrus.is_ai = false
+	j = sim.ai.trouver_ennemi(intrus.id)
+	_assert(j >= 0 and sim.fiefs[sim.characters[j].fief_id].repaire, "The player beside a lair finds its people")
+	intrus.set_visible(false)
+	# growth: a stronger boss, the dead guards replaced
+	var niveau: int = f0.repaire_niveau
+	var vie: float = garde.get_max_vie()
+	var mort: VendettaCharacter = Repaires._membres(sim, f0)[1]
+	mort.set_vivant(false)
+	_assert(f0.dead_count == 1, "A dead guard is counted")
+	var duree: int = sim.duree_partie
+	sim.duree_partie = sim.speed_hz * 60 * 60 * 5
+	Repaires.actualiser(sim)
+	_assert(f0.repaire_niveau > niveau and f0.repaire_niveau <= Repaires.NIVEAU_MAX, "A lair grows with time (%d -> %d)" % [niveau, f0.repaire_niveau])
+	_assert(mort.alive and f0.dead_count == 0, "Growing replaces the dead guards")
+	_assert(garde.get_max_vie() > vie, "Growing makes the boss stronger")
+	sim.duree_partie = duree
+	Repaires.actualiser(sim)
+	_assert(f0.repaire_niveau > niveau, "A lair never loses a level")
+	# saves
+	var copie := GameSimulation.new()
+	_assert(copie.from_save_dict(JSON.parse_string(JSON.stringify(sim.to_save_dict())), false), "A world with lairs loads")
+	var fc: Fief = copie.fiefs[f0.id]
+	_assert(fc.repaire and fc.repaire_niveau == f0.repaire_niveau and fc.repaire_chef == f0.repaire_chef and not fc.repaire_vaincu, "A save keeps its lairs")
+	VB.sim = sim
+	# the network replica
+	var hote := Replication.Hote.new(sim)
+	var client := Replication.Client.new(GameSimulation.new())
+	client.initialiser(bytes_to_var(var_to_bytes(hote.complet())), 0)
+	VB.sim = sim
+	# the boss dies: the lair falls and leaves its hoard, once
+	var n_tresors: int = sim.treasures.size()
+	garde.set_vivant(false)
+	Repaires.actualiser(sim)
+	Repaires.actualiser(sim)
+	_assert(f0.repaire_vaincu and not c0.is_visible(), "A lair falls with its boss")
+	# (the boss died far from its lair: its epic object lies apart from the hoard)
+	_assert(sim.treasures.size() == n_tresors + 2 and sim.treasures[-2].get_argent() >= f0.repaire_niveau * 250.0, "A fallen lair leaves one hoard")
+	var butin: Array[int] = sim.treasures[-1].objects
+	_assert(f0.repaire_niveau >= 8 and butin.size() in [2, 3] and butin.all(Epiques.est) and not Epiques.dans(sim.treasures[-2]), "A late boss drops 2 or 3 epic objects (level %d, %d)" % [f0.repaire_niveau, butin.size()])
+	_assert(butin.all(func(o: int) -> bool: return butin.count(o) == 1), "They are all different")
+	_assert(Repaires.nombre_epiques(5, 0.0) == 1 and Repaires.nombre_epiques(6, 0.0) == 2 and Repaires.nombre_epiques(6, 0.9) == 1 \
+		and Repaires.nombre_epiques(8, 0.0) == 3 and Repaires.nombre_epiques(8, 0.9) == 2, "The number of epic objects follows the level")
+	_assert(Vector2(sim.treasures[-1].x, sim.treasures[-1].y).distance_to(Vector2(garde.x, garde.y)) < 64.0, "The epic object lies where the boss died")
+	client.appliquer(bytes_to_var(var_to_bytes(hote.delta())))
+	_assert(client.sim.fiefs[f0.id].repaire_vaincu and client.sim.treasures.size() == sim.treasures.size(), "The clients see the lair fall")
+	VB.sim = sim
+	# minutes later, it comes back elsewhere, as strong as the moment asks
+	var n_persos: int = sim.characters.size()
+	var ancien := Vector2(c0.x, c0.y)
+	Repaires.actualiser(sim)
+	_assert(f0.repaire_vaincu, "A fallen lair does not come back at once")
+	duree = sim.duree_partie
+	sim.duree_partie = sim.speed_hz * 60 * 60
+	_assert(sim.duree_partie >= f0.repaire_retour, "The return is due")
+	Repaires.actualiser(sim)
+	_assert(not f0.repaire_vaincu and c0.is_visible() and Vector2(c0.x, c0.y) != ancien, "A new lair appears elsewhere (%s)" % f0.name)
+	_assert(sim.characters.size() == n_persos and f0.dead_count == 0 and Repaires._membres(sim, f0).all(func(p: VendettaCharacter) -> bool: return p.alive and p.is_ai and p.get_vie() == p.get_max_vie()), "Its guards and boss are all there")
+	_assert(f0.repaire_niveau >= 7, "Late in the game it starts at a high level (%d)" % f0.repaire_niveau)
+	_assert(sim.world.constructible(c0.x, c0.y, c0.width, c0.height) and not Repaires._sur_route(sim.world, c0.x, c0.y, c0.width, c0.height), "It stands on free ground")
+	for p in sim.characters:
+		if p.alive and p.fief_id != f0.id:
+			_assert(Repaires._centre(c0).distance_to(Vector2(p.x, p.y)) >= (900.0 if p.joueur > 0 else 400.0), "It does not appear beside anyone")
+	client.appliquer(bytes_to_var(var_to_bytes(hote.delta())))
+	var cc: VendettaBuilding = client.sim.castles[f0.id]
+	_assert(not client.sim.fiefs[f0.id].repaire_vaincu and cc.is_visible() and cc.x == c0.x and client.sim.fiefs[f0.id].people_idx == f0.people_idx \
+		and client.sim.characters[f0.repaire_chef].alive and client.sim.characters[f0.repaire_chef].name == garde.name, "The clients see the new lair")
+	VB.sim = sim
+	sim.duree_partie = duree
+	# victory: the other lairs do not count
+	sim.victoire = [false]
+	sim.victory_standard = true
+	var moi: int = sim.characters[sim.nopersos[0]].team_id
+	for f in sim.fiefs:
+		if f.team_id != moi and not f.repaire:
+			sim.castles[f.id].set_vie(0.0)
+			for p in sim.characters:
+				if p.fief_id == f.id and p.alive:
+					p.set_vivant(false)
+	sim._victoire_defaite(0)
+	_assert(sim.victoire[0], "Standing lairs do not prevent the victory")
+	GameConfig.repaires = 0
+	var sans := GameSimulation.new()
+	sans.setup_custom_world(GameConfig)
+	_assert(sans.fiefs.size() == 2, "No lair when the setup asks for none")
+	# a crowded little map must still start
+	GameConfig.repaires = 3
+	GameConfig.world_width = 128
+	GameConfig.world_height = 128
+	var petit := GameSimulation.new()
+	petit.setup_custom_world(GameConfig)
+	print("  128 x 128: %d lair(s)" % (petit.fiefs.size() - 2))
+	for k in avant:
+		GameConfig.set(k, avant[k])
 	VB.sim = vb_avant
 
 

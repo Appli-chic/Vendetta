@@ -1,4 +1,6 @@
 Outside_A1.png, Outside_A2.png, Outside_A4.png, World_A2.png, World_B.png
+Monster lairs: Dungeon_B.png, Dungeon_C.png (tilesets); Monster.png, Evil.png, SF_Monster.png,
+Actor3.png, and $BigMonster1.png, $BigMonster2.png renamed without the "$" (characters)
 (C) Gotcha Gotcha Games Inc. / YOJI OJIMA - RPG Maker MZ Run Time Package.
 
 Used under the RPG Maker MZ EULA by a registered owner of RPG Maker MZ.

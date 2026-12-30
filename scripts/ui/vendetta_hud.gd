@@ -1608,6 +1608,8 @@ func _draw_stats_bottom_right(font: Font, p: VendettaCharacter) -> void:
 func nations_en_jeu() -> Array[Fief]:
 	var l: Array[Fief] = []
 	for f in sim.fiefs:
+		if f.repaire:
+			continue
 		var c: VendettaBuilding = sim.get_castle(f.id)
 		if (c != null and c.is_visible()) or f.dead_count < f.citizen_count:
 			l.append(f)
@@ -1707,6 +1709,8 @@ func _draw_hotbar_and_temp_effects(font: Font, p: VendettaCharacter) -> void:
 			else:
 				cell_bg = Color(0.04, 0.05, 0.08, 0.84)
 				cell_bd = Color(0.24, 0.26, 0.34, 0.72)
+			if Epiques.est(disp_oi) and not is_hov:
+				cell_bd = Epiques.COULEUR
 			_boite(sr, cell_bg, cell_bd, 4, bord_w)
 
 			var icon_rect := Rect2(sr.position + Vector2(2.0, 2.0), Vector2(28.0, 28.0))
@@ -2004,8 +2008,9 @@ func _tooltip_layout(font: Font, raw_txt: String, origin: Vector2) -> Dictionary
 	var entries: Array[Dictionary] = []
 	for ln in lines:
 		var is_red: bool = ln.begins_with("&")
-		var clean: String = (ln.substr(1) if is_red else ln).strip_edges()
-		entries.append({"text": clean, "red": is_red})
+		var epique: bool = ln.begins_with("§")   # not in VB: the "epic object" line, in purple
+		var clean: String = (ln.substr(1) if is_red or epique else ln).strip_edges()
+		entries.append({"text": clean, "red": is_red, "epique": epique})
 	while not entries.is_empty() and str(entries[entries.size() - 1]["text"]).is_empty():
 		entries.pop_back()
 	if entries.is_empty():
@@ -2064,6 +2069,10 @@ func _draw_tooltip_box(font: Font, raw_txt: String, origin: Vector2) -> void:
 
 	var border_col: Color = Color(0.84, 0.34, 0.30, 0.94) if hostile else Color(ThemeFactory.COL_GOLD_DIM, 0.95)
 	var red_col: Color = Color(1.0, 0.48, 0.44)
+	var titre_col: Color = ThemeFactory.COL_GOLD
+	if entries.any(func(e: Dictionary) -> bool: return bool(e["epique"])):
+		titre_col = Color(0.90, 0.66, 1.0)
+		border_col = Epiques.COULEUR
 
 	# Soft drop shadow
 	_boite(Rect2(card.position + Vector2(2.0, 3.0), card.size), Color(0.0, 0.0, 0.0, 0.44), Color.TRANSPARENT, 6)
@@ -2080,11 +2089,11 @@ func _draw_tooltip_box(font: Font, raw_txt: String, origin: Vector2) -> void:
 		_boite(Rect2(card.position.x + 1.0, card.position.y + 1.0, card.size.x - 2.0, header_h - 1.0), hdr_bg, Color.TRANSPARENT, 4)
 		var div_col: Color = Color(0.84, 0.34, 0.30, 0.50) if hostile else Color(ThemeFactory.COL_GOLD_DIM, 0.52)
 		draw_line(Vector2(card.position.x + 6.0, card.position.y + header_h), Vector2(card.end.x - 6.0, card.position.y + header_h), div_col, 1.0)
-		_texte_ombre(font, Vector2(card.position.x + pad_x, card.position.y + 16.0), str(entries[0]["text"]), HORIZONTAL_ALIGNMENT_LEFT, card.size.x - pad_x * 2.0 + 2.0, 12, red_col if hostile else ThemeFactory.COL_GOLD)
+		_texte_ombre(font, Vector2(card.position.x + pad_x, card.position.y + 16.0), str(entries[0]["text"]), HORIZONTAL_ALIGNMENT_LEFT, card.size.x - pad_x * 2.0 + 2.0, 12, red_col if hostile else titre_col)
 		for i in range(1, entries.size()):
 			var e: Dictionary = entries[i]
 			var ly: float = card.position.y + header_h + body_top + 11.0 + float((i - 1) * 15)
-			_texte_ombre(font, Vector2(card.position.x + pad_x, ly), str(e["text"]), HORIZONTAL_ALIGNMENT_LEFT, card.size.x - pad_x * 2.0 + 2.0, 11, red_col if bool(e["red"]) else ThemeFactory.COL_TEXT)
+			_texte_ombre(font, Vector2(card.position.x + pad_x, ly), str(e["text"]), HORIZONTAL_ALIGNMENT_LEFT, card.size.x - pad_x * 2.0 + 2.0, 11, red_col if bool(e["red"]) else (Epiques.COULEUR if bool(e["epique"]) else ThemeFactory.COL_TEXT))
 
 
 func _cursor_attached_resource(p: VendettaCharacter) -> int:

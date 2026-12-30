@@ -538,7 +538,7 @@ func tresor_generer() -> void:
 				t.set_ressource(r, float(VB.clng(VB.rnd() * 20.0 + 1.0)))
 		borne = VB.clng(VB.rnd() * 6.0 + 1.0)
 		for _j in range(borne + 1):
-			var k: int = VB.clng(VB.rnd() * (GameDB.objects.size() - 1))
+			var k: int = VB.clng(VB.rnd() * (GameDB.nb_objets_base - 1))
 			if not bool(VB.of(k, "secret", false)):
 				t.ajouter_objet(k)
 		if t.is_empty():
@@ -926,6 +926,8 @@ func step_tick() -> void:
 		temp_vitesse = 0
 		actions_persos()
 		actions_tresors()
+		Repaires.actualiser(self)
+		Raids.actualiser(self)
 	capacities.gestion_utilisation_speciale()
 	evenements_lancer("Jouer")
 	actualiser_affichage_batiments()
@@ -968,7 +970,7 @@ func _victoire_defaite(i: int) -> void:
 	if victory_standard:
 		victoire[i] = true
 		for j in range(fiefs.size()):
-			if fiefs[j].team_id != pi.team_id:
+			if fiefs[j].team_id != pi.team_id and not fiefs[j].repaire:
 				var cj: VendettaBuilding = _at(castles, j)
 				if (cj != null and cj.is_visible()) or fiefs[j].dead_count < fiefs[j].citizen_count:
 					victoire[i] = false
@@ -1288,7 +1290,7 @@ func capture_texte() -> String:
 	l.append(str(i.get("InfoJoueursMax", "")) + (str(f.citizen_count) if f != null else ""))
 	l.append(str(i.get("InfoPeuple", "")) + (str(p.fief_id + 1) if p != null else ""))
 	l.append(str(i.get("InfoEpoque", "")) + (str(VB.dget(GameDB.fief_ages, f.age, {}).get("name", "")) if f != null else ""))
-	l.append("%s%d" % [i.get("InfoFiefs", ""), fiefs.size()])
+	l.append("%s%d" % [i.get("InfoFiefs", ""), fiefs.filter(func(x: Fief) -> bool: return not x.repaire).size()])
 	l.append("%s%d" % [i.get("InfoPersonnages", ""), characters.size()])
 	return "\r\n".join(l) + "\r\n"
 
@@ -1718,6 +1720,7 @@ func setup_custom_world(cfg: Node) -> void:
 	if bool(_cfg(cfg, "use_premade_map", false)):
 		_charger_carte(str(_cfg(cfg, "premade_map_name", "")))
 		placer_chateaux(false)
+		Repaires.creer(self, int(_cfg(cfg, "repaires", 0)))
 	else:
 		world.generate_procedural(int(_cfg(cfg, "world_preset_idx", 0)))
 		placer_chateaux()
@@ -1725,6 +1728,7 @@ func setup_custom_world(cfg: Node) -> void:
 		Chargement.etape(0.82)
 		world.build_roads_between_castles(castles, decors)
 		Chargement.etape(0.85)
+		Repaires.creer(self, int(_cfg(cfg, "repaires", 0)))
 		placer_ressources()
 	Chargement.etape(0.86)
 	placer_joueurs()
@@ -1732,6 +1736,7 @@ func setup_custom_world(cfg: Node) -> void:
 	_vitesse_epoque(cfg)
 	_commencer_fin(cfg, true, false)
 	_moteur_init()
+	Repaires.preparer(self)
 
 
 ## Commencer, mode NouvelleBataille

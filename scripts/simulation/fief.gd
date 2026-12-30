@@ -19,6 +19,20 @@ var emperor_id: int = -1             # Empereur
 var gold: float = 0.0                # Argent
 var resources: PackedFloat64Array = PackedFloat64Array()
 var market_building_ids: Array[int] = []  # Marches (Collection)
+# Not in VB: a monster lair (see Repaires)
+var repaire: bool = false
+var repaire_niveau: int = 0
+var repaire_chef: int = -1           # character index of its boss
+var repaire_vaincu: bool = false
+var repaire_retour: int = 0          # duree_partie from which a fallen lair comes back elsewhere
+# Not in VB: this kingdom's expedition against a lair (see Raids)
+var raid_cible: int = -1             # fief index of the lair, -1: none
+var raid_phase: int = 0
+var raid_membres: Array[int] = []    # characters still in it
+var raid_effectif: int = 0           # how many left home
+var raid_x: int = 0                  # meeting point
+var raid_y: int = 0
+var raid_fin: int = 0                # duree_partie at which the phase ends
 
 
 ## Init
@@ -238,6 +252,10 @@ func to_dict() -> Dictionary:
 		"changing_age": changing_age, "age_timer": age_timer, "age_timer_max": age_timer_max,
 		"citizen_count": citizen_count, "dead_count": dead_count, "emperor_id": emperor_id,
 		"gold": gold, "resources": Array(resources), "markets": market_building_ids.duplicate(),
+		"repaire": repaire, "repaire_niveau": repaire_niveau,
+		"repaire_chef": repaire_chef, "repaire_vaincu": repaire_vaincu, "repaire_retour": repaire_retour,
+		"raid_cible": raid_cible, "raid_phase": raid_phase, "raid_membres": raid_membres.duplicate(),
+		"raid_effectif": raid_effectif, "raid_x": raid_x, "raid_y": raid_y, "raid_fin": raid_fin,
 	}
 
 
@@ -256,6 +274,20 @@ func from_dict(d: Dictionary) -> void:
 	dead_count = int(d.get("dead_count", 0))
 	emperor_id = int(d.get("emperor_id", -1))
 	gold = float(d.get("gold", 0.0))
+	repaire = bool(d.get("repaire", false))
+	repaire_niveau = int(d.get("repaire_niveau", 0))
+	repaire_chef = int(d.get("repaire_chef", -1))
+	repaire_vaincu = bool(d.get("repaire_vaincu", false))
+	repaire_retour = int(d.get("repaire_retour", 0))
+	raid_cible = int(d.get("raid_cible", -1))
+	raid_phase = int(d.get("raid_phase", 0))
+	raid_membres.clear()
+	for v in d.get("raid_membres", []):
+		raid_membres.append(int(v))
+	raid_effectif = int(d.get("raid_effectif", 0))
+	raid_x = int(d.get("raid_x", 0))
+	raid_y = int(d.get("raid_y", 0))
+	raid_fin = int(d.get("raid_fin", 0))
 	var ra: Array = d.get("resources", [])
 	for i in range(mini(resources.size(), ra.size())):
 		resources[i] = float(ra[i])

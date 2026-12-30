@@ -32,7 +32,8 @@ func get_item_icon(obj_idx: int) -> Texture2D:
 	var img_name: String = str(GameDB.objects[obj_idx].get("image", ""))
 	if img_name.is_empty():
 		return null
-	return get_tex("Objets/" + img_name)
+	var icone: Texture2D = get_tex("Objets/" + img_name)
+	return Epiques.icone(icone) if Epiques.est(obj_idx) else icone
 
 
 func get_resource_icon(res_idx: int) -> Texture2D:
@@ -227,6 +228,8 @@ func draw_character(canvas: CanvasItem, c: VendettaCharacter, screen_pos: Vector
 		if bool(ov.get("is_mount", false)):
 			continue
 		var tex: Texture2D = _resolve_overlay_tex(str(ov.get("sub_dir", "")), str(ov.get("file", "")))
+		if Epiques.est(int(ov.get("obj_idx", -1))):
+			tex = Epiques.teindre(tex)
 		if tex != null:
 			_dessiner_couche(canvas, tex, rider_pos, Rect2(float(rider_col * c.width), float(row * c.height), float(c.width), float(c.height)), mod, ligne_eau)
 

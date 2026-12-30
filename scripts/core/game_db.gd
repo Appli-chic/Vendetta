@@ -34,6 +34,7 @@ var buildings_sorted: Array[int] = []
 var object_skills: Array[Dictionary] = []
 var object_skill_id_map: Dictionary = {}
 var objects: Array[Dictionary] = []
+var nb_objets_base: int = 0        # those of the data files; the epic ones follow (see Epiques)
 
 var resistances: Array[Dictionary] = []
 var statuses: Array[Dictionary] = []
@@ -191,6 +192,8 @@ func load_all(p_lang_idx: int = 0) -> void:
 	_load_messages_and_ui()
 	_apply_english_overlays()
 	_postprocess_all()
+	nb_objets_base = objects.size()
+	Epiques.creer()
 	_load_ai_list()
 	is_loaded = true
 
@@ -1248,20 +1251,18 @@ func _load_treasure_tiers() -> void:
 
 
 func _load_names() -> void:
-	names_m.clear()
-	names_f.clear()
-	var ini_m := VendettaIni.load_file(DONNEES_DIR + "NomsM.ini")
-	for sec in ini_m.sections_order:
-		for e in ini_m.get_entries(sec):
-			var v: String = str(e["val"]).strip_edges()
-			if not v.is_empty():
-				names_m.append(v)
-	var ini_f := VendettaIni.load_file(DONNEES_DIR + "NomsF.ini")
-	for sec in ini_f.sections_order:
-		for e in ini_f.get_entries(sec):
-			var v: String = str(e["val"]).strip_edges()
-			if not v.is_empty():
-				names_f.append(v)
+	names_m = _lire_noms("NomsM.ini")
+	names_f = _lire_noms("NomsF.ini")
+
+
+## One name per line, without sections (an INI reader finds nothing in them)
+func _lire_noms(fichier: String) -> Array[String]:
+	var l: Array[String] = []
+	for ligne in FileAccess.get_file_as_string(DONNEES_DIR + fichier).split("\n"):
+		var n: String = ligne.strip_edges()
+		if not n.is_empty() and not n.begins_with("[") and not n.begins_with(";"):
+			l.append(n)
+	return l
 
 
 func _load_comments() -> void:

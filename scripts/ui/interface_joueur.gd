@@ -524,6 +524,8 @@ func info_bulle_terrain(curseur: int, cible: int, sur_interface: bool = false) -
 			return t10
 		11:
 			var f11: Fief = sim.fiefs[cible]
+			if f11.repaire:
+				return "&" + f11.name + "  "
 			return "&" + str(GameDB.peoples[f11.people_idx].get("castle_name", f11.name)) + "  "
 		12:
 			return str(VB.bat(sim.houses[cible].building_type).get("name", "")) + " "
@@ -1291,7 +1293,7 @@ func dialogue_valider() -> void:
 			for i in range(GameDB.resources.size()):
 				p.resources[i] = p.get_max_ressources(i)
 			for _i in range(p.inventory.size()):
-				var j: int = VB.clng(VB.rnd() * (GameDB.objects.size() - 1))
+				var j: int = VB.clng(VB.rnd() * (GameDB.nb_objets_base - 1))
 				if not bool(VB.of(j, "secret", false)):
 					p.objet_ajouter_inventaire(j)
 		else:

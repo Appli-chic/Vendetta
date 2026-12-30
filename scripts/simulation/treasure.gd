@@ -34,7 +34,24 @@ func ramasser_tresor(perso: VendettaCharacter) -> void:
 	for i in range(resources.size()):
 		perso.set_ressource(i, perso.get_ressource(i) + resources[i])
 	for o in objects:
+		if Epiques.est(o) and perso.inventaire_plein():
+			_faire_place(perso)
 		perso.objet_ajouter_inventaire(o, true)
+
+
+## A full bag loses what is picked up (VB); for an epic object the cheapest
+## ordinary one is put on the ground instead
+func _faire_place(perso: VendettaCharacter) -> void:
+	var choix: int = -1
+	for i in range(perso.inventory.size()):
+		var o: int = int(perso.inventory[i]["obj_idx"])
+		if int(perso.inventory[i]["count"]) == 1 and not Epiques.est(o) and not bool(VB.of(o, "inseparable", false)) \
+				and (choix < 0 or int(VB.of(o, "sell_price", 0)) < int(VB.of(int(perso.inventory[choix]["obj_idx"]), "sell_price", 0))):
+			choix = i
+	if choix >= 0:
+		var laisse: int = int(perso.inventory[choix]["obj_idx"])
+		perso.objet_inventaire_detruire(choix)
+		VB.sim.treasures[VB.sim.tresor_creer(int(perso.x), int(perso.y))].ajouter_objet(laisse)
 
 
 func _calculer_indice_image() -> void:
@@ -50,6 +67,9 @@ func nombre_objets() -> int:
 
 
 func nom() -> String:
+	for o in objects:
+		if Epiques.est(o):
+			return str(VB.of(o, "name", ""))
 	if image_idx >= 0 and image_idx < GameDB.treasure_tiers.size():
 		return str(GameDB.treasure_tiers[image_idx].get("name", ""))
 	return ""

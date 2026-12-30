@@ -821,9 +821,10 @@ func _construire_cadre_fiefs() -> void:
 	_cadre_fiefs = VBoxContainer.new()
 	_cadre_fiefs.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	var g := GridContainer.new()
-	g.columns = 2
+	g.columns = 4   # both on one row: the screen is short
 	_cadre_fiefs.add_child(g)
 	_curseur(g, "fiefs", _t("EtiquetteFiefsNombre", "Nombre de peuples :"), func(v: int) -> void: param.definir_fiefs(v))
+	_combo(g, "repaires", _t("EtiquetteMondeRepaires", "Repaires de monstres :"), func(i: int) -> void: param.repaires = i)
 	_chk_equilibre = CheckBox.new()
 	_chk_equilibre.text = _t("BoutonFiefsEquilibrer")
 	_chk_equilibre.toggled.connect(func(b: bool) -> void:
@@ -1041,6 +1042,7 @@ func _rafraichir() -> void:
 	_remplir_combo(_combos["epoque"], param.epoques, param.epoque)
 	_remplir_combo(_combos["ressources_depart"], param.ressources_depart, param.ressource_depart)
 	_remplir_combo(_combos["vitesse_epoque"], param.vitesses_epoque, param.vitesse_epoque)
+	_remplir_combo(_combos["repaires"], param.choix_repaires, param.repaires)
 	_remplir_combo(_combos["difficulte"], param.difficultes, param.difficulte)
 	_remplir_combo(_combos["resurrection_nombre"], param.resurrections_nombre, param.resurrection_nombre)
 	_remplir_combo(_combos["resurrection_vitesse"], param.resurrections_vitesse, param.resurrection_vitesse)

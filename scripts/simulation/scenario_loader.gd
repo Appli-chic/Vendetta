@@ -450,7 +450,7 @@ static func _perso_tirer_equipement_hasard(p: VendettaCharacter, chance: float) 
 	if VB.rnd() < chance / 100.0:
 		var xo: int = 0
 		for _e in range(MAX_ESSAIS):
-			xo = VB.vint(VB.rnd() * (GameDB.objects.size() - 1))
+			xo = VB.vint(VB.rnd() * (GameDB.nb_objets_base - 1))
 			if not bool(VB.of(xo, "secret", false)):
 				break
 		p.objet_ajouter_inventaire(xo, true)

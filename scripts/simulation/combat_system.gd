@@ -196,7 +196,7 @@ func perso_tuer_perso(att: VendettaCharacter, def: VendettaCharacter, coup_detat
 		if def.equipped[i] >= 0:
 			var oi: int = def.equipped[i]
 			if VB.rnd() < co and not bool(VB.of(oi, "indestructible", false)):
-				if VB.rnd() > cd:
+				if VB.rnd() > cd or Epiques.est(oi):   # an epic object is never destroyed
 					if pille:
 						att.objet_ajouter_inventaire(oi, true)
 					else:
@@ -206,7 +206,7 @@ func perso_tuer_perso(att: VendettaCharacter, def: VendettaCharacter, coup_detat
 		var oi2: int = int(def.inventory[i]["obj_idx"])
 		if oi2 >= 0:
 			if VB.rnd() < co and not bool(VB.of(oi2, "indestructible", false)):
-				if VB.rnd() > cd:
+				if VB.rnd() > cd or Epiques.est(oi2):
 					if pille:
 						att.objet_ajouter_inventaire(oi2, true)
 					else:

@@ -165,6 +165,8 @@ var _map_terrain_tex: Texture2D
 var map_expanded: bool = false  # the map window opens small; its button enlarges it
 var map_show_resources: bool = false
 var map_show_labels: bool = true
+## Map: the monster lairs and their people (neutral), apart from the red enemies
+const COL_REPAIRE := Color(0.78, 0.42, 0.98)
 var map_zoom: float = 1.0
 var map_view_center: Vector2 = Vector2(0.5, 0.5)
 var map_res_filter: int = -1
@@ -1608,6 +1610,10 @@ func _hover_win_inventory(lp: Vector2, p: VendettaCharacter, _alt: bool, _shift:
 	return ""
 
 
+func _de_repaire(c: VendettaCharacter) -> bool:
+	return c.fief_id >= 0 and c.fief_id < sim.fiefs.size() and sim.fiefs[c.fief_id].repaire
+
+
 static func _map_shows_char(c: VendettaCharacter) -> bool:
 	return c != null and c.alive and c.is_visible() and not c.is_projectile
 
@@ -1734,6 +1740,8 @@ func format_object_tooltip(obj_idx: int, p: VendettaCharacter, en_sac: bool = fa
 		return ""
 	var o: Dictionary = GameDB.objects[obj_idx]
 	var lines: Array[String] = [str(o.get("name", ""))]
+	if bool(o.get("epique", false)):
+		lines.append("§" + ("Epic object" if GameDB.lang_idx == 1 else "Objet épique"))
 	var atk: int = int(o.get("bonus_attack", 0))
 	var df: int = int(o.get("bonus_defense", 0))
 	var arm: int = int(o.get("bonus_armor", 0))
@@ -2882,6 +2890,9 @@ func _draw_win_inventory(canvas: CanvasItem, font: Font, wp: Vector2, p: Vendett
 			cell_border = ThemeFactory.COL_GOLD
 		elif oi >= 0:
 			cell_border = Color(ThemeFactory.COL_GOLD_DIM, 0.85)
+			if Epiques.est(oi):
+				cell_bg = Color(0.17, 0.07, 0.25, 0.95)
+				cell_border = Epiques.COULEUR
 		_boite(canvas, Rect2(sp - Vector2(1.0, 1.0), Vector2(34.0, 34.0)), cell_bg, cell_border, 4, 2 if is_valid else 1)
 		if oi >= 0:
 			var itex: Texture2D = composer.get_item_icon(oi)
@@ -2948,6 +2959,9 @@ func _draw_win_inventory(canvas: CanvasItem, font: Font, wp: Vector2, p: Vendett
 			cnt = int(p.inventory[si]["count"])
 		var c_bg: Color = (Color(0.22, 0.17, 0.10, 0.96) if use_house else Color(0.12, 0.13, 0.18, 0.96)) if is_hov else cell_idle_bg
 		var c_border: Color = ThemeFactory.COL_GOLD if is_hov else (Color(ThemeFactory.COL_GOLD_DIM, 0.8) if oi >= 0 else cell_idle_border)
+		if Epiques.est(oi) and not is_hov:
+			c_bg = Color(0.17, 0.07, 0.25, 0.96)
+			c_border = Epiques.COULEUR
 		_boite(canvas, Rect2(sp, Vector2(INV_CELL, INV_CELL)), c_bg, c_border, 3)
 		if oi >= 0:
 			var itex: Texture2D = composer.get_item_icon(oi)
@@ -3130,6 +3144,10 @@ func _draw_win_map(canvas: CanvasItem, font: Font, wp: Vector2, p: VendettaChara
 		elif fief.team_id == p.team_id:
 			canvas.draw_rect(Rect2(cpos - Vector2(5.0, 5.0), Vector2(10.0, 10.0)), Color(0.06, 0.08, 0.12, 0.9), true)
 			canvas.draw_rect(Rect2(cpos - Vector2(4.0, 4.0), Vector2(8.0, 8.0)), Color(0.76, 0.86, 0.98), true)
+		elif fief.repaire:
+			# a lair: a violet diamond, no kingdom's square
+			canvas.draw_colored_polygon(PackedVector2Array([cpos + Vector2(0, -7), cpos + Vector2(7, 0), cpos + Vector2(0, 7), cpos + Vector2(-7, 0)]), Color(0.10, 0.04, 0.14, 0.95))
+			canvas.draw_colored_polygon(PackedVector2Array([cpos + Vector2(0, -5), cpos + Vector2(5, 0), cpos + Vector2(0, 5), cpos + Vector2(-5, 0)]), COL_REPAIRE)
 		else:
 			canvas.draw_rect(Rect2(cpos - Vector2(5.0, 5.0), Vector2(10.0, 10.0)), Color(0.92, 0.25, 0.22, 0.95), true)
 			canvas.draw_rect(Rect2(cpos - Vector2(3.5, 3.5), Vector2(7.0, 7.0)), Color(0.24, 0.14, 0.14), true)
@@ -3165,7 +3183,7 @@ func _draw_win_map(canvas: CanvasItem, font: Font, wp: Vector2, p: VendettaChara
 		if army_sel and ij.soldats_selectionnes.has(c.id):
 			canvas.draw_rect(Rect2(ppos - Vector2(2.0, 2.0), Vector2(4.0, 4.0)), Color(0.20, 0.92, 1.0), true)
 		else:
-			var pcol: Color = Color(0.26, 0.58, 1.0) if c.team_id == p.team_id else Color(0.95, 0.18, 0.16)
+			var pcol: Color = Color(0.26, 0.58, 1.0) if c.team_id == p.team_id else (COL_REPAIRE if _de_repaire(c) else Color(0.95, 0.18, 0.16))
 			canvas.draw_rect(Rect2(ppos - Vector2(2.0, 2.0), Vector2(4.0, 4.0)), Color(0.04, 0.04, 0.06, 0.75), true)
 			canvas.draw_rect(Rect2(ppos - Vector2(1.5, 1.5), Vector2(3.0, 3.0)), pcol, true)
 
@@ -3185,14 +3203,15 @@ func _draw_win_map(canvas: CanvasItem, font: Font, wp: Vector2, p: VendettaChara
 		for cs in sim.castles:
 			if not cs.is_visible(): continue
 			var fief_l: Fief = sim.fiefs[cs.fief_id]
-			var fname: String = fief_l.name
+			# a lair: its level only (its long name shows on hover)
+			var fname: String = str(fief_l.repaire_niveau) if fief_l.repaire else fief_l.name
 			if fname.is_empty(): continue
 			var cpos_l: Vector2 = _map_world_to_rect(float(cs.x) + float(cs.width) * 0.5, float(cs.y) + float(cs.height) * 0.5, abs_mr)
 			if not abs_mr.has_point(cpos_l): continue
 			var tw_f: float = font.get_string_size(fname, HORIZONTAL_ALIGNMENT_LEFT, -1, 9).x
 			var lx: float = clampf(cpos_l.x - tw_f * 0.5, abs_mr.position.x + 2.0, maxf(abs_mr.position.x + 2.0, abs_mr.end.x - tw_f - 2.0))
 			var ly: float = clampf(cpos_l.y + 14.0, abs_mr.position.y + 10.0, abs_mr.end.y - 3.0)
-			var lcol: Color = Color(1.0, 0.92, 0.60) if cs.fief_id == p.fief_id else (Color(0.84, 0.92, 1.0) if fief_l.team_id == p.team_id else Color(1.0, 0.66, 0.62))
+			var lcol: Color = Color(1.0, 0.92, 0.60) if cs.fief_id == p.fief_id else (Color(0.84, 0.92, 1.0) if fief_l.team_id == p.team_id else (Color(0.88, 0.68, 1.0) if fief_l.repaire else Color(1.0, 0.66, 0.62)))
 			_texte_ombre(canvas, font, Vector2(lx, ly), fname, HORIZONTAL_ALIGNMENT_LEFT, tw_f + 4.0, 9, lcol)
 
 	# Layer 8: Camera viewport box
@@ -3237,6 +3256,7 @@ func _draw_win_map(canvas: CanvasItem, font: Font, wp: Vector2, p: VendettaChara
 			[Color(0.42, 1.0, 0.54), "Hero" if en else "Héros"],
 			[Color(0.26, 0.58, 1.0), "Ally" if en else "Allié"],
 			[Color(0.95, 0.18, 0.16), "Enemy" if en else "Ennemi"],
+			[COL_REPAIRE, "Lair" if en else "Repaire"],
 			[Color(0.96, 0.78, 0.24), "Market" if en else "Marché"],
 		]
 		var lx_leg: float = wp.x + 236.0
@@ -3246,8 +3266,8 @@ func _draw_win_map(canvas: CanvasItem, font: Font, wp: Vector2, p: VendettaChara
 			_texte_ombre(canvas, font, Vector2(lx_leg + 6.0, leg_y + 3.5), lt, HORIZONTAL_ALIGNMENT_LEFT, 56.0, 9, ThemeFactory.COL_TEXT_DIM)
 			lx_leg += font.get_string_size(lt, HORIZONTAL_ALIGNMENT_LEFT, -1, 9).x + 18.0
 	else:
-		var lx_c: float = wp.x + ws.x - 56.0
-		for col in [Color(0.42, 1.0, 0.54), Color(0.26, 0.58, 1.0), Color(0.95, 0.18, 0.16), Color(0.96, 0.78, 0.24)]:
+		var lx_c: float = wp.x + ws.x - 68.0
+		for col in [Color(0.42, 1.0, 0.54), Color(0.26, 0.58, 1.0), Color(0.95, 0.18, 0.16), COL_REPAIRE, Color(0.96, 0.78, 0.24)]:
 			canvas.draw_circle(Vector2(lx_c, leg_y), 3.0, col)
 			lx_c += 12.0
 

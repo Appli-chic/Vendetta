@@ -847,6 +847,12 @@ func _draw() -> void:
 			if not view_rect.intersects(Rect2(tr.x, tr.y, 26.0, 26.0)):
 				continue
 			var tier: int = tr.get_visual_tier()
+			if Epiques.dans(tr):   # a boss's epic object: a purple halo that beats
+				var bat: float = 0.5 + 0.5 * sin(Time.get_ticks_msec() * 0.004)
+				var ct := Vector2(tr.x + 13.0, tr.y + 13.0)
+				for k in range(3):
+					draw_circle(ct, 14.0 + k * 5.0 + bat * 3.0, Color(Epiques.COULEUR, 0.24 - k * 0.06))
+				draw_arc(ct, 16.0 + bat * 3.0, 0.0, TAU, 32, Color(0.92, 0.70, 1.0, 0.9), 1.5, true)
 			draw_texture_rect_region(_treasures_tex, Rect2(tr.x, tr.y, 26.0, 26.0), Rect2(float(tier * 26), 0.0, 26.0, 26.0))
 
 	# 7. Selection Box around Player's Occupied Building (Afficher_CadreSelection)
@@ -951,10 +957,14 @@ func _draw_castle(cs: VendettaBuilding, font: Font) -> void:
 	# every castle was drawn as the Humans' one), its row the fief's age
 	var ctex: Texture2D = composer.get_castle_tex(fief.people_idx)
 	var state: int = fief.age
-	if ctex != null:
+	var camp: Texture2D = RepairesMZ.camp(fief.people_idx, cs.width, cs.height) if fief.repaire else null
+	if camp != null:
+		draw_texture_rect(camp, Rect2(float(cs.x), float(cs.y), float(cs.width), float(cs.height)), false)
+	elif ctex != null:
 		var max_rows: int = maxi(1, int(ctex.get_height()) / maxi(1, cs.height))
 		state = clampi(state, 0, max_rows - 1)
-		draw_texture_rect_region(ctex, Rect2(float(cs.x), float(cs.y), float(cs.width), float(cs.height)), Rect2(0.0, float(state * cs.height), float(cs.width), float(cs.height)))
+		draw_texture_rect_region(ctex, Rect2(float(cs.x), float(cs.y), float(cs.width), float(cs.height)), Rect2(0.0, float(state * cs.height), float(cs.width), float(cs.height)),
+			RepairesMZ.TEINTE if fief.repaire else Color.WHITE)
 	if cs.hp < float(cs.max_hp):
 		_draw_hp_bar(float(cs.x), float(cs.y + cs.height + 2), float(cs.width), 5.0, cs.hp, float(cs.max_hp))
 	if fief.changing_age:
@@ -962,7 +972,7 @@ func _draw_castle(cs: VendettaBuilding, font: Font) -> void:
 		var prog: float = fief.progression_epoque()
 		draw_rect(Rect2(float(cs.x + cs.width + 2), float(cs.y), 5.0, float(cs.height)), Color(0.1, 0.1, 0.1, 0.8), true)
 		draw_rect(Rect2(float(cs.x + cs.width + 2), float(cs.y) + float(cs.height) * (1.0 - prog), 5.0, float(cs.height) * prog), Color(0.95, 0.85, 0.25), true)
-	draw_string(font, Vector2(float(cs.x), float(cs.y - 4)), fief.name, HORIZONTAL_ALIGNMENT_LEFT, -1, 11, Color(1.0, 0.92, 0.65))
+	draw_string(font, Vector2(float(cs.x), float(cs.y - 4)), fief.name, HORIZONTAL_ALIGNMENT_LEFT, -1, 11, Color(0.90, 0.72, 1.0) if fief.repaire else Color(1.0, 0.92, 0.65))
 
 
 ## World to the window's real pixels. get_screen_transform() leaves out the
@@ -1045,7 +1055,11 @@ func _draw_character_entity(c: VendettaCharacter, player: VendettaCharacter, _fo
 		# Hit: the sprite brightens towards white-red, then fades back
 		var k: float = clampf(float(flash) / DUREE_FLASH, 0.0, 1.0)
 		teinte = Color(1.0 + 2.2 * k, 1.0 + 1.1 * k, 1.0 + 1.1 * k)
-	composer.draw_character(self, c, pos, alpha, water_clip, teinte)
+	var repaire: Fief = RepairesMZ.fief_de(sim, c)
+	if repaire == null:
+		composer.draw_character(self, c, pos, alpha, water_clip, teinte)
+	elif not RepairesMZ.dessiner(self, repaire, c, pos, alpha, water_clip, teinte):
+		composer.draw_character(self, c, pos, alpha, water_clip, teinte * RepairesMZ.TEINTE)
 	if dans_eau:
 		_remous(c, Vector2(feet.x, pos.y + float(c.height - water_clip)))
 

@@ -263,9 +263,14 @@ func comportement_ia_persos(i: int, simple: bool = false) -> void:
 		# VBScript personas (IAScripts\*.txt run through MSScriptControl) are not
 		# supported by this port; such personas stay idle.
 		return
+	if not p.is_summon and p.fief_id >= 0 and p.fief_id < S.fiefs.size() and S.fiefs[p.fief_id].repaire:
+		Repaires.ia_garde(S, p)
+		return
 	if p.is_alive():
 		ia_equiper(i)
 		if p.get_ia_berserk() > 0:
+			pass
+		elif Raids.ia_membre(S, p):
 			pass
 		elif p.choose_ai:
 			comportement_ia2(i, simple)
@@ -679,7 +684,7 @@ func _ia_attaquer_perso(n: int) -> Array:
 			if distance_adversaire[n] > DISTANCE_ADVERSAIRE_MAX:
 				distance_adversaire[n] = VB.clng(DISTANCE_ADVERSAIRE_MIN)
 		var t: VendettaCharacter = _p(indice_adversaire[n])
-		if distance_adversaire[n] > _dist(me.x, me.y, t.x, t.y) and t.team_id != me.team_id and t.is_attackable():
+		if distance_adversaire[n] > _dist(me.x, me.y, t.x, t.y) and t.team_id != me.team_id and t.is_attackable() and not Repaires.ignore(S, me, t.fief_id):
 			return [true, indice_adversaire[n]]
 		indice_adversaire[n] += 1
 	return [false, -1]
@@ -735,7 +740,7 @@ func _ia_attaquer_chateau(n: int) -> Array:
 				distance_chateau_ennemi[n] = VB.clng(DISTANCE_ADVERSAIRE_MIN)
 		var k: int = indice_chateau_ennemi[n]
 		var c: VendettaBuilding = _c(k)
-		if distance_chateau_ennemi[n] > _dist(me.x, me.y, c.x, c.y) and _f(k).team_id != me.team_id and c.is_visible():
+		if distance_chateau_ennemi[n] > _dist(me.x, me.y, c.x, c.y) and _f(k).team_id != me.team_id and c.is_visible() and not Repaires.ignore(S, me, k):
 			found = true
 			indice = k
 			i = nombre_recherche_par_tour
@@ -766,7 +771,7 @@ func trouver_ennemi(i: int, x: int = -1, y: int = -1) -> int:
 	var distance: int = VB.clng(S.world.diagonal)
 	for j in range(S.characters.size()):
 		var q: VendettaCharacter = _p(j)
-		if q.team_id != equipe and q.is_attackable():
+		if q.team_id != equipe and q.is_attackable() and not Repaires.ignore(S, _p(i), q.fief_id):
 			var td: int = VB.clng(_dist(x, y, q.x, q.y))
 			if distance > td:
 				distance = td
@@ -850,7 +855,7 @@ func trouver_chateau_ennemi(i: int) -> int:
 	for j in range(S.castles.size()):
 		var c: VendettaBuilding = _c(j)
 		var d: float = _dist(p.x, p.y, c.x, c.y)
-		if p.team_id != _f(j).team_id and c.is_visible() and distance > d:
+		if p.team_id != _f(j).team_id and c.is_visible() and distance > d and not Repaires.ignore(S, p, j):
 			distance = VB.clng(d)
 			out = j
 	return out
@@ -1568,7 +1573,7 @@ func obstacle(numero_joueur: int, x: int, y: int, largeur: int = 0, hauteur: int
 	var pne: int = _p(numero_joueur).team_id
 	for i in range(S.characters.size()):
 		var q: VendettaCharacter = _p(i)
-		if est_superpose(x, y, q.x, q.y, largeur, hauteur, q.width, q.height):
+		if est_superpose(x, y, q.x, q.y, largeur, hauteur, q.width, q.height) or Repaires.touche_chef(S, q, x, y, largeur, hauteur):
 			if q.team_id != pne and q.is_attackable():
 				if i != numero_joueur:
 					res = 9
@@ -1705,7 +1710,7 @@ func obstacle_ennemi(perso: VendettaCharacter, x: int, y: int, largeur: int = 0,
 	var pne: int = perso.team_id
 	for i in range(S.characters.size()):
 		var q: VendettaCharacter = _p(i)
-		if est_superpose(x, y, q.x, q.y, largeur, hauteur, q.width, q.height):
+		if est_superpose(x, y, q.x, q.y, largeur, hauteur, q.width, q.height) or Repaires.touche_chef(S, q, x, y, largeur, hauteur):
 			if q.team_id != pne and q.is_attackable():
 				indice_obstacle = i
 				return true
