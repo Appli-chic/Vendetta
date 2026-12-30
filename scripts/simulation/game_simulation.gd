@@ -1008,6 +1008,7 @@ func step_tick() -> void:
 		Tactique.actualiser(self)
 		Strategie.actualiser(self)
 		Strategie.mener(self)
+		Eclaireurs.actualiser(self)
 		EvenementsMonde.actualiser(self)
 		Saisons.actualiser(self)
 	capacities.gestion_utilisation_speciale()

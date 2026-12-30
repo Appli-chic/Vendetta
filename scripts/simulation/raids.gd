@@ -68,7 +68,7 @@ static func envisager(S: GameSimulation, f: Fief, jugement: float) -> bool:
 ## Pacific people too: a kingdom of craftsmen sends its militia
 static func _peut_partir(p: VendettaCharacter) -> bool:
 	return p.is_ai and p.alive and p.joueur == 0 and not p.is_summon and not p.is_projectile and not p.emperor \
-		and not p.immobile and not p.is_in_combat() and not Caravanes._engages.has(p.id)
+		and not p.immobile and not p.is_in_combat() and not Caravanes._engages.has(p.id) and not Eclaireurs.est(VB.sim, p)
 
 
 ## Fighting strength of a group: what it can take times what it deals
@@ -82,7 +82,7 @@ static func force(groupe: Array) -> float:
 	return sqrt(tient * frappe)
 
 
-## The nearest standing lair nobody is attacking
+## The nearest standing lair it knows of and nobody is attacking
 static func _repaire_proche(S: GameSimulation, f: Fief) -> Fief:
 	var c: VendettaBuilding = S.get_castle(f.id)
 	if c == null or not c.is_visible():
@@ -90,7 +90,7 @@ static func _repaire_proche(S: GameSimulation, f: Fief) -> Fief:
 	var res: Fief = null
 	var distance: float = INF
 	for r in S.fiefs:
-		if not r.repaire or r.repaire_vaincu or Iles.sur(S.world, Repaires._centre(S.castles[r.id])) or S.fiefs.any(func(x: Fief) -> bool: return x.raid_cible == r.id):
+		if not r.repaire or r.repaire_vaincu or Iles.sur(S.world, Repaires._centre(S.castles[r.id])) or not Brouillard.sait_batiment(S, f.id, S.castles[r.id]) or S.fiefs.any(func(x: Fief) -> bool: return x.raid_cible == r.id):
 			continue
 		var d: float = Repaires._centre(c).distance_to(Repaires._centre(S.castles[r.id]))
 		if d < distance:

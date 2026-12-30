@@ -19,6 +19,7 @@ extends RefCounted
 ##   cd, cdt, cdm    not before: another war, another truce asked, another change of trade
 ##   prop, pg, pfin  expedition proposed to a human emperor
 ##   dem, dfin       a nation asks a human emperor for a truce
+##   rap, app, ecl, ev, er, ei, en, efin, ecd   what it knows of the others: see Eclaireurs
 ##   niv          its own level, -1: that of the world (evenement["ia"])
 
 const NIVEAUX: int = 3                 # as in VB, normal, formidable
@@ -93,6 +94,7 @@ const TEXTES: Dictionary = {
 	"guerre_gagnee": [["Expédition victorieuse", "Vos soldats ont pillé : %s"], ["A victorious expedition", "Your soldiers plundered: %s"]],
 	"guerre_perdue": [["Expédition repoussée", "Vos soldats rentrent de chez : %s"], ["Expedition beaten off", "Your soldiers come back from: %s"]],
 	"guerre_repoussee": [["L'ennemi se retire", "Votre village a tenu contre : %s"], ["The enemy withdraws", "Your village held against: %s"]],
+	"village_appris": [["Des nouvelles du marché", "Vos marchands savent où se trouve : %s"], ["News from the market", "Your merchants know where to find: %s"]],
 	"chateau_pris": [["Un château est tombé", "Vainqueur : %s"], ["A castle has fallen", "Winner: %s"]],
 	"conseil": [["Votre conseil propose une expédition", "Contre : %s. Décidez au château"], ["Your council suggests an expedition", "Against: %s. Decide in the castle"]],
 	"treve": [["Une trêve est conclue", "Votre nation ne se bat plus contre : %s"], ["A truce is made", "Your nation no longer fights: %s"]],
@@ -118,10 +120,13 @@ static func lire(d: Dictionary) -> Dictionary:
 	if d.is_empty():
 		return {}
 	var out: Dictionary = {"car": str(d.get("car", "")), "but": str(d.get("but", DEVELOPPER))}
-	for k: String in ["niv", "cible", "g", "ph", "eff", "i", "fin", "pris", "mai", "cd", "cdt", "cdm", "prop", "pg", "pfin", "dem", "dfin", "att"]:
-		out[k] = int(d.get(k, -1 if k in ["niv", "cible", "mai", "prop", "dem"] else 0))
-	for k: String in ["mem", "route"]:
+	for k: String in ["niv", "cible", "g", "ph", "eff", "i", "fin", "pris", "mai", "cd", "cdt", "cdm", "prop", "pg", "pfin", "dem", "dfin", "att", "ecl", "ev", "ei", "en", "efin", "ecd"]:
+		out[k] = int(d.get(k, -1 if k in ["niv", "cible", "mai", "prop", "dem", "ecl", "ev"] else 0))
+	for k: String in ["mem", "route", "er", "app"]:
 		out[k] = d.get(k, []).map(func(v: Variant) -> int: return int(v))
+	out["rap"] = {}
+	for k in d.get("rap", {}):
+		out["rap"][str(k)] = [float(d["rap"][k][0]), float(d["rap"][k][1]), int(d["rap"][k][2])]
 	out["ran"] = {}
 	for k in d.get("ran", {}):
 		out["ran"][str(k)] = float(d["ran"][k])
@@ -256,11 +261,25 @@ static func _gens(S: GameSimulation, f: Fief) -> Array:
 	return S.characters.filter(func(p: VendettaCharacter) -> bool: return p.fief_id == f.id and not p.is_summon and not p.is_projectile)
 
 
-## Its strength at home as another nation believes it to be
-static func _estimer(S: GameSimulation, x: Fief) -> float:
-	var la: Array = _gens(S, x).filter(func(p: VendettaCharacter) -> bool:
+## Those who would defend it
+static func chez_eux(S: GameSimulation, x: Fief) -> Array:
+	return _gens(S, x).filter(func(p: VendettaCharacter) -> bool:
 		return p.alive and not x.raid_membres.has(p.id) and not membre(S, p))
-	return Raids.force(la) * exp((VB.rnd() * 2.0 - 1.0) * log(COUP_D_OEIL))
+
+
+## Its strength at home as f believes it to be; in the fog, from what was last
+## seen of it, the older the less sure. Never seen: thought to be as strong as f
+static func _estimer(S: GameSimulation, f: Fief, x: Fief) -> float:
+	var erreur: float = COUP_D_OEIL
+	var force: float
+	if Brouillard.actif(S):
+		var r: Array = Eclaireurs.rapport(f, x)
+		if not r.is_empty():
+			erreur *= pow(2.0, Eclaireurs._age(S, r) / Eclaireurs.OUBLI)
+		force = Raids.force(chez_eux(S, f)) if r.is_empty() else float(r[0])
+	else:
+		force = Raids.force(chez_eux(S, x))
+	return force * exp((VB.rnd() * 2.0 - 1.0) * log(erreur))
 
 
 static func penser(S: GameSimulation, f: Fief) -> void:
@@ -301,8 +320,10 @@ static func _choisir_but(S: GameSimulation, f: Fief, vivants: Array) -> String:
 		return DEVELOPPER
 	var moyenne: float = 0.0
 	var colere: float = 0.0
+	var vus: Array = autres.filter(func(x: Fief) -> bool: return not Brouillard.actif(S) or not Eclaireurs.rapport(f, x).is_empty())
 	for x: Fief in autres:
-		moyenne += Raids.force(_gens(S, x).filter(func(p: VendettaCharacter) -> bool: return p.alive)) / autres.size()
+		if vus.has(x):
+			moyenne += (float(Eclaireurs.rapport(f, x)[0]) if Brouillard.actif(S) else Raids.force(_gens(S, x).filter(func(p: VendettaCharacter) -> bool: return p.alive))) / vus.size()
 		colere = maxf(colere, rancune(f, x.id))
 	if Raids.force(vivants) < moyenne * 0.9 or colere > 1.5:
 		return ARMER
@@ -329,10 +350,10 @@ static func _diplomatie(S: GameSimulation, f: Fief, vivants: Array) -> void:
 	var ma_force: float = Raids.force(vivants)
 	var ennemi: int = _pire_ennemi(S, f)
 	for x in EvenementsMonde._villages(S):
-		if x.team_id == f.team_id or treve(S, f.id, x.id) or x.id == ennemi and _estimer(S, x) < ma_force:
+		if x.team_id == f.team_id or treve(S, f.id, x.id) or x.id == ennemi and _estimer(S, f, x) < ma_force:
 			continue
-		var v: float = minf(rancune(f, x.id), 2.0) * maxf(0.0, _estimer(S, x) / maxf(1.0, ma_force) - 0.8)
-		if ennemi >= 0 and x.id != ennemi and _pire_ennemi(S, x) == ennemi:
+		var v: float = minf(rancune(f, x.id), 2.0) * maxf(0.0, _estimer(S, f, x) / maxf(1.0, ma_force) - 0.8)
+		if ennemi >= 0 and x.id != ennemi and _pire_ennemi(S, x) == ennemi and Eclaireurs.renseigne(S, f, x):
 			v += 0.2
 		if v > note:
 			note = v
@@ -402,18 +423,18 @@ static func choisir_cible(S: GameSimulation, f: Fief, _vivants: Array = []) -> A
 	var out: Array = []
 	var max_: float = 0.0
 	for x in EvenementsMonde._villages(S):
-		if x.team_id == f.team_id or treve(S, f.id, x.id) or x.cerveau.is_empty() or S.fiefs.any(func(y: Fief) -> bool: return int(y.cerveau.get("cible", -1)) == x.id):
+		if x.team_id == f.team_id or treve(S, f.id, x.id) or x.cerveau.is_empty() or not Eclaireurs.renseigne(S, f, x) or S.fiefs.any(func(y: Fief) -> bool: return int(y.cerveau.get("cible", -1)) == x.id):
 			continue
 		var colere: float = rancune(f, x.id)
 		if colere < 2.0 and int(x.cerveau["att"]) > 0 and S.duree_partie - int(x.cerveau["att"]) < _ticks(S, REPIT):
 			continue
-		var eux: float = maxf(1.0, _estimer(S, x))
+		var eux: float = maxf(1.0, _estimer(S, f, x))
 		for genre in [PILLER, CONQUERIR]:
 			var r: float = forces[genre] / eux / ([FORCE_PILLAGE, FORCE_CONQUETE][genre] * float(car["conf"]))
 			if r < 1.0:
 				continue
 			var v: float = (1.0 + colere) * sqrt(r) * (float(car["pil"]) if genre == PILLER else 1.5)
-			v *= sqrt(EvenementsMonde.richesse(S, x) + 1000.0) / (1.0 + 3.0 * ici.distance_to(Repaires._centre(S.castles[x.id])) / S.world.diagonal)
+			v *= sqrt((float(Eclaireurs.rapport(f, x)[1]) if Brouillard.actif(S) else EvenementsMonde.richesse(S, x)) + 1000.0) / (1.0 + 3.0 * ici.distance_to(Repaires._centre(S.castles[x.id])) / S.world.diagonal)
 			if v > max_:
 				max_ = v
 				out = [x.id, genre]
@@ -525,7 +546,7 @@ static func _maison(S: GameSimulation, f: Fief, x: Fief) -> int:
 	var choix: int = -1
 	var min_: float = 1600.0
 	for p in S.characters:
-		if p.fief_id == x.id and not p.is_summon and p.id < S.houses.size() and S.houses[p.id].is_visible():
+		if p.fief_id == x.id and not p.is_summon and p.id < S.houses.size() and S.houses[p.id].is_visible() and Brouillard.sait_batiment(S, f.id, S.houses[p.id]):
 			var h := Vector2(S.houses[p.id].x, S.houses[p.id].y)
 			var v: float = ici.distance_to(h) - 0.5 * minf(600.0, chateau.distance_to(h))
 			if v < min_:
@@ -627,7 +648,7 @@ static func _assaillir(S: GameSimulation, f: Fief, p: VendettaCharacter, x: int)
 	var cible: VendettaCharacter = null
 	var max_: float = 0.0
 	for q in Tactique._autour(S, ici, Tactique.VUE):
-		if q.fief_id == x and (q.is_in_combat() or int(f.cerveau["g"]) == CONQUERIR):
+		if q.fief_id == x and (q.is_in_combat() or int(f.cerveau["g"]) == CONQUERIR) and Brouillard.sait_perso(S, f.id, q):
 			var v: float = Tactique.note(S, p, q)
 			if v > max_:
 				max_ = v

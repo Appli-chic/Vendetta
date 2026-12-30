@@ -35,6 +35,7 @@ func _run_all() -> void:
 	_test_caravanes()
 	_test_tactique()
 	_test_strategie()
+	_test_eclaireurs()
 	_test_nuit()
 	_test_saisons()
 	_test_mode_auto()
@@ -4479,6 +4480,9 @@ func _test_scenes_instantiation() -> void:
 			sp._onglets_monde.current_tab = t
 			await get_tree().process_frame
 			var m_sp: Vector2 = sp.get_combined_minimum_size()
+			for a_sp in sp._cadre_armees.get_children():   # armies with a list of equipment
+				a_sp.get_node("Objets").visible = true
+			m_sp = m_sp.max(sp.get_combined_minimum_size())
 			_assert(m_sp.x <= place_sp.x and m_sp.y <= place_sp.y, "FrmParam world tab %d fits a %s view unscrolled (needs %s)" % [t, str(DisplaySettings.MIN_LOGICAL), str(m_sp)])
 		sp._onglets_monde.current_tab = onglet_monde_avant
 		sp._onglets_perso.current_tab = perso_avant
@@ -6360,6 +6364,85 @@ func _test_tactique() -> void:
 	Tactique.actualiser(sim)
 	_assert(gens.all(func(p: VendettaCharacter) -> bool: return p.action == 0), "With the classic AI nothing changes")
 	_fin_monde_essai(essai[1])
+
+
+func _test_eclaireurs() -> void:
+	print("[5a18] Nations attack only what they know of...")
+	var essai: Array = _monde_essai()
+	var sim: GameSimulation = essai[0]
+	var a: Fief = sim.fiefs[0]
+	var b: Fief = sim.fiefs[1]
+	Strategie.preparer(sim, a)
+	Strategie.preparer(sim, b)
+	for f in sim.fiefs:
+		if f.repaire:
+			f.team_id = a.team_id   # out of this
+	for p in sim.characters:
+		p.is_ai = true
+		if f_repaire(sim, p):
+			p.team_id = a.team_id
+	var guetteur: VendettaCharacter = sim.characters.filter(func(p: VendettaCharacter) -> bool: return p.fief_id == 1 and p.joueur == 0)[0]
+	var cible: VendettaCharacter = sim.characters.filter(func(p: VendettaCharacter) -> bool: return p.fief_id == 0 and p.joueur == 0)[0]
+	for p in sim.characters:   # everybody at home, but these two
+		p.arreter()
+		p.set_visible(p == guetteur or p == cible)
+	var loin: Vector2 = Repaires._centre(sim.castles[0])
+	sim.castles[1].x = int(loin.x) + (1500 if loin.x < sim.world.pixel_w * 0.5 else -1500)
+	guetteur.x = sim.castles[1].x + 40.0
+	guetteur.y = sim.castles[1].y + 140.0
+	cible.x = loin.x
+	cible.y = loin.y + 100.0
+	sim.heures = 12
+	_assert(sim.ai.trouver_ennemi(guetteur.id) >= 0 and sim.ai.trouver_chateau_ennemi(guetteur.id) == 0 and Eclaireurs.renseigne(sim, b, a), "Without the fog, as before")
+	sim.evenement["brouillard"] = 1
+	sim.brouillards.clear()
+	_assert(sim.ai.trouver_ennemi(guetteur.id) == -1 and sim.ai.trouver_chateau_ennemi(guetteur.id) == -1 and sim.ai.trouver_maison_ennemi(guetteur.id) == -1, "In the fog, it finds nobody it has not seen")
+	_assert(Brouillard.pour(sim, 1) != null and sim.fiefs.all(func(f: Fief) -> bool: return not f.repaire or Brouillard.pour(sim, f.id) == null), "Monsters are not bound by it")
+	_assert(not Eclaireurs.renseigne(sim, b, a) and Strategie.choisir_cible(sim, b).is_empty(), "No war on a village nobody has found")
+	# somebody goes and looks
+	guetteur.x = loin.x + 120.0
+	guetteur.y = loin.y + 120.0
+	Brouillard.de(sim, 1).regarder(sim)
+	Eclaireurs._observer(sim, b)
+	_assert(sim.ai.trouver_ennemi(guetteur.id) == cible.id and sim.ai.trouver_chateau_ennemi(guetteur.id) == 0, "What it sees, it may attack")
+	_assert(Eclaireurs.renseigne(sim, b, a) and float(Eclaireurs.rapport(b, a)[0]) > 0.0, "It comes back with a report")
+	var copie := Fief.new()
+	copie.from_dict(JSON.parse_string(JSON.stringify(b.to_dict())))
+	_assert(JSON.stringify(copie.cerveau) == JSON.stringify(b.cerveau), "Saved with the fief")
+	# the target slips away
+	guetteur.attaquer_perso(cible.id)
+	Eclaireurs._perdre_de_vue(sim)
+	_assert(guetteur.action == 300, "It chases whom it sees")
+	guetteur.x = sim.castles[1].x + 40.0
+	guetteur.y = sim.castles[1].y + 140.0
+	Brouillard.de(sim, 1).regarder(sim)
+	Eclaireurs._perdre_de_vue(sim)
+	_assert(guetteur.action == 1 and Vector2(guetteur.dir_x, guetteur.dir_y).distance_to(Vector2(cible.x, cible.y)) < 3.0, "Out of sight: it goes where the other was last seen (action %d)" % guetteur.action)
+	_assert(sim.ai.trouver_chateau_ennemi(guetteur.id) == 0, "A castle seen once is remembered")
+	sim.duree_partie += Strategie._ticks(sim, Eclaireurs.PERIME + 1.0)
+	_assert(not Eclaireurs.renseigne(sim, b, a), "An old report is worth no war")
+	# the scouts, and the merchants
+	Brouillard.de(sim, 0).regarder(sim)
+	_assert(not Eclaireurs.connait_village(sim, a, b), "A does not know B")
+	for p in sim.characters:
+		p.hp = p.get_max_vie()
+	Eclaireurs._envoyer(sim, a)
+	_assert(int(a.cerveau["ecl"]) >= 0 or Strategie.empereur_humain(sim, a), "A sends a scout")
+	if int(a.cerveau["ecl"]) >= 0:
+		var e: VendettaCharacter = sim.characters[a.cerveau["ecl"]]
+		Eclaireurs._mener(sim, a)
+		_assert(e.fief_id == 0 and e.joueur == 0 and e.action == 1 and Eclaireurs.ia_membre(sim, e) and not Raids._peut_partir(e), "...who walks, and does nothing else")
+		e.hp = 0.0
+		Eclaireurs._mener(sim, a)
+		_assert(int(a.cerveau["ecl"]) == -1 and int(a.cerveau["ecd"]) > sim.duree_partie, "...and may die")
+	Eclaireurs.au_marche(sim, a, loin)
+	Brouillard.de(sim, 0).regarder(sim)
+	_assert(Eclaireurs.connait_village(sim, a, b) and not Eclaireurs.renseigne(sim, a, b), "At the market one hears where B is, not how strong")
+	_fin_monde_essai(essai[1])
+
+
+func f_repaire(sim: GameSimulation, p: VendettaCharacter) -> bool:
+	return p.fief_id >= 0 and sim.fiefs[p.fief_id].repaire
 
 
 func _test_strategie() -> void:

@@ -477,8 +477,9 @@ static func _poster_pillards(S: GameSimulation, f: Fief) -> void:
 	@warning_ignore("integer_division")
 	var points: int = f.convoi_route.size() / 2
 	for x in EvenementsMonde._villages(S):
-		if x.team_id == f.team_id or x.raid_cible >= 0 or Strategie.en_guerre(x) or Strategie.treve(S, x.id, int(f.convoi["de"])):
-			continue
+		if x.team_id == f.team_id or x.raid_cible >= 0 or Strategie.en_guerre(x) or Strategie.treve(S, x.id, int(f.convoi["de"])) or not Brouillard.sait_batiment(S, x.id, S.castles[int(f.convoi["de"])]):
+			continue   # they know whose caravans go by
+		var brume: Brouillard = Brouillard.pour(S, x.id)
 		var centre: Vector2 = Repaires._centre(S.castles[x.id])
 		var avant := Vector2(f.convoi_route[0], f.convoi_route[1])
 		var chemin_fait: float = 0.0
@@ -489,7 +490,7 @@ static func _poster_pillards(S: GameSimulation, f: Fief) -> void:
 			if i < points * PILLAGE_DE or i > points * PILLAGE_A:
 				continue
 			var m: float = chemin_fait * 4.0 / PAS_MARCHAND + AVANCE - v.distance_to(centre) * DETOURS
-			if m > marge and v.distance_to(centre) < S.world.diagonal * PORTEE_NATION:
+			if m > marge and v.distance_to(centre) < S.world.diagonal * PORTEE_NATION and (brume == null or brume.connait(v.x, v.y)):
 				marge = m
 				choix = x
 				point = i
@@ -845,6 +846,7 @@ static func _arriver(S: GameSimulation, f: Fief) -> void:
 	var de: Fief = S.fiefs[c["de"]]
 	de.gold += c["n"] * float(VB.res(c["r"])["sell_price"]) * MARGE * _cours(S.fiefs[c["vers"]], c["r"])
 	S.fiefs[c["vers"]].convoi["fav"] = de.id
+	Eclaireurs.au_marche(S, de, lieu(S, S.fiefs[c["vers"]]))
 	_recompenser(S, f, de.id, "caravane_arrivee")
 	S.emit_log(("The caravan has arrived: %s" if GameDB.lang_idx == 1 else "La caravane est arrivée : %s") % trajet(S, f))
 	_dissoudre(S, f)

@@ -284,7 +284,7 @@ func comportement_ia_persos(i: int, simple: bool = false) -> void:
 		ia_equiper(i)
 		if p.get_ia_berserk() > 0:
 			pass
-		elif Tactique.ia(S, p) or Raids.ia_membre(S, p) or Caravanes.ia_membre(S, p) or Strategie.ia_membre(S, p):
+		elif Tactique.ia(S, p) or Raids.ia_membre(S, p) or Caravanes.ia_membre(S, p) or Strategie.ia_membre(S, p) or Eclaireurs.ia_membre(S, p):
 			pass
 		elif p.choose_ai or p.ia_par_defaut() != "":
 			if not Nuit.ia(S, p) and not Chasse.ia(S, p):
@@ -298,7 +298,7 @@ func comportement_ia_persos(i: int, simple: bool = false) -> void:
 							1:
 								if not p.is_in_combat():
 									var t: VendettaCharacter = _p(p.ai_target_id)
-									if t.is_attackable() and t.team_id != p.team_id:
+									if t.is_attackable() and t.team_id != p.team_id and Brouillard.sait_perso(S, p.fief_id, t):
 										p.attaquer_perso(p.ai_target_id)
 									else:
 										p.ai_order = 0
@@ -699,7 +699,7 @@ func _ia_attaquer_perso(n: int) -> Array:
 			if distance_adversaire[n] > Nuit.vue(S, me, DISTANCE_ADVERSAIRE_MAX):
 				distance_adversaire[n] = VB.clng(DISTANCE_ADVERSAIRE_MIN)
 		var t: VendettaCharacter = S.characters[indice_adversaire[n]]
-		if t.team_id != me.team_id and t.is_attackable() and distance_adversaire[n] > _dist(me.x, me.y, t.x, t.y) and not Repaires.ignore(S, me, t.fief_id):
+		if t.team_id != me.team_id and t.is_attackable() and distance_adversaire[n] > _dist(me.x, me.y, t.x, t.y) and not Repaires.ignore(S, me, t.fief_id) and Brouillard.sait_perso(S, me.fief_id, t):
 			return [true, indice_adversaire[n]]
 		indice_adversaire[n] += 1
 	return [false, -1]
@@ -733,7 +733,7 @@ func _ia_attaquer_maison(n: int) -> Array:
 				distance_maison_ennemi[n] = VB.clng(DISTANCE_ADVERSAIRE_MIN)
 		var k: int = indice_maison_ennemi[n]
 		var h: VendettaBuilding = _h(k)
-		if distance_maison_ennemi[n] > _dist(me.x, me.y, h.x, h.y) and _p(k).team_id != me.team_id and h.is_visible() and not Repaires.ignore(S, me, _p(k).fief_id):
+		if distance_maison_ennemi[n] > _dist(me.x, me.y, h.x, h.y) and _p(k).team_id != me.team_id and h.is_visible() and not Repaires.ignore(S, me, _p(k).fief_id) and Brouillard.sait_batiment(S, me.fief_id, h):
 			return [true, k]
 		indice_maison_ennemi[n] += 1
 	return [false, -1]
@@ -755,7 +755,7 @@ func _ia_attaquer_chateau(n: int) -> Array:
 				distance_chateau_ennemi[n] = VB.clng(DISTANCE_ADVERSAIRE_MIN)
 		var k: int = indice_chateau_ennemi[n]
 		var c: VendettaBuilding = _c(k)
-		if distance_chateau_ennemi[n] > _dist(me.x, me.y, c.x, c.y) and _f(k).team_id != me.team_id and c.is_visible() and not Repaires.ignore(S, me, k):
+		if distance_chateau_ennemi[n] > _dist(me.x, me.y, c.x, c.y) and _f(k).team_id != me.team_id and c.is_visible() and not Repaires.ignore(S, me, k) and Brouillard.sait_batiment(S, me.fief_id, c):
 			found = true
 			indice = k
 			i = nombre_recherche_par_tour
@@ -782,13 +782,14 @@ func trouver_ennemi(i: int, x: int = -1, y: int = -1) -> int:
 		x = _p(i).x
 		y = _p(i).y
 	var equipe: int = _p(i).team_id
+	var brume: Brouillard = Brouillard.pour(S, _p(i).fief_id)
 	var out: int = -1
 	var distance: int = VB.clng(S.world.diagonal)
 	for j in range(S.characters.size()):
 		var q: VendettaCharacter = _p(j)
 		if q.team_id != equipe and q.is_attackable() and not Repaires.ignore(S, _p(i), q.fief_id):
 			var td: int = VB.clng(_dist(x, y, q.x, q.y))
-			if distance > td:
+			if distance > td and (brume == null or brume.voit_perso(S, q)):
 				distance = td
 				out = j
 	return out
@@ -845,7 +846,7 @@ func trouver_maison_ennemi(i: int) -> int:
 	for j in range(S.houses.size()):
 		var h: VendettaBuilding = _h(j)
 		var d: float = _dist(p.x, p.y, h.x, h.y)
-		if _p(j).team_id != p.team_id and h.is_visible() and distance > d:
+		if _p(j).team_id != p.team_id and h.is_visible() and distance > d and Brouillard.sait_batiment(S, p.fief_id, h):
 			distance = VB.clng(d)
 			out = j
 	return out
@@ -870,7 +871,7 @@ func trouver_chateau_ennemi(i: int) -> int:
 	for j in range(S.castles.size()):
 		var c: VendettaBuilding = _c(j)
 		var d: float = _dist(p.x, p.y, c.x, c.y)
-		if p.team_id != _f(j).team_id and c.is_visible() and distance > d and not Repaires.ignore(S, p, j):
+		if p.team_id != _f(j).team_id and c.is_visible() and distance > d and not Repaires.ignore(S, p, j) and Brouillard.sait_batiment(S, p.fief_id, c):
 			distance = VB.clng(d)
 			out = j
 	return out

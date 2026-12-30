@@ -903,11 +903,17 @@ func _construire_cadre_armees() -> void:
 		var v := VBoxContainer.new()
 		v.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		_cadre_armees.add_child(v)
-		_etiquette(v, _t("CadreArmee%d" % (i + 1)))
-		_etiquette(v, _t("EtiquetteArmeeEquipe") + str(i + 1))
+		var titre := HBoxContainer.new()   # two by two: the screen is short
+		titre.add_theme_constant_override("separation", 16)
+		v.add_child(titre)
+		_etiquette(titre, _t("CadreArmee%d" % (i + 1)))
+		_etiquette(titre, _t("EtiquetteArmeeEquipe") + str(i + 1))
+		var g := GridContainer.new()
+		g.columns = 2
+		v.add_child(g)
 		var k: int = i
-		_curseur(v, "soldats%d" % i, _t("EtiquetteArmeeNombre"), func(x: int) -> void: param.definir_soldats(k, x))
-		var cp := _combo(v, "armee%d" % i, _t("EtiquetteArmeePeuple"), func(x: int) -> void: param.armees[k]["peuple"] = x)
+		_curseur(g, "soldats%d" % i, _t("EtiquetteArmeeNombre"), func(x: int) -> void: param.definir_soldats(k, x))
+		var cp := _combo(g, "armee%d" % i, _t("EtiquetteArmeePeuple"), func(x: int) -> void: param.armees[k]["peuple"] = x)
 		for np in param.noms_peuples:
 			cp.add_item(np)
 		var eq := CheckBox.new()

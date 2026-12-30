@@ -4,11 +4,13 @@ extends RefCounted
 ## kingdom sees: around its people, its buildings and those of its allies. What
 ## it saw once stays known (ground, resources, buildings as last seen), greyed.
 ## What nobody ever saw is black.
-## One per kingdom with a player. It only decides what is shown: the computer's
-## nations, the paths and the fights ignore it, so it changes no game result.
+## One per kingdom. For a player it decides what is shown; for the computer's
+## nations, whom and what they may attack (see Eclaireurs). Monsters, beasts and
+## the undead have none.
 
 const COTE: int = 32                   # px of a cell
 const PAS: int = 3                     # ticks between two looks around
+const PAS_IA: int = 10                 # ... of a kingdom without a player
 const VUE_HABITANT: float = 300.0      # px, by day
 const VUE_CHANTIER: float = 140.0
 const VUE_BATIMENT: float = 260.0
@@ -25,6 +27,7 @@ var largeur: int = 0                   # cells
 var hauteur: int = 0
 var vu: Image                          # LA8, opaque: seen now
 var connu: Image                       # LA8, opaque: seen once
+var pas: int = PAS
 var version: int = 0                   # one more at each look (display)
 var souvenirs: Dictionary = {}         # building (_cle) -> where it stood when last seen, [x, y]
 var _vu: PackedByteArray
@@ -48,6 +51,22 @@ static func du_joueur(S: GameSimulation) -> Brouillard:
 	return de(S, p.fief_id) if p != null else null
 
 
+## The fog which binds a kingdom, null: it may know everything
+static func pour(S: GameSimulation, f: int) -> Brouillard:
+	return de(S, f) if actif(S) and f >= 0 and f < S.fiefs.size() and not S.fiefs[f].repaire else null
+
+
+## Does the kingdom see this character, know where this building stands?
+static func sait_perso(S: GameSimulation, f: int, q: VendettaCharacter) -> bool:
+	var b: Brouillard = pour(S, f)
+	return b == null or b.voit_perso(S, q)
+
+
+static func sait_batiment(S: GameSimulation, f: int, h: VendettaBuilding) -> bool:
+	var b: Brouillard = pour(S, f)
+	return b == null or b.montre_batiment(S, h)
+
+
 static func de(S: GameSimulation, f: int) -> Brouillard:
 	if not S.brouillards.has(f):
 		var b := Brouillard.new()
@@ -58,23 +77,33 @@ static func de(S: GameSimulation, f: int) -> Brouillard:
 	return S.brouillards[f]
 
 
-## Every tick, the host's as a client's. Friends who are away keep what they knew
+## Every tick, the host's as a client's. A client only needs its player's
 static func actualiser(S: GameSimulation) -> void:
 	if not actif(S):
 		return
 	if S.mode_reseau == GameSimulation.RESEAU_CLIENT:
-		du_joueur(S)
-	else:
-		for i: int in S.nopersos:
-			de(S, S.characters[i].fief_id)
-		if S.mode_reseau == GameSimulation.RESEAU_HOTE and S.duree_partie % 20 == 0:
-			for p in S.characters:
-				if p.joueur > 0 or S.heros_distants.has(p.name):
-					de(S, p.fief_id)
-	for f: int in S.brouillards:
-		var b: Brouillard = S.brouillards[f]
-		if S.duree_partie >= b._prochain or b._prochain > S.duree_partie + PAS:
+		var b: Brouillard = du_joueur(S)
+		if b != null and b._a_revoir(S):
 			b.regarder(S)
+		return
+	for i: int in S.nopersos:
+		de(S, S.characters[i].fief_id).pas = PAS
+	if S.duree_partie % 20 == 0 or S.brouillards.size() <= S.nopersos.size():
+		for f in S.fiefs:
+			if not f.repaire:
+				de(S, f.id).pas = PAS_IA
+		for p in S.characters:
+			if (p.joueur > 0 or S.heros_distants.has(p.name)) and p.fief_id >= 0:
+				de(S, p.fief_id).pas = PAS
+		for i: int in S.nopersos:
+			de(S, S.characters[i].fief_id).pas = PAS
+	for f: int in S.brouillards:
+		if S.brouillards[f]._a_revoir(S):
+			S.brouillards[f].regarder(S)
+
+
+func _a_revoir(S: GameSimulation) -> bool:
+	return S.duree_partie >= _prochain or _prochain > S.duree_partie + pas
 
 
 # ================================================================ questions
@@ -175,7 +204,8 @@ func _decouvrir(cx: int, cy: int, r: int) -> void:
 
 
 func regarder(S: GameSimulation) -> void:
-	_prochain = S.duree_partie + PAS
+	# the computer's nations not all in the same tick
+	_prochain = S.duree_partie + (PAS if pas == PAS else pas - (S.duree_partie + fief) % pas)
 	var equipe: int = S.fiefs[fief].team_id
 	var allies: PackedByteArray = PackedByteArray()
 	for f in S.fiefs:
@@ -208,6 +238,12 @@ func regarder(S: GameSimulation) -> void:
 		poses[s] = true
 		_poser(vu, s.x, s.y, s.z)
 		_decouvrir(s.x, s.y, s.z)
+	for i: int in S.fiefs[fief].cerveau.get("app", []):   # what its merchants heard
+		if i < S.castles.size() and S.castles[i].is_visible() and not souvenirs.has(-1 - i):
+			var c: VendettaBuilding = S.castles[i]
+			var s: Vector3i = _source(c.x + c.width * 0.5, c.y + c.height * 0.5, VUE_HABITANT)
+			souvenirs[-1 - i] = [c.x, c.y]
+			_decouvrir(s.x, s.y, s.z)
 	_vu = vu.get_data()
 	_connu = connu.get_data()
 	_se_souvenir(S)
@@ -275,11 +311,12 @@ static func charger(S: GameSimulation, l: Array, tout_connu: bool) -> void:
 		for m: Array in d.get("batiments", []):
 			b.souvenirs[int(m[0])] = [int(m[1]), int(m[2])]
 		S.brouillards[b.fief] = b
-	# a world begun before the fog: its player had seen it all
+	# a world begun before the fog: they had seen it all
 	if tout_connu:
-		var p: VendettaCharacter = S.get_player()
-		if p != null:
-			var b: Brouillard = de(S, p.fief_id)
+		for f in S.fiefs:
+			if f.repaire:
+				continue
+			var b: Brouillard = de(S, f.id)
 			b.connu.fill(_BLANC)
 			b._connu = b.connu.get_data()
 			for c in S.castles + S.houses:
