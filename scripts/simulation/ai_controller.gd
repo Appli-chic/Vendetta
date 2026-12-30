@@ -262,7 +262,7 @@ func comportement_ia_persos(i: int, simple: bool = false) -> void:
 	if i < 0 or i >= S.characters.size():
 		return
 	var p: VendettaCharacter = _p(i)
-	if not p.is_ai:
+	if not p.is_ai or p.envol_fin > S.duree_partie:   # carried by a tornado
 		return
 	if p.choose_ai_script:
 		# VBScript personas (IAScripts\*.txt run through MSScriptControl) are not
@@ -1909,6 +1909,11 @@ func _ia2_etapes(i: int) -> void:
 			val = Alliages.maison_voulue(S, p, Peche.maison_voulue(S, p.fief_id, val))
 		elif int(st["type"]) == 2 and qty == 1 and Alliages.actifs:
 			val = Alliages.mieux(S, p, val)
+		if int(st["type"]) in [3, 4, 5, 6] and Alliages.actifs:   # equipped: something more before going on
+			var extra: int = Sorts.a_acheter(S, p)
+			if extra >= 0:
+				_ia2_chercher_objet(i, extra, 1)
+				return
 		match int(st["type"]):
 			0:
 				if p.get_ressource(val) < qty:

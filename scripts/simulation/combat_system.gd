@@ -33,7 +33,7 @@ func perso_attaquer_perso(att: VendettaCharacter, def: VendettaCharacter, experi
 	var spec0: float = float(GameDB.persos_cfg.get("start_special_lvl", 20))
 	var chef: VendettaCharacter = S.get_character(att.master_id)
 	var attaque: float = att.attack
-	if att.is_projectile and chef != null and attaque > chef.attack:
+	if att.is_projectile and chef != null and attaque > chef.attack and att.force_sort == 0:
 		attaque = chef.attack
 	attaque *= Nuit.coef_attaque(S, chef if att.is_projectile and chef != null else att)
 	var defense: float = def.defense
@@ -118,7 +118,7 @@ func perso_attaquer_perso(att: VendettaCharacter, def: VendettaCharacter, experi
 				var e: int = att.attack_cause_effects[i]
 				var r: float = def.get_resistance(int(VB.of(e, "attack_resistance", -1)))
 				if r > GameDB.res_min:
-					if VB.rnd() < r:
+					if VB.rnd() < r and not (bool(VB.of(e, "envol", false)) and not Sorts.soulever(S, def, e)):
 						var dur: int = int(VB.of(e, "duration", 0))
 						var d2: int = -1
 						if dur != -1:
@@ -155,7 +155,7 @@ func perso_attaquer_perso(att: VendettaCharacter, def: VendettaCharacter, experi
 		var who2: VendettaCharacter = chef if (att.is_projectile and chef != null) else att
 		who2.set_commentaires(_msg(3, who2))
 		temp = _cfg("fumble_atk_loss")
-	if att.is_projectile and chef != null:
+	if att.is_projectile and chef != null and att.force_sort == 0:
 		if experience:
 			chef.set_attaque(chef.get_attaque() - temp)
 		else:
@@ -233,7 +233,7 @@ func perso_attaquer_batiment(att: VendettaCharacter, bat: VendettaBuilding, def:
 	var S = VB.sim
 	var spec0: float = float(GameDB.persos_cfg.get("start_special_lvl", 20))
 	var chef: VendettaCharacter = S.get_character(att.master_id)
-	var attaque: float = chef.attack if (att.is_projectile and chef != null) else att.attack
+	var attaque: float = chef.attack if (att.is_projectile and chef != null and att.force_sort == 0) else att.attack
 	var temp: float = bat.hp
 	if temp > _cfg("max_dmg_bldg") and (not att.kamikaze or att.is_projectile):
 		temp = _cfg("max_dmg_bldg")
@@ -245,7 +245,7 @@ func perso_attaquer_batiment(att: VendettaCharacter, bat: VendettaBuilding, def:
 	bat.set_vie(bat.hp - temp2)
 	Saisons.rallumer(S, bat)
 	S.ajouter_degat(bat.x + bat.width / 4.0 + VB.rnd() * bat.width / 2.0, bat.y, temp2)
-	if att.is_projectile and chef != null:
+	if att.is_projectile and chef != null and att.force_sort == 0:
 		chef.attack = chef.attack - temp
 		chef.gestion_niveau_comp_speciale(1, temp)
 	else:

@@ -257,6 +257,10 @@ var morale: float = 0.0
 var max_morale: int = 0
 var bonus_max_morale: int = 0
 var morale_regen_pool: float = 0.0
+var force_sort: int = 0                 # not in VB: strength of a spell in flight, 0 for the shot of a weapon (Sorts)
+var entrave_fin: int = 0                # not in VB: duree_partie until which a trap holds it (Sorts)
+var envol_debut: int = 0                # ... and between which a tornado carries it
+var envol_fin: int = 0
 var nourri_fin: int = 0                 # not in VB: duree_partie until which it is well fed (Peche)
 var xp_morale: float = 0.0
 var lvl_morale: int = 0
@@ -550,6 +554,7 @@ func init(p_id: int) -> void:
 	attitude = 0
 	master_id = -1
 	used_obj_idx = -1
+	force_sort = 0
 	projectile_launched = -1
 	selected_obj_idx = -1
 	selected_res_flag = false
@@ -762,6 +767,7 @@ func changer_race_personnage(index: int, sans_equipement: bool = false) -> void:
 	base_step = int(r.get("speed", 4))
 	immobile = base_step == 0
 	acceleration = int(r.get("acceleration", 1))
+	aoe_radius = int(r.get("aoe_radius", 0))   # not in VB: Sorts.PROJECTILES
 	kamikaze = bool(r.get("kamikaze", false))
 	incommandable = bool(r.get("ia_incommandable", false))
 	if not sans_equipement:
@@ -1345,6 +1351,8 @@ func _res_raw(i: int) -> float:
 
 ## Deplacement3
 func deplacement3(maison_cible: VendettaBuilding) -> void:
+	if entrave_fin > 0 and Sorts.retenu(VB.sim, self):
+		return
 	if stun_ticks <= 0.0:
 		calculer_longueur_pas()
 		if marcher3():
@@ -2420,7 +2428,7 @@ func objet_equiper(numero_objet: int, objet_inventaire: bool = true, cote_droit:
 			if _eq_actif(0) and _eq_cat(0) == 1 and _eq_actif(1):
 				_slot_decharger_eq(1)
 			actualiser_bonus()
-		elif effet_recharge_pret(temp):
+		elif effet_recharge_pret(temp) and Sorts.utilisable(VB.sim, self, od):
 			var alive_now: bool = is_alive()
 			if (alive_now or bool(od.get("usable_dead", false))) and used_obj_idx == -1 and not (alive_now and bool(od.get("self_resurrect", false))):
 				if hp > float(od.get("cost_hp", 0.0)) or not alive_now:
@@ -2635,6 +2643,8 @@ func actualiser_bonus() -> void:
 	if bonus_max_attack <= 0: bonus_max_attack = 1
 	if bonus_max_defense <= 0: bonus_max_defense = 1
 	bonus_move = bonus_move + bonus_speed
+	if bonus_speed < 0 and bonus_move < 1 and not immobile and VB.sim != null and not VB.sim.evenement.is_empty():
+		bonus_move = 1   # the slowest creatures still crawl in the frost
 	# VB divides by the previous maxima (a MsgBox reports 0); guard against 0.
 	if t_vie != 0: hp = hp * bonus_max_hp / t_vie
 	if t_ene != 0: energy = energy * bonus_max_energy / t_ene
@@ -3326,6 +3336,8 @@ func set_vivant(valeur: bool) -> void:
 		magic_regen_pool = 0.0
 		morale_regen_pool = 0.0
 		nourri_fin = 0
+		entrave_fin = 0
+		envol_fin = 0
 		stun_ticks = 0.0
 		resurrection_timer = 100.0
 		effet_temp_effacer_mort()
@@ -4199,6 +4211,7 @@ const _SAVE_FIELDS: Array[String] = [
 	"target_treasure_id", "current_resource", "current_service", "craft_idx", "craft_progress",
 	"hp", "energy", "magic", "morale", "attack", "defense",
 	"hp_regen_pool", "energy_regen_pool", "magic_regen_pool", "morale_regen_pool", "nourri_fin",
+	"force_sort", "entrave_fin", "envol_debut", "envol_fin",
 	"attitude", "formation", "resurrection_lives", "resurrection_speed", "resurrection_timer",
 	"stun_ticks", "attack_cooldown", "is_projectile", "projectile_target_type",
 	"target_ground_x", "target_ground_y", "projectiles_in_flight", "kamikaze", "trample",

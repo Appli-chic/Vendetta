@@ -49,6 +49,37 @@ const LISTE: Array[Dictionary] = [
 		"desc_en": "Spell that hardens your skin for 30 seconds.",
 		"plus": {"bonus_speed": 0.0, "bonus_armor": 5, "bonus_defense": 10, "cost_magic": 9.0, "duration": 30, "cooldown": 45,
 			"attack_effect": 17, "unique": false, "indestructible": false, "inseparable": false, "treasure_points": 0}},
+	# what the spells of Sorts leave on somebody: never made, never sold
+	{"base": 160, "fr": "Givré", "en": "Frozen", "image": "Boule de givre", "bat": "", "age": -1, "prix": {}, "pour": [],
+		"plus": {"secret": true, "bonus_speed": -2.0, "duration": 6, "givre": true}},
+	{"base": 160, "fr": "Emporté", "en": "Swept up", "image": "Tornade", "bat": "", "age": -1, "prix": {}, "pour": [],
+		"plus": {"secret": true, "bonus_speed": 0.0, "duration": 3, "envol": true, "attack_resistance": -1}},
+	# spells: cast from the bag or a shortcut as often as the magic allows, whatever the weapon in hand
+	{"base": 85, "fr": "Éclat de givre", "en": "Ice shard", "image": "Eclat de givre", "bat": "11", "age": 2, "prix": {17: 3, 29: 2}, "pour": [],
+		"desc_fr": "Sort réutilisable : lance sur votre adversaire un éclat de glace qui le blesse et le ralentit pendant 6 secondes.",
+		"desc_en": "Reusable spell: throws at your opponent a shard of ice that wounds and slows them for 6 seconds.",
+		"plus": {"craft_duration": 500, "cost_magic": 3.0, "cooldown": 5, "sort": {"projectile": "givre", "force": 26, "portee": 128}}},
+	{"base": 85, "fr": "Boule de givre", "en": "Frost ball", "image": "Boule de givre", "bat": "32", "age": 3, "prix": {17: 4, 20: 6, 30: 2}, "pour": [],
+		"desc_fr": "Sort réutilisable : une boule de froid éclate sur votre adversaire. Les ennemis proches sont blessés et ralentis pendant 6 secondes.",
+		"desc_en": "Reusable spell: a ball of cold bursts on your opponent. The enemies near them are wounded and slowed for 6 seconds.",
+		"plus": {"craft_duration": 1200, "cost_magic": 6.0, "cooldown": 10, "sort": {"projectile": "grand_givre", "force": 34, "portee": 160}}},
+	{"base": 85, "fr": "Tornade", "en": "Tornado", "image": "Tornade", "bat": "29", "age": 3, "prix": {17: 3, 20: 8, 30: 3}, "pour": [],
+		"desc_fr": "Sort réutilisable : envoie une tornade qui soulève les ennemis. Pendant 3 secondes, ils tournent en l'air sans pouvoir bouger ni frapper. Les géants et les chefs de repaire sont trop lourds.",
+		"desc_en": "Reusable spell: sends a tornado that lifts enemies. For 3 seconds they spin in the air and can neither move nor strike. Giants and the chiefs of lairs are too heavy.",
+		"plus": {"craft_duration": 1200, "cost_magic": 8.0, "cooldown": 15, "attack_resistance": -1, "sort": {"projectile": "tornade", "force": 10, "portee": 160}}},
+	# traps
+	{"base": 147, "fr": "Piège à pieux", "en": "Stake trap", "image": "Piege a pieux", "bat": "11", "age": 1, "prix": {2: 3, 28: 1}, "pour": [],
+		"desc_fr": "Une fosse de pieux cachée sous des branches. Invisible pour l'ennemi, elle blesse et retient 2 secondes le premier qui marche dessus.",
+		"desc_en": "A pit of stakes hidden under branches. The enemy cannot see it: it wounds the first one to step on it and holds them for 2 seconds.",
+		"plus": {"craft_duration": 500, "piege": {"image": 0, "force": 30, "retient": 2.0}}},
+	{"base": 147, "fr": "Piège à mâchoires", "en": "Jaw trap", "image": "Piege a machoires", "bat": "21", "age": 2, "prix": {14: 3, 29: 1}, "pour": [],
+		"desc_fr": "Des mâchoires de métal cachées au sol. Elles blessent gravement le premier ennemi qui marche dessus et le retiennent 4 secondes.",
+		"desc_en": "Metal jaws hidden on the ground. They badly wound the first enemy to step on them and hold them for 4 seconds.",
+		"plus": {"craft_duration": 500, "piege": {"image": 1, "force": 42, "retient": 4.0}}},
+	{"base": 147, "fr": "Piège runique", "en": "Runic trap", "image": "Piege runique", "bat": "29", "age": 3, "prix": {17: 3, 30: 1}, "pour": [],
+		"desc_fr": "Un cercle de runes qui explose en glace au passage d'un ennemi : tous ceux qui sont proches sont blessés et gelés.",
+		"desc_en": "A circle of runes that bursts into ice when an enemy walks by: all those near it are wounded and frozen.",
+		"plus": {"craft_duration": 500, "piege": {"image": 2, "force": 38, "retient": 1.5, "rayon": 56, "givre": true}}},
 ]
 
 ## Dark, middle and light colours of the objects worn, per alloy
@@ -75,6 +106,7 @@ static func creer() -> void:
 		if int(o["create_obj"]) == int(l["base"]):
 			o["create_obj"] = o["id"]   # an effect that lasts is the object itself
 		GameDB.objects.append(o)
+	Sorts.creer()
 
 
 static func _ameliorer(o: Dictionary, l: Dictionary) -> void:
@@ -100,11 +132,18 @@ static func _ameliorer(o: Dictionary, l: Dictionary) -> void:
 			o[c] = ceili(int(o[c]) * FORCE)
 	for c in l.get("plus", {}):
 		o[c] = l["plus"][c]
+	if o.has("piege"):
+		o["summon_race"] = -1
+		o["summon_raw"] = ""
+		o["attack_effect"] = -1
+	if o.has("sort"):   # cast, not held: the bonuses of the weapon it is copied from go
+		o.merge({"usable": true, "single_use": false, "xp": 2.0, "bonus_attack": 0, "bonus_range": 0, "use_range": 0,
+			"projectile_race": -1, "projectile_raw": "", "attack_cause_effect": -1, "attack_effect": -1}, true)
 
 
 ## The best alloy of a recipe: it gives the object its colour
 static func _alliage(l: Dictionary) -> int:
-	return int((l["prix"] as Dictionary).keys().max())
+	return int((l["prix"] as Dictionary).keys().max()) if not (l["prix"] as Dictionary).is_empty() else -1
 
 
 static func est(objet: int) -> bool:
@@ -145,6 +184,8 @@ static func synchroniser(S: GameSimulation) -> void:
 		return
 	actifs = voulu
 	for k in range(LISTE.size()):
+		if LISTE[k]["bat"] == "":
+			continue
 		var objets: Array = GameDB.buildings[int(GameDB.building_id_map[LISTE[k]["bat"]])]["crafted_objects"]
 		if voulu:
 			objets.append(premier + k)
@@ -319,17 +360,21 @@ static func en_vente(S: GameSimulation, p: VendettaCharacter, objet: int) -> boo
 
 
 ## The object an IA script asks for, or a stronger one made of an alloy when
-## they have it, or can buy it now
+## they have it, or can buy it now. Not everybody takes the same one
 static func mieux(S: GameSimulation, p: VendettaCharacter, objet: int) -> int:
-	for k in range(LISTE.size() - 1, -1, -1):
-		if (LISTE[k]["pour"] as Array).has(objet):
-			var o: int = premier + k
-			if p.objet_nombre_type(o) > 0:
-				return o
-			if p.get_argent() >= p.prix_marchandee(float(GameDB.objects[o]["sell_price"]) * float(GameDB.persos_cfg.get("buy_multiplier", 2.0))) \
-					and en_vente(S, p, o):
-				return o
+	var choix: Array = range(LISTE.size()).filter(func(k: int) -> bool: return (LISTE[k]["pour"] as Array).has(objet))
+	for k: int in choix:
+		if p.objet_nombre_type(premier + k) > 0:
+			return premier + k
+	for j in range(choix.size()):
+		var o: int = premier + int(choix[(j + p.id) % choix.size()])
+		if peut_payer(p, o) and en_vente(S, p, o):
+			return o
 	return objet
+
+
+static func peut_payer(p: VendettaCharacter, objet: int, fois: float = 1.0) -> bool:
+	return p.get_argent() >= fois * p.prix_marchandee(float(GameDB.objects[objet]["sell_price"]) * float(GameDB.persos_cfg.get("buy_multiplier", 2.0)))
 
 
 # ================================================================ images

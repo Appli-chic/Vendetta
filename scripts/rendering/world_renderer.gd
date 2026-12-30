@@ -49,8 +49,13 @@ static var _terrain_mz: TerrainMZ           # MZ autotile atlas, built once
 static var _terrain_mz_essaye: bool = false
 var _couches_terrain: Array[Node2D] = []  # MZ terrain + decor, drawn behind _draw()
 var _res_tex: Texture2D
+var _tornade_tex: Texture2D            # TORNADE_ETAPES frames in a row
+var _givre_tex: Texture2D              # 4 frames 96 px wide: the shard (towards the right), the ball
+var _pieges_tex: Texture2D             # 96 px each: the traps as Alliages numbers them, set, then closed
 var _poissons_tex: Texture2D           # a school of fish, POISSONS_ETAPES frames in a row
 const POISSONS_ETAPES: int = 32       # of 64 px, drawn over 32 world px
+const TORNADE_ETAPES: int = 8
+const TEINTE_GIVRE := Color(0.55, 0.85, 1.45)
 const RES_PX: int = 96   # one deposit in Decors/Ressources, drawn 32 units wide: as fine as the 48 px tiles
 const POISSONS_MS: int = 110
 var _treasures_tex: Texture2D
@@ -108,6 +113,9 @@ func _ready() -> void:
 	_res_tex = composer.get_tex("Decors/Ressources")
 	_poissons_tex = composer.get_tex("Decors/Poissons")
 	_treasures_tex = composer.get_tex("Decors/Tresors")
+	_tornade_tex = composer.get_tex("Decors/Tornade")
+	_givre_tex = composer.get_tex("Decors/Givre")
+	_pieges_tex = composer.get_tex("Decors/Pieges")
 	_maillage_ombre = _creer_disque(Color.BLACK, [Vector2(0.0, 1.0), Vector2(0.6, 0.7), Vector2(1.0, 0.0)])
 	_maillage_halo = _creer_disque(Color.WHITE, [Vector2(0.0, 0.8), Vector2(0.35, 0.55), Vector2(0.7, 0.18), Vector2(1.0, 0.0)])
 	_maillage_nuit = _creer_disque(Color(0.02, 0.03, 0.14), [Vector2(0.0, 0.12), Vector2(0.55, 0.16), Vector2(1.0, 0.55), Vector2(40.0, 0.55)])
@@ -888,6 +896,8 @@ func _draw() -> void:
 				draw_arc(ct, 16.0 + bat * 3.0, 0.0, TAU, 32, Color(0.92, 0.70, 1.0, 0.9), 1.5, true)
 			draw_texture_rect_region(_treasures_tex, Rect2(tr.x, tr.y, 26.0, 26.0), Rect2(float(tier * 26), 0.0, 26.0, 26.0))
 
+	_dessiner_pieges(view_rect)
+
 	# 7. Selection Box around Player's Occupied Building (Afficher_CadreSelection)
 	var p: VendettaCharacter = sim.get_player()
 	if p != null and not p.is_visible() and p.alive:
@@ -1081,7 +1091,64 @@ func _draw_house(h: VendettaBuilding, _font: Font) -> void:
 		_draw_hp_bar(float(h.x), float(h.y + h.height + 1), float(h.width), 4.0, h.effective_hp(), float(h.max_hp))
 
 
+## (not in VB) The traps: those of one's side, and faintly those of the enemy
+## the hero is about to step on. A closed one is seen by everybody.
+func _dessiner_pieges(vue: Rect2) -> void:
+	if _pieges_tex == null or sim.pieges.is_empty():
+		return
+	var p: VendettaCharacter = sim.get_player()
+	for t: Dictionary in sim.pieges:
+		var ici := Vector2(t["x"], t["y"])
+		if not vue.has_point(ici):
+			continue
+		var ferme: bool = int(t["ferme"]) > 0
+		var alpha: float = 1.0
+		if ferme:
+			alpha = clampf(2.0 * (Sorts.PIEGE_FERME - float(sim.duree_partie - int(t["ferme"])) / maxf(1.0, sim.speed_hz)), 0.0, 1.0)
+		elif p == null or p.team_id != int(t["equipe"]):
+			if p == null or not p.is_visible() or ici.distance_to(Vector2(p.x + p.width * 0.5, p.y + p.height)) > Sorts.PIEGE_REPERE:
+				continue
+			alpha = 0.4
+		var type: int = int(GameDB.objects[int(t["objet"])]["piege"]["image"])
+		draw_texture_rect_region(_pieges_tex, Rect2(ici - Vector2(16.0, 17.0), Vector2(32.0, 32.0)),
+			Rect2(type * 96.0, 96.0 if ferme else 0.0, 96.0, 96.0), Color(1.0, 1.0, 1.0, alpha))
+
+
+## The tornado standing on `pied`, `l` units wide
+func _dessiner_tornade(pied: Vector2, l: float, alpha: float) -> void:
+	if _tornade_tex == null:
+		return
+	var e: int = (Time.get_ticks_msec() / 60) % TORNADE_ETAPES
+	var t := Vector2(l, l * 1.25)
+	draw_texture_rect_region(_tornade_tex, Rect2(pied - Vector2(t.x * 0.5, t.y * 0.92), t), Rect2(e * 144.0, 0.0, 144.0, 180.0), Color(1.0, 1.0, 1.0, alpha))
+
+
+## The projectiles of Sorts. False: another one, drawn as usual
+func _dessiner_projectile(c: VendettaCharacter, pos: Vector2) -> bool:
+	if not c.is_projectile or not Sorts.races.values().has(c.race_idx):
+		return false
+	var centre: Vector2 = pos + Vector2(c.width, c.height) * 0.5
+	if c.race_idx == int(Sorts.races["tornade"]):
+		_dessiner_tornade(centre + Vector2(0.0, c.height * 0.5), 54.0, 1.0)
+	elif _givre_tex != null:
+		var boule: bool = c.race_idx == int(Sorts.races["grand_givre"])
+		var t: float = 42.0 if boule else 32.0
+		var e: int = (Time.get_ticks_msec() / 70) % 4
+		draw_set_transform(centre, 0.0 if boule else Vector2(c.dir_x - c.x, c.dir_y - c.y).angle())
+		draw_texture_rect_region(_givre_tex, Rect2(-t * 0.5, -t * 0.5, t, t), Rect2(e * 96.0, 96.0 if boule else 0.0, 96.0, 96.0))
+		draw_set_transform(Vector2.ZERO)
+	return true
+
+
 func _draw_character_entity(c: VendettaCharacter, player: VendettaCharacter, _font: Font, pos: Vector2) -> void:
+	if _dessiner_projectile(c, pos):
+		return
+	var leve: float = Sorts.hauteur(sim, c, interp_alpha - 1.0) if c.envol_fin > 0 else 0.0
+	var pied_tornade := Vector2.ZERO
+	if leve > 0.0:   # carried by a tornado: drawn behind them, then lightly in front
+		pied_tornade = pos + Vector2(c.width * 0.5, c.height + 2.0)
+		_dessiner_tornade(pied_tornade, 58.0, minf(1.0, leve * 1.5) * 0.9)
+		pos += Vector2(sin(Time.get_ticks_msec() * 0.012) * 5.0 * leve, -leve * Sorts.HAUTEUR)
 	var feet := Vector2(pos.x + float(c.width) * 0.5, pos.y + float(c.height) - 3.0)
 
 	var water_clip: int = 0
@@ -1121,11 +1188,15 @@ func _draw_character_entity(c: VendettaCharacter, player: VendettaCharacter, _fo
 		# Hit: the sprite brightens towards white-red, then fades back
 		var k: float = clampf(float(flash) / DUREE_FLASH, 0.0, 1.0)
 		teinte = Color(1.0 + 2.2 * k, 1.0 + 1.1 * k, 1.0 + 1.1 * k)
+	if c.alive and not c.temp_effects.is_empty() and Sorts.givre(c):
+		teinte *= TEINTE_GIVRE
 	var repaire: Fief = RepairesMZ.fief_de(sim, c)
 	if repaire == null:
 		composer.draw_character(self, c, pos, alpha, water_clip, teinte)
 	elif not RepairesMZ.dessiner(self, repaire, c, pos, alpha, water_clip, teinte):
 		composer.draw_character(self, c, pos, alpha, water_clip, teinte * RepairesMZ.TEINTE)
+	if leve > 0.0:
+		_dessiner_tornade(pied_tornade, 58.0, leve * 0.4)
 	if dans_eau:
 		_remous(c, Vector2(feet.x, pos.y + float(c.height - water_clip)))
 

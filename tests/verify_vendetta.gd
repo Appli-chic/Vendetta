@@ -32,6 +32,7 @@ func _run_all() -> void:
 	_test_mode_auto()
 	_test_peche()
 	_test_alliages()
+	_test_sorts()
 	_test_epiques()
 	_test_interface_joueur()
 	_test_messages_et_scripts()
@@ -1114,6 +1115,208 @@ func _test_mode_auto() -> void:
 
 
 ## Fishing: the schools, the hut, the fishermen, and nothing without water
+func _test_sorts() -> void:
+	print("[5a11] Frost, tornado and traps...")
+	var vb_avant = VB.sim
+	var avant: Dictionary = {}
+	for k in ["world_width", "world_height", "resource_count", "use_premade_map", "repaires", "fief_configs", "starting_age"]:
+		avant[k] = GameConfig.get(k)
+	var num := func(en: String) -> int:
+		for k in range(Alliages.LISTE.size()):
+			if Alliages.LISTE[k]["en"] == en:
+				return Alliages.premier + k
+		return -1
+	GameConfig.use_premade_map = false
+	GameConfig.world_width = 60
+	GameConfig.world_height = 60
+	GameConfig.resource_count = 10
+	GameConfig.repaires = 0
+	GameConfig.starting_age = 2
+	var royaumes: Array[Dictionary] = [
+		{"people_idx": 0, "team_id": 1, "citizens": 5, "name": "A"},
+		{"people_idx": 0, "team_id": 2, "citizens": 5, "name": "B"},
+	]
+	GameConfig.fief_configs = royaumes
+	var sim := GameSimulation.new()
+	sim.setup_custom_world(GameConfig)
+	VB.sim = sim
+	sim.speed_hz = 10
+	for w in [["Ice shard", "11"], ["Frost ball", "32"], ["Tornado", "29"], ["Stake trap", "11"], ["Jaw trap", "21"], ["Runic trap", "29"]]:
+		_assert((GameDB.buildings[int(GameDB.building_id_map[w[1]])]["crafted_objects"] as Array).has(num.call(w[0])), "%s is made in its trade" % w[0])
+	_assert(not GameDB.buildings.any(func(b: Dictionary) -> bool: return (b.get("crafted_objects", []) as Array).any(func(o: int) -> bool: return Sorts.effets.values().has(o))), "Their effects are not goods")
+	var a: VendettaCharacter = sim.characters.filter(func(c: VendettaCharacter) -> bool: return c.fief_id == 0)[0]
+	var ennemis: Array = sim.characters.filter(func(c: VendettaCharacter) -> bool: return c.fief_id == 1)
+	var b: VendettaCharacter = ennemis[0]
+	var pret := func(c: VendettaCharacter, x: int, y: int) -> void:
+		if not c.is_alive():
+			c.set_vivant(true)
+		c.set_visible(true)
+		c.arreter()
+		c.action = 0
+		c.is_ai = false
+		c.x = x
+		c.y = y
+		c.dir_x = x
+		c.dir_y = y
+		c.temp_effects.clear()
+		c.actualiser_bonus()
+		c.hp = c.get_max_vie()
+		c.defense = c.get_max_defense()
+		c.magic = c.get_max_magie()
+		c.morale = c.get_max_moral()
+		c.energy = c.get_max_energie()
+	var sol := Vector2(400, 400)
+	for _i in range(400):
+		sol = Vector2(200 + VB.vint(VB.rnd() * 1400), 200 + VB.vint(VB.rnd() * 1400))
+		if range(12).all(func(k: int) -> bool: return sim.world.constructible(int(sol.x) + k * 16 - 32, int(sol.y) - 16, 32, 64)):
+			break
+
+	# the cold
+	pret.call(a, sol.x, sol.y)
+	pret.call(b, sol.x + 90, sol.y)
+	var vite: int = b.bonus_move
+	b.effet_temp_ajouter(Sorts.effets["givre"], 6, 6, a.id)
+	_assert(Sorts.givre(b) and b.bonus_move <= maxi(1, vite - 2) and b.bonus_move >= 1, "Frozen: slower (%d -> %d)" % [vite, b.bonus_move])
+	for _i in range(7):
+		b.gestion_effets_temporaires()
+	_assert(not Sorts.givre(b) and b.bonus_move == vite, "...for a while")
+
+	# the three spells: cast again and again, the weapon stays in hand
+	for w in [["Ice shard", "givre"], ["Frost ball", "grand_givre"], ["Tornado", "tornade"]]:
+		var o: int = num.call(w[0])
+		_assert(bool(GameDB.objects[o]["usable"]) and not bool(GameDB.objects[o]["single_use"]), "%s: used, not used up" % w[0])
+		a.objet_ajouter_inventaire(o, true)
+		var place: int = range(a.inventory.size()).filter(func(k: int) -> bool: return a._inv_actif(k) and int(a.inventory[k]["obj_idx"]) == o)[0]
+		pret.call(a, sol.x, sol.y)
+		pret.call(b, sol.x + 1200, sol.y)
+		_assert(not a.objet_equiper(place) and a.magic == a.get_max_magie(), "%s: nobody near, nothing spent" % w[0])
+		var touches: int = 0
+		var lances: int = 0
+		var arme: Array = a.equipped.duplicate()
+		for _essai in range(6):
+			pret.call(a, sol.x, sol.y)
+			pret.call(b, sol.x + 60, sol.y)
+			b.envol_fin = 0
+			a.cooldowns.clear()
+			a.attack = 0.0   # a tired arm does not weaken a spell
+			lances += int(a.objet_equiper(place))
+			if _essai == 0:
+				_assert(a.magic < a.get_max_magie() and not a.effet_recharge_pret(o) and not a.objet_equiper(place), "%s: costs magic and time" % w[0])
+			for _t in range(40):
+				sim.duree_partie += 1
+				sim.capacities.gestion_utilisation_speciale()
+				sim.deplacer_persos()
+				if (Sorts.givre(b) if w[1] != "tornade" else b.envol_fin > sim.duree_partie):
+					touches += 1
+					break
+			if touches >= 2 and w[1] == "tornade":
+				break   # one is in the air for what follows
+		_assert(lances >= 2 and touches >= 2 and a.objet_nombre_type(o) == 1 and a.equipped == arme, "%s: hits (%d of %d), stays in the bag" % [w[0], touches, lances])
+		_assert(b.hp < b.get_max_vie() or b.defense < b.get_max_defense(), "%s: wounds" % w[0])
+	# in the air
+	var x0: float = b.x
+	b.aller_a(int(b.x) + 200, int(b.y))
+	_assert(Sorts.hauteur(sim, b) >= 0.0 and not Sorts.utilisable(sim, b, {}), "Nothing can be used in the air")
+	for _t in range(10):
+		sim.duree_partie += 1
+		sim.deplacer_persos()
+	_assert(b.x == x0 and Sorts.hauteur(sim, b) > 0.9, "In the air: does not move, is high")
+	var copie := VendettaCharacter.new()
+	copie.from_dict(b.to_dict())
+	_assert(copie.envol_fin == b.envol_fin and copie.envol_debut == b.envol_debut, "Saved and sent to the other players")
+	sim.duree_partie = b.envol_fin
+	_assert(not Sorts.soulever(sim, b, 0), "Not twice in a row")
+	b.stun_ticks = 0
+	b.energy = b.get_max_energie()
+	for _t in range(10):
+		sim.duree_partie += 1
+		sim.deplacer_persos()
+	_assert(b.x != x0, "Back on the ground they walk again")
+	sim.duree_partie += Sorts._ticks(sim, Sorts.REPIT)
+	b.set_vivant(false)
+	_assert(not Sorts.soulever(sim, b, 0), "Not the dead")
+	sim.fiefs[1].repaire_chef = ennemis[1].id
+	_assert(not Sorts.soulever(sim, ennemis[1], 0) and Sorts.trop_lourd(sim, ennemis[1]), "Not the chief of a lair")
+	sim.fiefs[1].repaire_chef = -1
+
+	# traps
+	for c in sim.characters:
+		if c != a:
+			c.set_visible(false)
+	for w in ["Stake trap", "Jaw trap", "Runic trap"]:
+		var o: int = num.call(w)
+		pret.call(a, sol.x, sol.y)
+		pret.call(b, sol.x + 90, sol.y)
+		b.entrave_fin = 0
+		sim.pieges.clear()
+		a.cooldowns.clear()
+		a.used_obj_idx = -1
+		a.objet_ajouter_inventaire(o, true)
+		for k in range(a.inventory.size()):
+			if a._inv_actif(k) and int(a.inventory[k]["obj_idx"]) == o:
+				a.objet_equiper(k)
+				break
+		sim.capacities.gestion_utilisation_speciale()
+		_assert(sim.pieges.size() == 1 and a.objet_nombre_type(o) == 0, "%s: laid, and spent" % w)
+		_assert(not Sorts.utilisable(sim, a, GameDB.objects[o]), "Not two in the same place")
+		sim.duree_partie += Sorts._ticks(sim, Sorts.PIEGE_ARMEMENT) + 1
+		Sorts.actualiser_pieges(sim)
+		_assert(int(sim.pieges[0]["ferme"]) == 0, "Harmless for its own side")
+		pret.call(b, sol.x, sol.y)
+		b.hp = 200.0   # enough to live through it
+		var pv: float = b.hp
+		Sorts.actualiser_pieges(sim)
+		_assert(int(sim.pieges[0]["ferme"]) > 0 and b.hp < pv and Sorts.retenu(sim, b), "%s: wounds (%.0f) and holds" % [w, pv - b.hp])
+		_assert(Sorts.givre(b) == (w == "Runic trap"), "Only the runes freeze")
+		var bx: float = b.x
+		b.aller_a(int(b.x) + 200, int(b.y))
+		sim.duree_partie += 1
+		sim.deplacer_persos()
+		_assert(b.x == bx, "Held in place")
+		sim.duree_partie += Sorts._ticks(sim, 5.0)
+		Sorts.actualiser_pieges(sim)
+		_assert(sim.pieges.is_empty() and not Sorts.retenu(sim, b), "Then it is gone")
+	for k in range(Sorts.PIEGES_MAX + 2):
+		Sorts.poser(sim, a, num.call("Jaw trap"))
+	_assert(sim.pieges.size() == Sorts.PIEGES_MAX, "No more than %d each" % Sorts.PIEGES_MAX)
+	var d: Dictionary = sim.to_save_dict()
+	var relu := GameSimulation.new()
+	relu.from_save_dict(d)
+	_assert(relu.pieges.size() == Sorts.PIEGES_MAX and relu.pieges[0]["objet"] == num.call("Jaw trap"), "Traps are saved")
+	VB.sim = sim
+	sim.pieges.clear()
+
+	# the computer: lays one only against somebody it fights, buys them
+	pret.call(a, sol.x, sol.y)
+	pret.call(b, sol.x + 60, sol.y)
+	a.is_ai = true
+	_assert(not Sorts.utilisable(sim, a, GameDB.objects[num.call("Ice shard")]), "The AI casts nothing at people it is at peace with")
+	var od: Dictionary = GameDB.objects[num.call("Stake trap")]
+	_assert(not Sorts.utilisable(sim, a, od), "The AI keeps its traps in peace")
+	a.attaquer_perso(b.id)
+	_assert(Sorts.utilisable(sim, a, od), "...and lays them in a fight")
+	_assert(Sorts.utilisable(sim, a, GameDB.objects[num.call("Ice shard")]), "...where it casts its spells too")
+	var forge: int = int(GameDB.building_id_map["21"])
+	var h: VendettaBuilding = sim.houses[a.id]
+	h.creer(int(sol.x), int(sol.y), forge, a.id)
+	h.built = true
+	h.set_vie(float(h.max_hp))
+	var place: int = (GameDB.buildings[forge]["crafted_objects"] as Array).find(num.call("Jaw trap"))
+	a.set_argent(5000.0)
+	var achats := func() -> Array:
+		return range(4).map(func(k: int) -> int:
+			sim.duree_partie = k * 300 + 1
+			return Sorts.a_acheter(sim, a))
+	_assert(achats.call().all(func(o: int) -> bool: return o == -1), "Nothing to buy in an empty shop")
+	h.set_stock_objets(place, 1.0)
+	_assert(achats.call().has(num.call("Jaw trap")), "The AI buys the trap for sale")
+	a.set_argent(1.0)
+	_assert(achats.call().all(func(o: int) -> bool: return o == -1), "...when it can pay")
+	for k in avant:
+		GameConfig.set(k, avant[k])
+	VB.sim = vb_avant
+
+
 func _test_alliages() -> void:
 	print("[5a10] Alloys...")
 	var vb_avant = VB.sim
@@ -1127,6 +1330,8 @@ func _test_alliages() -> void:
 	for k in range(Alliages.LISTE.size()):
 		var o: Dictionary = GameDB.objects[Alliages.premier + k]
 		var b: Dictionary = GameDB.objects[int(Alliages.LISTE[k]["base"])]
+		if o.has("givre") or o.has("envol") or o.has("sort") or o.has("piege"):
+			continue   # of Sorts: see _test_sorts
 		var force := func(d: Dictionary) -> float:
 			return float(d["bonus_attack"]) + float(d["bonus_defense"]) + float(d["bonus_armor"]) + float(d["bonus_hp"]) + float(d["bonus_magic"])
 		_assert(force.call(o) > force.call(b) and float(o["craft_duration"]) > float(b["craft_duration"]) \

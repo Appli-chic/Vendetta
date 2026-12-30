@@ -17,7 +17,7 @@ func get_tex(rel_path: String) -> Texture2D:
 		_tex_cache[k] = null
 		return null
 	var tex: Texture2D = load(res_p) as Texture2D
-	if tex != null and (tex.get_width() == 96 and k.begins_with("objets/") or k.begins_with("ressources/") or k.begins_with("boutons/ui/") or k == "decors/ressources" or k == "decors/poissons"):
+	if tex != null and (tex.get_width() == 96 and k.begins_with("objets/") or k.begins_with("ressources/") or k.begins_with("boutons/ui/") or k == "decors/ressources" or k in ["decors/poissons", "decors/givre", "decors/pieges", "decors/tornade"]):
 		var ct := CanvasTexture.new()
 		ct.diffuse_texture = tex
 		ct.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
