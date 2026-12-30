@@ -28,12 +28,15 @@ const COL_FOND := Color(0.04, 0.05, 0.08)
 const COL_NORMAL := Color(0.86, 0.87, 0.85)
 const COL_NIVEAU := Color(0.98, 0.83, 0.42)
 const COL_ALERTE := Color(1.0, 0.45, 0.40)
+const COL_CHAT := Color(1.0, 1.0, 1.0)
+const COL_NOM := Color(0.45, 0.90, 0.62)
+const HAUTEUR_SAISIE: float = 19.0
 const COL_BLEU := Color(0.55, 0.75, 1.0)
 
 var sim: GameSimulation
 var messages: Array[String] = []
 
-var _lignes: Array = []                # [text, colour], the messages cut to the width
+var _lignes: Array = []                # [text, colour, name of who speaks], the messages cut to the width
 var _nombre: Array[int] = []           # lines of each message
 var _coupes: int = 0                   # messages already cut
 var _recul: int = 0                    # lines scrolled up from the end
@@ -107,8 +110,8 @@ func _chrono_actif() -> bool:
 
 ## Ajouter_Message
 func add_message(message: String) -> void:
-	if message == "":
-		return
+	if message == "" or not (afficher or BullesParole.est_chat(message)):
+		return   # the options hide the messages, not what the players write
 	messages.append(message)
 	if messages.size() > HISTORIQUE:
 		messages.remove_at(0)
@@ -128,7 +131,7 @@ func clear() -> void:
 
 ## Afficher_Conseil: one random tip of Info_Conseils.txt (first line = prefix,
 ## "#" lines are comments, a line starting with PrefixeConseil opens a tip,
-## other lines continue it after a line break)
+## other lines continue it)
 func show_tip() -> void:
 	if not afficher_conseil:
 		return
@@ -148,7 +151,7 @@ func show_tip() -> void:
 			if temp.left(1) == prefixe_conseil:
 				conseils.append(temp)
 			elif not conseils.is_empty():
-				conseils[conseils.size() - 1] += CARACTERE_RETOUR_LIGNE + temp
+				conseils[conseils.size() - 1] += " " + temp   # the console cuts the lines itself
 	if conseils.is_empty():
 		return
 	# Temp = Rnd * (i - 1): Conseils(Val(Temp)) rounds the index
@@ -384,9 +387,18 @@ func _titre_empereur(fief: Fief, feminin: bool) -> String:
 
 # ================================================================ the console
 ## Where it is: its lower left corner is given
-static func cadre(bas: Vector2) -> Rect2:
-	var h: float = LIGNES * INTERLIGNE + MARGE * 2.0
+static func cadre(bas: Vector2, avec_saisie: bool = false) -> Rect2:
+	var h: float = LIGNES * INTERLIGNE + MARGE * 2.0 + (HAUTEUR_SAISIE if avec_saisie else 0.0)
 	return Rect2(bas.x, bas.y - h, LARGEUR, h)
+
+
+## The line to write in, at the bottom of the console
+static func saisie(r: Rect2) -> Rect2:
+	return Rect2(r.position.x, r.end.y - HAUTEUR_SAISIE, r.size.x, HAUTEUR_SAISIE)
+
+
+static func zone_lignes(r: Rect2, avec_saisie: bool) -> Rect2:
+	return r.grow_side(SIDE_BOTTOM, -HAUTEUR_SAISIE) if avec_saisie else r
 
 
 static func _style(message: String) -> Array:
@@ -397,18 +409,28 @@ static func _style(message: String) -> Array:
 	return [message, COL_NORMAL]
 
 
-## A message cut to the width of the console, what follows its first line set back
-static func couper(font: Font, message: String) -> PackedStringArray:
-	var place: float = LARGEUR - MARGE * 2.0 - BARRE - 3.0
+const PLACE: float = LARGEUR - MARGE * 2.0 - BARRE - 3.0
+
+## A message cut to a width, what follows its first line set back by `retrait`;
+## brut: as it was typed ("#" is no line break)
+static func couper(font: Font, message: String, place: float = PLACE, taille: int = TAILLE, retrait: String = "  ", brut: bool = false) -> PackedStringArray:
 	var out := PackedStringArray()
-	for morceau: String in message.replace("\r", "").replace(CARACTERE_RETOUR_LIGNE, "\n").split("\n", false):
-		var ligne: String = "" if out.is_empty() else "  "
+	if not brut:
+		message = message.replace("\r\n", "\n").replace("\r", "\n").replace(CARACTERE_RETOUR_LIGNE, "\n")
+	for morceau: String in message.split("\n", false):
+		var ligne: String = "" if out.is_empty() else retrait
 		var vide: bool = true
 		for mot: String in morceau.strip_edges().split(" ", false):
 			var essai: String = ligne + ("" if vide else " ") + mot
-			if not vide and font.get_string_size(essai, HORIZONTAL_ALIGNMENT_LEFT, -1, TAILLE).x > place:
+			if not vide and font.get_string_size(essai, HORIZONTAL_ALIGNMENT_LEFT, -1, taille).x > place:
 				out.append(ligne)
-				essai = "  " + mot
+				essai = retrait + mot
+			while font.get_string_size(essai, HORIZONTAL_ALIGNMENT_LEFT, -1, taille).x > place:   # an endless word
+				var n: int = essai.length() - 1
+				while n > retrait.length() + 1 and font.get_string_size(essai.left(n), HORIZONTAL_ALIGNMENT_LEFT, -1, taille).x > place:
+					n -= 1
+				out.append(essai.left(n))
+				essai = retrait + essai.substr(n)
 			ligne = essai
 			vide = false
 		if not vide:
@@ -418,10 +440,18 @@ static func couper(font: Font, message: String) -> PackedStringArray:
 
 func _couper_nouveaux(font: Font) -> void:
 	while _coupes < messages.size():
-		var st: Array = _style(messages[_coupes])
-		var l: PackedStringArray = couper(font, st[0])
-		for ligne in l:
-			_lignes.append([ligne, st[1]])
+		var m: String = messages[_coupes]
+		var l: PackedStringArray
+		if BullesParole.est_chat(m):   # CHAT name CHAT text
+			var nom: String = m.get_slice(BullesParole.CHAT, 1) + " :"
+			l = couper(font, nom + " " + m.get_slice(BullesParole.CHAT, 2), PLACE, TAILLE, "  ", true)
+			for k in range(l.size()):
+				_lignes.append([l[k], COL_CHAT, nom if k == 0 and l[0].begins_with(nom) else ""])
+		else:
+			var st: Array = _style(m)
+			l = couper(font, st[0])
+			for ligne in l:
+				_lignes.append([ligne, st[1], ""])
 		_nombre.append(l.size())
 		_coupes += 1
 		if _recul > 0:
@@ -438,7 +468,7 @@ func _recul_max() -> int:
 
 
 func visible_a_l_ecran() -> bool:
-	return afficher and (not messages.is_empty() or _chrono_actif())
+	return not messages.is_empty() or (afficher and _chrono_actif())
 
 
 ## sens 1: towards the older ones
@@ -481,11 +511,15 @@ func tenue() -> bool:
 	return _prise >= 0.0
 
 
-func dessiner(canvas: CanvasItem, font: Font, r: Rect2, survol: bool) -> void:
+## avec_saisie: with the line to write in; ij: the player is writing
+func dessiner(canvas: CanvasItem, font: Font, r: Rect2, survol: bool, avec_saisie: bool = false, ij: InterfaceJoueur = null) -> void:
 	_couper_nouveaux(font)
-	var vif: bool = survol or tenue()
+	var vif: bool = survol or tenue() or ij != null
 	canvas.draw_rect(r, Color(COL_FOND, 0.85 if vif else 0.62), true)
 	canvas.draw_rect(r, Color(ThemeFactory.COL_GOLD_DIM, 0.85 if vif else 0.5), false, 1.0)
+	if avec_saisie:
+		_dessiner_saisie(canvas, font, saisie(r), ij)
+		r = zone_lignes(r, true)
 	var y: float = r.position.y + MARGE + TAILLE
 	if _chrono_actif():
 		canvas.draw_string(font, Vector2(r.position.x + MARGE, y), sim.chrono_label.strip_edges() + " " + sim.definir_chrono(), HORIZONTAL_ALIGNMENT_LEFT, -1, TAILLE, ThemeFactory.COL_GOLD)
@@ -495,10 +529,35 @@ func dessiner(canvas: CanvasItem, font: Font, r: Rect2, survol: bool) -> void:
 	y += (_en_vue() - (fin - debut)) * INTERLIGNE   # few messages: at the bottom
 	for i in range(debut, fin):
 		canvas.draw_string(font, Vector2(r.position.x + MARGE, y), _lignes[i][0], HORIZONTAL_ALIGNMENT_LEFT, -1, TAILLE, _lignes[i][1])
+		if _lignes[i][2] != "":
+			canvas.draw_string(font, Vector2(r.position.x + MARGE, y), _lignes[i][2], HORIZONTAL_ALIGNMENT_LEFT, -1, TAILLE, COL_NOM)
 		y += INTERLIGNE
 	if _recul_max() > 0:
 		canvas.draw_rect(_rainure(r), Color(1.0, 1.0, 1.0, 0.07), true)
 		canvas.draw_rect(_curseur(r), Color(ThemeFactory.COL_GOLD, 0.9 if vif else 0.5), true)
+
+
+func _dessiner_saisie(canvas: CanvasItem, font: Font, z: Rect2, ij: InterfaceJoueur) -> void:
+	canvas.draw_rect(z.grow(-2.0), Color(0.0, 0.0, 0.0, 0.55 if ij != null else 0.25), true)
+	canvas.draw_line(z.position, Vector2(z.end.x, z.position.y), Color(ThemeFactory.COL_GOLD_DIM, 0.6))
+	var pos := Vector2(z.position.x + MARGE, z.position.y + 13.0)
+	if ij == null:
+		canvas.draw_string(font, pos, "Click here or press < to talk to everyone" if GameDB.lang_idx == 1 else "Cliquez ici ou touche < pour écrire à tous",
+			HORIZONTAL_ALIGNMENT_LEFT, -1, TAILLE, Color(COL_NORMAL, 0.5))
+		return
+	canvas.draw_rect(z.grow(-1.0), ThemeFactory.COL_GOLD, false, 1.0)
+	var place: float = z.size.x - MARGE * 2.0 - 4.0
+	var avant: String = ij.dialogue_texte1   # its end stays in sight
+	while font.get_string_size(avant, HORIZONTAL_ALIGNMENT_LEFT, -1, TAILLE).x > place:
+		avant = avant.substr(1)
+	var x: float = font.get_string_size(avant, HORIZONTAL_ALIGNMENT_LEFT, -1, TAILLE).x
+	canvas.draw_string(font, pos, avant, HORIZONTAL_ALIGNMENT_LEFT, -1, TAILLE, COL_CHAT)
+	var apres: String = ij.dialogue_texte2
+	while apres != "" and x + font.get_string_size(apres, HORIZONTAL_ALIGNMENT_LEFT, -1, TAILLE).x > place:
+		apres = apres.left(-1)
+	canvas.draw_string(font, pos + Vector2(x + 2.0, 0.0), apres, HORIZONTAL_ALIGNMENT_LEFT, -1, TAILLE, COL_CHAT)
+	if Time.get_ticks_msec() % 1000 < 600:
+		canvas.draw_rect(Rect2(pos.x + x, pos.y - 9.0, 1.0, 11.0), ThemeFactory.COL_GOLD, true)
 
 
 ## ClsIntMessage.Afficher: (x, y) is the top-left of the first line

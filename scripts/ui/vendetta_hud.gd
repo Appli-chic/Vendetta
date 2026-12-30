@@ -55,6 +55,7 @@ var sim: GameSimulation
 var renderer: WorldRenderer
 var composer: AppearanceComposer = AppearanceComposer.new()
 var messages: VendettaMessages = VendettaMessages.new()
+var bulles: BullesParole = BullesParole.new()
 var windows: VendettaWindows = VendettaWindows.new()
 
 var ij: InterfaceJoueur  # ClsInterface / FrmMoteur2D player input
@@ -282,11 +283,16 @@ static func _temp_effect_rect(ti: int) -> Rect2:
 
 ## The console of the messages: over the status bars, or in their place
 func _console_rect() -> Rect2:
-	return VendettaMessages.cadre(Vector2(2.0, _vp_h() - (86.0 if ij != null and ij.affiche("BarresStatut") else 30.0)))
+	return VendettaMessages.cadre(Vector2(2.0, _vp_h() - (86.0 if ij != null and ij.affiche("BarresStatut") else 30.0)), _saisie_visible())
+
+
+## The line to write in: always there with friends, else while writing
+func _saisie_visible() -> bool:
+	return Reseau.actif or (ij != null and ij.afficher_dialogue)
 
 
 func _console_visible() -> bool:
-	return not hud_hidden and messages.visible_a_l_ecran()
+	return (ij != null and ij.afficher_dialogue) or (not hud_hidden and (Reseau.actif or messages.visible_a_l_ecran()))
 
 
 func _sur_console(pt: Vector2) -> bool:
@@ -799,7 +805,7 @@ func _gui_input(event: InputEvent) -> void:
 		var mm: InputEventMouseMotion = event
 		_mouse_pos = mm.position
 		if messages.tenue():
-			messages.glisser(_console_rect(), _mouse_pos)
+			messages.glisser(VendettaMessages.zone_lignes(_console_rect(), _saisie_visible()), _mouse_pos)
 			accept_event()
 			return
 		windows.handle_mouse_motion(_mouse_pos)
@@ -972,7 +978,10 @@ func _handle_hud_button_input(mb: InputEventMouseButton, ctrl: bool, shift: bool
 
 	if _sur_console(mb.position):
 		if mb.pressed and gauche:
-			messages.presser(_console_rect(), mb.position)
+			if _saisie_visible() and VendettaMessages.saisie(_console_rect()).has_point(mb.position):
+				ij.afficher_dialogue = true
+			else:
+				messages.presser(VendettaMessages.zone_lignes(_console_rect(), _saisie_visible()), mb.position)
 		return true
 
 	# Status bars 0..3
@@ -1080,13 +1089,17 @@ func _draw() -> void:
 	var font: Font = ThemeDB.fallback_font
 	var army_sel: bool = ij != null and ij.armee_selectionnee
 
+	# What the characters say
+	if renderer != null:
+		bulles.dessiner(self, font, sim, renderer)
+
 	# 0. Floating work / recipe card above the working player or building
 	_draw_work_card(font, p)
 
 	# 2. ClsInterface.Afficher: each element behind its Afficher* flag
 	_draw_status_bars_and_action(font, p)
 	if _console_visible():   # the messages (ClsJeuMessages)
-		messages.dessiner(self, font, _console_rect(), _console_hovered)
+		messages.dessiner(self, font, _console_rect(), _console_hovered, _saisie_visible(), ij if ij.afficher_dialogue else null)
 	if ij.affiche("Stastistiques"):
 		_draw_stats_bottom_right(font, p)
 	_draw_age_and_fps(font, p)
@@ -1103,7 +1116,7 @@ func _draw() -> void:
 	if radial_open:
 		_draw_radial_menu(p)
 	_draw_effets_interface()
-	windows.draw_dialogue_et_confirmation(self, font)
+	windows.draw_confirmation(self, font)
 
 	# 5. End-game Victory / Defeat Banner
 	if sim.victory or sim.defeat:

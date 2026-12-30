@@ -1335,7 +1335,7 @@ func dialogue_valider() -> void:
 				if not bool(VB.of(j, "secret", false)):
 					p.objet_ajouter_inventaire(j)
 		else:
-			sim.cmd_perso_envoyer_commentaire(p.id, message + " ".repeat(message.length()))
+			sim.cmd_perso_envoyer_commentaire(p.id, message)
 		_messages_precedents.append(message)
 		if _messages_precedents_affiche:
 			var k: int = _messages_precedents_position - 1
@@ -1427,7 +1427,7 @@ func touche_dialogue(key: int, ctrl: bool, lettre: String) -> void:
 		dialogue_curseur(3 if ctrl else 2)
 	elif key == d["CurseurFin"]:
 		dialogue_curseur(3)
-	elif lettre != "":
+	elif lettre != "" and dialogue_texte1.length() + dialogue_texte2.length() < BullesParole.LONGUEUR_CHAT:
 		dialogue_texte1 += lettre
 
 

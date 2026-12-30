@@ -3505,6 +3505,8 @@ func objet_equipes_2_mains() -> bool:
 
 ## Definir_Commentaires (Let)
 func set_commentaires(valeur: String) -> void:
+	if BullesParole.est_chat(speech_text):
+		return   # what the player wrote stays its time
 	if (speech_text == "" or valeur == "") and speech_enabled:
 		speech_text = valeur
 		if valeur != "":

@@ -218,6 +218,8 @@ func _process(delta: float) -> void:
 		# How far into the next tick this frame is drawn (smooth motion)
 		renderer.interp_alpha = clampf(_tick_accum / step_dt, 0.0, 1.0)
 	else:
+		if sim.lire_paroles():
+			Reseau.diffuser_tick()
 		if _tick_accum > 0.0 or renderer.interp_alpha < 1.0:
 			renderer.figer()
 		_tick_accum = 0.0

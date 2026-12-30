@@ -1944,22 +1944,10 @@ func draw_all(canvas: CanvasItem, font: Font) -> void:
 
 ## Afficher_Dialogue + confirmation window, drawn after the radial buttons
 ## and the interface effects
-func draw_dialogue_et_confirmation(canvas: CanvasItem, font: Font) -> void:
+func draw_confirmation(canvas: CanvasItem, font: Font) -> void:
 	if sim == null or sim.get_player() == null:
 		return
 	var vp: Vector2 = _vp_size()
-	# Afficher_Dialogue: 480x20 box at the centre, black text (the blue
-	# colour passed by VB is dropped since ChangerCouleur is False), "<" caret
-	if dialogue_open:
-		var bx: float = floorf((vp.x - 480.0) / 2.0)
-		var by: float = floorf((vp.y - 20.0) / 2.0)
-		canvas.draw_rect(Rect2(bx, by + 1.0, 480.0, 19.0), Color8(0xE0, 0xE0, 0xE0), true)
-		canvas.draw_rect(Rect2(bx, by + 1.0, 480.0, 19.0), Color.BLACK, false, 1.0)
-		var texte: String = ij.dialogue_texte1 + ("  " if ij.dialogue_curseur_visible else "<") + ij.dialogue_texte2
-		canvas.draw_string(font, Vector2(bx + 4.0, by + 2.0 + 12.0), texte, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color.BLACK)
-		for ligne in ij.lignes_historique_dialogue():
-			canvas.draw_string(font, Vector2(bx + 4.0, by + 2.0 + 12.0 + 16.0 * float(ligne[0])), str(ligne[1]), HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color.BLACK)
-
 	# Confirmation Popup (Fenêtre-Confirmation); with one player the last
 	# time-of-day image (night) is forced over the screen first
 	if confirm_visible and sim.nombre_joueurs == 1 and renderer != null:

@@ -640,6 +640,33 @@ func _test_reseau() -> void:
 	h_ami.selected_gold = 0.0
 	h_ami.selected_resources.clear()
 	h_ami.speech_text = ""
+	# the chat: written by a friend, read by all in the console and over their head
+	var lus_hote: Array[String] = []
+	var lus_ami: Array[String] = []
+	hs.log_message.connect(func(t: String) -> void: lus_hote.append(t))
+	cs.log_message.connect(func(t: String) -> void: lus_ami.append(t))
+	if not hs.heros_distants.has(h_ami.name):
+		hs.heros_distants.append(h_ami.name)   # as SessionReseau does
+	ij.dialogue_texte1 = " Salut #1 !\n"
+	ij.dialogue_valider()
+	echange.call()
+	var attendu: String = BullesParole.CHAT + h_ami.name + BullesParole.CHAT + "Salut #1 !"
+	_assert(lus_hote.has(attendu) and lus_ami.has(attendu), "A friend's words reach every console (%s / %s)" % [str(lus_hote), str(lus_ami)])
+	_assert(h_ami.speech_text == BullesParole.CHAT + "Salut #1 !" and cs.get_player().speech_text == h_ami.speech_text, "...and show over their character")
+	h_ami.set_commentaires("")
+	h_ami.set_commentaires("Fini !")
+	_assert(h_ami.speech_text == BullesParole.CHAT + "Salut #1 !", "A remark does not cover them")
+	hs.paused = true
+	hs.get_player().alive = false
+	hs.cmd_perso_envoyer_commentaire(hs.no_perso, "mort et en pause")
+	_assert(hs.lire_paroles() and not hs.lire_paroles() and lus_hote.back().ends_with("mort et en pause"), "One can talk while dead, and during the pause")
+	hs.get_player().alive = true
+	hs.paused = false
+	var pnj: Array = hs.characters.filter(func(c: VendettaCharacter) -> bool: return c.joueur == 0 and c.id != hs.no_perso and c.id != heros_client and c.name != h_ami.name)
+	var nb_lus: int = lus_hote.size()
+	hs.parler(pnj[0], "faux")
+	_assert(lus_hote.size() == nb_lus, "Only players write in it")
+	h_ami.speech_text = ""
 	# the fast comparison knows every key of a save, with its value
 	for paire in [[hs.characters[0], [["_CLES_VIVES", "_valeurs_vives"], ["_CLES_STABLES", "_valeurs_stables"], ["_CLES_LISTES", "_valeurs_listes"]]],
 			[hs.houses[0], [["_CLES_RESEAU", "_valeurs_reseau"]]]]:
@@ -3907,6 +3934,37 @@ func _test_messages_et_scripts() -> void:
 	p.set_ressource(r, p.get_ressource(r) + 3.0)
 	m.actualiser_messages(p)
 	_assert(m.messages.back() == "- Vous avez gagné 3 %s." % str(GameDB.resources[r]["name"]).to_lower(), "Resource gain message (got %s)" % m.messages.back())
+	# the balloons: remarks are rationed, players and campaigns are not
+	var bulles := BullesParole.new()
+	var police_b: Font = ThemeDB.fallback_font
+	var gens: Array = sim.characters.filter(func(c: VendettaCharacter) -> bool: return c.id != sim.no_perso and not c.is_projectile).slice(0, 12)
+	var maintenant: float = 1000.0
+	var nb_admis: int = 0
+	for c: VendettaCharacter in gens:
+		c.set_visible(true)
+		c.speech_text = BullesParole.BAVARDAGE + "Remarque %d" % c.id
+		c.speech_time = maintenant
+		if bulles.admettre(c, false, maintenant):
+			bulles.ajouter(c, false, police_b, maintenant)
+			nb_admis += 1
+	_assert(gens.size() == 12 and nb_admis == 1, "Twelve remarks at once: one is shown (%d)" % nb_admis)
+	for tour in range(10):
+		maintenant += 2.0
+		for c: VendettaCharacter in gens:
+			c.speech_time = maintenant
+			if bulles.admettre(c, false, maintenant):
+				bulles.ajouter(c, false, police_b, maintenant)
+				nb_admis += 1
+	_assert(nb_admis == BullesParole.BAVARDS_MAX, "Never more than %d on the screen (%d)" % [BullesParole.BAVARDS_MAX, nb_admis])
+	gens[5].speech_text = BullesParole.CHAT + "Bonjour"
+	gens[6].speech_text = "Dialogue d'une campagne"
+	_assert(bulles.admettre(gens[5], false, maintenant) and bulles.admettre(gens[6], false, maintenant), "A player's words and a campaign's are always shown")
+	for c: VendettaCharacter in gens:
+		c.speech_text = ""
+	_assert(sim.commentaire_message(0, p).begins_with(BullesParole.BAVARDAGE), "The remarks of Commentaires.ini are marked")
+	var pris: Array[Rect2] = [Rect2(0.0, 100.0, 80.0, 20.0)]
+	_assert(BullesParole.placer(Rect2(40.0, 105.0, 80.0, 20.0), pris, true) and pris[1].end.y < 100.0, "A balloon climbs over another")
+	_assert(VendettaMessages.couper(police_b, "a".repeat(200), 100.0, 10, "", true).size() > 5, "An endless word is cut")
 	# the console: a history one scrolls
 	var police: Font = ThemeDB.fallback_font
 	var place_c: Rect2 = VendettaMessages.cadre(Vector2(2.0, 600.0))

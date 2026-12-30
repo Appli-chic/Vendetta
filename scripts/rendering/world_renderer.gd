@@ -835,6 +835,10 @@ func _en_vue(x: float, y: float) -> bool:
 	return _brume == null or _brume.voit(x, y)
 
 
+func voit_perso(c: VendettaCharacter) -> bool:
+	return _brume == null or _brume.voit_perso(sim, c)
+
+
 ## The veil for the map window, null: no fog
 func texture_brouillard() -> Texture2D:
 	return _couche_brouillard.texture if _couche_brouillard != null else null
@@ -1050,15 +1054,7 @@ func _draw() -> void:
 	if bool(GameSimulation.cfg_temps.get("afficher", false)):
 		dessiner_temps(self, sim.temp_en_cours, view_rect)
 
-	# 15. Afficher_Commentaires (after the time overlay): white text at the
-	# character + (DecalageX, DecalageY), living characters with the anchor
-	# strictly inside the screen
-	if GameSimulation.cfg_commentaires_afficher:
-		for c in sim.characters:
-			if c.speech_text != "" and c.alive and (_brume == null or _brume.voit_perso(sim, c)):
-				var ancre := position_affichee(c) + GameSimulation.cfg_commentaires_decalage
-				if ancre.x > view_rect.position.x and ancre.x < view_rect.end.x and ancre.y > view_rect.position.y and ancre.y < view_rect.end.y:
-					VendettaMessages.afficher_texte(self, font, ancre, c.speech_text, GameSimulation.cfg_commentaires_couleur)
+	# 15. Afficher_Commentaires: see BullesParole, drawn with the interface
 
 
 func _draw_castle(cs: VendettaBuilding, font: Font) -> void:

@@ -463,6 +463,29 @@ func spawn_floating_text(px: float, py: float, txt: String, critical: bool = fal
 		ajouter_texte(px, py, txt)
 
 
+## A player speaks: over their character, and in everybody's console (a
+## network game sends log_message to the friends)
+func parler(p: VendettaCharacter, texte: String) -> void:
+	texte = BullesParole.nettoyer(texte)
+	if texte == "" or not (p.id == no_perso or p.joueur == PLAYER_ID or heros_distants.has(p.name)):
+		return
+	if p.alive:
+		p.speech_text = BullesParole.CHAT + texte
+		p.speech_time = Time.get_ticks_msec() / 1000.0
+	emit_log(BullesParole.CHAT + p.name + BullesParole.CHAT + texte)
+
+
+## The game is paused: one can still talk. True if someone did
+func lire_paroles() -> bool:
+	var dites: Array = _commandes.filter(func(cmd: Dictionary) -> bool: return int(cmd["c"]) == C_ENVOYER_COMMENTAIRE)
+	for cmd in dites:
+		_commandes.erase(cmd)
+		var p: VendettaCharacter = _at(characters, int(cmd["i"]))
+		if p != null:
+			parler(p, str(cmd["v1"]))
+	return not dites.is_empty()
+
+
 ## Commentaires.Message
 func commentaire_message(no_message: int, perso: VendettaCharacter) -> String:
 	if no_message < 0:
@@ -473,18 +496,16 @@ func commentaire_message(no_message: int, perso: VendettaCharacter) -> String:
 	var arr: Array = GameDB.comments.get(cat, [])
 	var n: int = int(cfg_commentaires_nombre.get(cat, arr.size()))
 	var k: int = VB.vint(VB.rnd() * n)
-	return str(arr[k]) if k >= 0 and k < arr.size() else ""
+	return BullesParole.BAVARDAGE + str(arr[k]) if k >= 0 and k < arr.size() and str(arr[k]) != "" else ""
 
 
-## Afficher_Commentaires expiry (real time: Len(text) * Duree seconds);
-## it lives in the display loop, so nothing expires while comments are hidden
+## Afficher_Commentaires expiry (real time, BullesParole.duree); it lives in
+## the display loop, so nothing expires while comments are hidden
 func actualiser_commentaires() -> void:
-	if not cfg_commentaires_afficher:
-		return
 	var now: float = Time.get_ticks_msec() / 1000.0
 	for p in characters:
-		if p.speech_text != "":
-			if absf(now - p.speech_time) > p.speech_text.length() * cfg_commentaires_duree:
+		if p.speech_text != "" and (cfg_commentaires_afficher or BullesParole.est_chat(p.speech_text)):
+			if absf(now - p.speech_time) > BullesParole.duree(p.speech_text):
 				p.speech_text = ""
 
 
@@ -823,8 +844,7 @@ func _executer_commande(i: int) -> bool:
 		C_RESTAURER_CHATEAU: f_own.restaurer_chateau(_f(v1), p)
 		C_EFFET_TEMP_EFFACER: p.effet_temp_effacer(_n(v1))
 		C_ENVOYER_COMMENTAIRE:
-			p.set_commentaires("")
-			p.set_commentaires(str(v1))
+			parler(p, str(v1))
 		C_HOSTILE: combat.perso_hostile(p)
 		C_DEVENIR_EMPEREUR: f_own.empereur_changer(idx, true)
 		C_ATTAQUER_ALLIES: p.attaquer_allies(true)
