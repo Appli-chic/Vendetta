@@ -1422,22 +1422,26 @@ func placer_ressources() -> void:
 # VB drops every resource anywhere. Each one still draws its type at random
 # (so the amounts stay the same), then takes, among a few free spots, the one
 # its type likes best: trees in woods, ore by the mountains, sulphur in the
-# desert. Per terrain resource (Parametres_RessourcesTerrains order):
-#   [plain, herbs, dirt, desert, snow, by a mountain, by water, grouping]
+# desert. A deposit never runs out, so two of a kind side by side are no use:
+# they keep apart, as far as the size of the map and their number allow.
+# Per terrain resource (Parametres_RessourcesTerrains order):
+#   [plain, herbs, dirt, desert, snow, by a mountain, by water]
 const AFFINITE_RESSOURCES: Array = [
-	[0.5, 1.0, 0.2, 0.0, 0.1, 0.0, 0.5, 0.2],    # medicinal herbs
-	[1.0, 0.6, 0.3, 0.0, 0.0, 0.0, 0.2, 0.35],   # apple tree
-	[1.0, 0.8, 0.4, 0.05, 0.3, 0.0, 0.1, 0.35],  # tree: woods
-	[0.2, 0.1, 0.8, 0.4, 0.4, 1.0, 0.0, 0.15],   # stone
-	[0.1, 0.0, 0.7, 0.3, 0.3, 1.2, 0.0, 0.15],   # iron
-	[0.05, 0.0, 0.3, 0.1, 0.9, 1.2, 0.0, 0.15],  # crystal
-	[0.05, 0.0, 0.5, 0.8, 0.2, 1.0, 0.0, 0.15],  # gold
-	[0.05, 0.0, 0.6, 1.0, 0.0, 0.5, 0.0, 0.15],  # sulphur
+	[0.5, 1.0, 0.2, 0.0, 0.1, 0.0, 0.5],   # medicinal herbs
+	[1.0, 0.6, 0.3, 0.0, 0.0, 0.0, 0.2],   # apple tree
+	[1.0, 0.8, 0.4, 0.05, 0.3, 0.0, 0.1],  # tree: woods
+	[0.2, 0.1, 0.8, 0.4, 0.4, 1.0, 0.0],   # stone
+	[0.1, 0.0, 0.7, 0.3, 0.3, 1.2, 0.0],   # iron
+	[0.05, 0.0, 0.3, 0.1, 0.9, 1.2, 0.0],  # crystal
+	[0.05, 0.0, 0.5, 0.8, 0.2, 1.0, 0.0],  # gold
+	[0.05, 0.0, 0.6, 1.0, 0.0, 0.5, 0.0],  # sulphur
 ]
 const COLONNE_TERRAIN: Dictionary = {WorldMap.T_PLAINE: 0, WorldMap.T_HERBES: 1, WorldMap.T_TERRE: 2, WorldMap.T_DESERT: 3, WorldMap.T_NEIGE: 4}
-const ESSAIS_PAR_RESSOURCE: int = 24
-const RAYON_GROUPE: float = 80.0       # neighbours of the same type within it group
-const GROUPE_MAX: int = 3
+const ESSAIS_PAR_RESSOURCE: int = 40
+const ECART_VOULU: float = 0.7         # x the spacing of a type spread evenly over the map
+const ECART_MIN: float = 0.4           # under it, only when nothing else is free
+const ECART_MAX: float = 600.0         # px: further apart brings nothing more
+const POIDS_ECART: float = 1.5         # against the affinities above
 const DISTANCE_PROCHE: int = 4         # cells: "by a mountain", "by water"
 const HASARD_RESSOURCE: float = 0.35   # so not every tree is in the same wood
 
@@ -1448,6 +1452,9 @@ func _placer_ressources_par_biome() -> void:
 	var lw: float = world.width * world.tile_w - AFF_RES_W
 	var lh: float = world.height * world.tile_h - AFF_RES_H
 	var poses: Dictionary = {}  # type -> Array[Vector2]
+	var reguliere: float = sqrt(lw * lh * AFFINITE_RESSOURCES.size() / maxf(1.0, resources.size()))
+	var ecart: float = minf(reguliere * ECART_VOULU, ECART_MAX)
+	var ecart_min: float = ecart * ECART_MIN / ECART_VOULU
 	for r in resources:
 		r.x = -10000  # not placed yet: no obstacle to the others
 		r.y = -10000
@@ -1461,8 +1468,6 @@ func _placer_ressources_par_biome() -> void:
 		for _e in range(ESSAIS_PAR_RESSOURCE):
 			var x: int = VB.clng(VB.rnd() * lw)
 			var y: int = VB.clng(VB.rnd() * lh)
-			if ai.obstacle(0, x, y, AFF_RES_W, AFF_RES_H) != 0:
-				continue
 			var cx: int = clampi((x + AFF_RES_W / 2) / world.tile_w, 0, world.width - 1)
 			var cy: int = clampi((y + AFF_RES_H / 2) / world.tile_h, 0, world.height - 1)
 			var i: int = cy * world.width + cx
@@ -1474,14 +1479,14 @@ func _placer_ressources_par_biome() -> void:
 				score += float(aff[5])
 			if d_eau[i] <= DISTANCE_PROCHE:
 				score += float(aff[6])
-			var voisins: int = 0
-			for q in memes:
-				if (q as Vector2).distance_to(Vector2(x, y)) < RAYON_GROUPE:
-					voisins += 1
-					if voisins >= GROUPE_MAX:
-						break
-			score += float(voisins) * float(aff[7]) + VB.rnd() * HASARD_RESSOURCE
-			if score > meilleur_score:
+			var proche: float = ecart   # the nearest of its kind
+			for q: Vector2 in memes:
+				proche = minf(proche, q.distance_to(Vector2(x, y)))
+			score += POIDS_ECART * proche / ecart + VB.rnd() * HASARD_RESSOURCE
+			if proche < ecart_min:
+				score += 10.0 * (proche / ecart_min - 1.0) - 10.0
+			# the obstacles last: by far the slowest test
+			if score > meilleur_score and ai.obstacle(0, x, y, AFF_RES_W, AFF_RES_H) == 0:
 				meilleur_score = score
 				meilleur = Vector2i(x, y)
 		if meilleur.x < 0:

@@ -126,11 +126,7 @@ static func placer(S: GameSimulation) -> void:
 	@warning_ignore("integer_division")
 	var lc: int = ceili(float(S.AFF_RES_W) / W.tile_w)
 	var hc: int = ceili(float(S.AFF_RES_H) / W.tile_h)
-	var cases: Array[Vector2i] = []
-	for cy in range(W.height - hc + 1):
-		for cx in range(W.width - lc + 1):
-			if _au_large(d_terre, W, cx, cy, lc, hc) <= RIVE_MAX and _dans_eau(W, cx, cy, lc, hc):
-				cases.append(Vector2i(cx, cy))
+	var cases: Array[Vector2i] = _cases(W, d_terre, lc, hc)
 	var poses: Array[Vector2] = []
 	for lac: Array in _lacs(cases):
 		if lac.size() < CASES_MIN:
@@ -151,6 +147,16 @@ static func placer(S: GameSimulation) -> void:
 			var r := ResourceNode.new()
 			r.init_node(S.resources.size(), BANC, int(v.x), int(v.y))
 			S.resources.append(r)
+
+
+## Where a school fits: water all over, not too far from the land
+static func _cases(W: WorldMap, d_terre: PackedByteArray, lc: int, hc: int) -> Array[Vector2i]:
+	var cases: Array[Vector2i] = []
+	for cy in range(W.height - hc + 1):
+		for cx in range(W.width - lc + 1):
+			if _au_large(d_terre, W, cx, cy, lc, hc) <= RIVE_MAX and _dans_eau(W, cx, cy, lc, hc):
+				cases.append(Vector2i(cx, cy))
+	return cases
 
 
 ## `cases` (the water near the shores) split into lakes: cells that touch

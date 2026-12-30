@@ -1152,6 +1152,13 @@ func _test_peche() -> void:
 	heros.charger_sauvegarde_interface({"interface": {}})
 	_assert(int(heros.obj_hotkeys.get(3, 0)) == 2, "A loaded world keeps its own hotkeys")
 	heros.obj_hotkeys.clear()
+	# two deposits of the same kind are never side by side
+	var jumeaux: int = 0
+	for ra: ResourceNode in sim.resources:
+		for rb: ResourceNode in sim.resources:
+			if ra != rb and ra.appearance == rb.appearance and Vector2(ra.x, ra.y).distance_to(Vector2(rb.x, rb.y)) < 150.0:
+				jumeaux += 1
+	_assert(jumeaux == 0, "Deposits of the same kind keep apart (%d pairs too close)" % jumeaux)
 	var au_sec: int = 0
 	for r in bancs:
 		for d in [Vector2i(1, 1), Vector2i(30, 1), Vector2i(1, 30), Vector2i(30, 30)]:
@@ -1159,11 +1166,14 @@ func _test_peche() -> void:
 				au_sec += 1
 	_assert(au_sec == 0, "All of them in the water")
 	var d_rive: PackedByteArray = sim.world.distance_terrain(range(WorldMap.T_EAU), Peche.RIVE_MAX)
-	var au_large: int = 0
-	for r in bancs:
-		if Peche._au_large(d_rive, sim.world, r.x / sim.world.tile_w, r.y / sim.world.tile_h, 2, 2) >= Peche.MARGE_RIVE:
-			au_large += 1
-	_assert(au_large * 2 >= bancs.size(), "Most schools keep away from the shore (%d of %d)" % [au_large, bancs.size()])
+	var trop_pres: int = 0
+	for lac: Array in Peche._lacs(Peche._cases(sim.world, d_rive, 2, 2)):
+		var marges: Array = lac.map(func(c: Vector2i) -> int: return Peche._au_large(d_rive, sim.world, c.x, c.y, 2, 2))
+		for r in bancs:
+			var k: int = lac.find(Vector2i(r.x / sim.world.tile_w, r.y / sim.world.tile_h))
+			if k >= 0 and marges[k] < mini(Peche.MARGE_RIVE, marges.max()):
+				trop_pres += 1
+	_assert(trop_pres == 0, "Schools keep off the shore as far as their lake allows (%d too close)" % trop_pres)
 	for f in range(sim.fiefs.size()):
 		var gens: Array = sim.characters.filter(func(c: VendettaCharacter) -> bool: return c.fief_id == f and c.joueur == 0 and c.choose_ai and not sim.nopersos.has(c.id))
 		if Peche.a_portee(sim, f) and gens.size() >= Peche.VILLAGE_MIN:
