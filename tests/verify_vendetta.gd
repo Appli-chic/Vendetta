@@ -737,6 +737,50 @@ func _test_mer() -> void:
 	_assert(copie.from_save_dict(JSON.parse_string(JSON.stringify(sim.to_save_dict())), false) and copie.world.iles == W.iles and copie.evenement == sim.evenement, "So have the saves")
 	VB.sim = sim
 
+	# the guards of the treasures
+	Iles.actualiser(sim)
+	var postes: Array = sim.fiefs.filter(func(f: Fief) -> bool: return f.ile >= 0)
+	_assert(postes.size() == avec_tresor.size() and postes.all(func(f: Fief) -> bool: return Repaires._membres(sim, f).size() >= 2), "Every treasure is guarded")
+	Iles.actualiser(sim)
+	_assert(sim.fiefs.filter(func(f: Fief) -> bool: return f.ile >= 0).size() == postes.size() and sim.castles.size() == sim.fiefs.size() and sim.houses.size() == sim.characters.size(), "Once, and the lists stay aligned")
+	var poste: Fief = postes[0]
+	var gardes: Array = Repaires._membres(sim, poste)
+	_assert(gardes.all(func(p: VendettaCharacter) -> bool: return p.alive and p.is_visible() and Iles.debarque(sim, poste, p)), "They stand on their island")
+	_assert(Repaires.ignore(sim, sim.characters.filter(func(p: VendettaCharacter) -> bool: return p.fief_id == 0 and p.is_ai)[0], poste.id), "The villagers do not go for them")
+	var copie_g := GameSimulation.new()
+	_assert(copie_g.from_save_dict(JSON.parse_string(JSON.stringify(sim.to_save_dict())), false) and copie_g.fiefs[poste.id].ile == poste.ile, "A save keeps them")
+	VB.sim = sim
+	var curieux: VendettaCharacter = sim.characters[sim.nopersos[0]]
+	var milieu: Vector2 = Iles.centre(W, W.iles[poste.ile])
+	curieux.set_visible(true)
+	curieux.in_own_castle = false
+	curieux.x = milieu.x + (int(W.iles[poste.ile]["r"]) + 3) * W.tile_w
+	curieux.y = milieu.y - curieux.height
+	gardes[0].arreter()
+	Repaires.ia_garde(sim, gardes[0])
+	_assert(gardes[0].action != 300, "Who swims past is left alone")
+	var passant: VendettaCharacter = sim.characters.filter(func(p: VendettaCharacter) -> bool: return p.fief_id == 0 and p.is_ai and p.choose_ai and p.joueur == 0)[0]
+	var chez_lui := Vector2(passant.x, passant.y)
+	passant.x = milieu.x
+	passant.y = milieu.y - passant.height
+	Repaires.ia_garde(sim, gardes[0])
+	_assert(gardes[0].action != 300, "So is a villager on their way to work")
+	passant.x = chez_lui.x
+	passant.y = chez_lui.y
+	curieux.x = milieu.x
+	curieux.y = milieu.y - curieux.height
+	Repaires.ia_garde(sim, gardes[0])
+	_assert(gardes[0].action == 300 and gardes[0].target_char_id == curieux.id, "Who lands is attacked")
+	for f: Fief in postes:
+		gardes = Repaires._membres(sim, f)
+		for p in gardes:
+			p.is_ai = false   # stopping would ask its AI what to do next
+			p.arreter()
+			p.set_vie(0.0)
+	_assert(not Iles.gardee(sim, milieu), "They can be killed")
+	Repaires.actualiser(sim)
+	_assert(sim.fiefs[poste.id].repaire_vaincu and not sim.castles[poste.id].is_visible(), "No lair appears in their place")
+
 	# a treasure taken comes back much later
 	var heros: VendettaCharacter = sim.characters[sim.nopersos[0]]
 	var c0: Vector2 = Iles.centre(W, avec_tresor[0])
@@ -757,15 +801,22 @@ func _test_mer() -> void:
 	_assert(not Iles._tresor(sim, c0), "Not before the eyes of a player")
 	heros.x = c0.x + (-900.0 if c0.x > 2000.0 else 900.0)
 	Iles.actualiser(sim)
-	_assert(Iles._tresor(sim, c0), "Then it is back")
+	_assert(Iles._tresor(sim, c0) and Iles.gardee(sim, c0), "Then it is back, and its guards")
 
 	# the kraken
 	_assert(EvenementsMonde.poids("kraken", false, 5.0) == 0.0, "No kraken at the start of a game")
-	_assert(EvenementsMonde.declencher(sim, "kraken"), "The kraken rises")
+	var debut_k: int = sim.duree_partie
+	sim.evenement["prochain"] = 0
+	sim.duree_partie = EvenementsMonde._ticks(sim, 5.0)
+	_assert(not EvenementsMonde._kraken_attendu(sim), "...nor due")
+	sim.duree_partie = maxi(debut_k, EvenementsMonde._ticks(sim, EvenementsMonde.KRAKEN_DEBUT))
+	EvenementsMonde.actualiser(sim)
+	_assert(EvenementsMonde.en_cours(sim) == "kraken" and int(sim.evenement["kraken"]) == sim.duree_partie, "Never seen yet: the next event is the kraken")
+	_assert(not EvenementsMonde._kraken_attendu(sim), "Then it is not due again before long")
 	var kraken: VendettaCharacter = sim.characters[EvenementsMonde._horde(sim).repaire_chef]
 	var lac: int = B.lac_en(Mer._pied(kraken))
 	_assert(Mer.est_kraken(sim, kraken) and lac > 0 and not kraken.get_volant() and kraken.bonus_move > 0, "It is in its lake")
-	_assert(Array(B.tailles).max() == B.tailles[lac], "The largest water of the map (%d cells)" % B.tailles[lac])
+	_assert(not range(B.au_large.size()).any(func(i: int) -> bool: return B.au_large[i] >= Mer.LARGE_KRAKEN and B.tailles[B.lacs[i]] > B.tailles[lac]), "The largest water with room for it (%d cells)" % B.tailles[lac])
 	_assert(not EvenementsMonde.declencher(sim, "kraken") and sim.characters.filter(func(p: VendettaCharacter) -> bool: return p.alive and Mer.est_kraken(sim, p)).size() == 1, "Never two at a time")
 	var dehors: int = 0
 	var de := Vector2(kraken.x, kraken.y)
@@ -974,6 +1025,7 @@ func _test_nuit() -> void:
 	sim.setup_custom_world(GameConfig)
 	VB.sim = sim
 	var v: VendettaCharacter = sim.characters[2]
+	v.changer_race_personnage(0)   # an undead may be drawn, and they see at night
 	var ennemi: VendettaCharacter = null
 	for c in sim.characters:
 		if c.team_id != v.team_id:

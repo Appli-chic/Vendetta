@@ -5,7 +5,7 @@ extends RefCounted
 ## swimmers and boats, slower than these but faster than those. The villagers row
 ## home, only heroes and armies fight it. Its hoard is washed up on the shore.
 
-const CASES_LAC: int = 500             # cells of the smallest lake it takes
+const CASES_LAC: int = 200             # cells of the smallest lake it takes
 const LARGE_KRAKEN: int = 6            # where it rises...
 const LARGE_ARRET: int = 4             # ... and how near the land it comes
 
@@ -22,11 +22,12 @@ const PEUPLE_KRAKEN: int = 2
 
 
 # ================================================================ lakes
-## The largest water, 0: none is large enough
+## The largest water with room for it to rise, 0: none is large enough
 static func plus_grand_lac(b: Barques) -> int:
 	var lac: int = 0
-	for l in range(1, b.tailles.size()):
-		if b.tailles[l] >= CASES_LAC and (lac == 0 or b.tailles[l] > b.tailles[lac]):
+	for i in range(b.au_large.size()):
+		var l: int = b.lacs[i]
+		if b.au_large[i] >= LARGE_KRAKEN and l != lac and b.tailles[l] >= CASES_LAC and (lac == 0 or b.tailles[l] > b.tailles[lac]):
 			lac = l
 	return lac
 
@@ -100,6 +101,7 @@ static func lever_kraken(S: GameSimulation) -> bool:
 	p.set_vie(p.get_max_vie())
 	_poser(p, v)
 	S.evenement["vivants"] = 0
+	S.evenement["kraken"] = S.duree_partie
 	S.evenement["x"] = int(v.x)
 	S.evenement["y"] = int(v.y)
 	return true

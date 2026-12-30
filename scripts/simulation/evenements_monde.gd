@@ -16,6 +16,7 @@ extends RefCounted
 ##   fief      the village concerned, -1: none
 ##   x, y      where it happens (shown on the map), -1: everywhere
 ##   vivants   the village's living people when it was attacked; a kraken's victims
+##   kraken    when it last rose, 0: never
 ##   graine    draws the weather (Saisons)
 ##   iles      when the treasures of the islands come back (Iles)
 ## The attackers and the merchant are the characters of one hidden fief (`horde`),
@@ -33,9 +34,13 @@ const MENACES: Array[String] = [MORTS_VIVANTS, DRAGON, KRAKEN]
 const DEBUT: float = 10.0              # nothing before
 const PAUSE_MIN: float = 10.0          # quiet time after an event
 const PAUSE_MAX: float = 18.0
+## Chance alone would hide it for hours: it takes the place of the next event when
+## it has not been seen for that long, or never yet
+const KRAKEN_DEBUT: float = 15.0
+const KRAKEN_ATTENTE: float = 60.0
 const NOUVEL_ESSAI: float = 1.0        # when the drawn event could not start
 ## How long each one lasts at most
-const DUREES: Dictionary = {MORTS_VIVANTS: 4.0, DRAGON: 3.0, MARCHAND: 4.0, RECOLTE: 4.0, KRAKEN: 5.0}
+const DUREES: Dictionary = {MORTS_VIVANTS: 4.0, DRAGON: 3.0, MARCHAND: 4.0, RECOLTE: 4.0, KRAKEN: 8.0}
 
 const NUIT_DEBUT: int = 21
 const NUIT_FIN: int = 4
@@ -73,7 +78,7 @@ const TEXTES: Dictionary = {
 	"marchand_fin": [["Le marchand repart", "Les prix redeviennent normaux"], ["The merchant leaves", "Prices are back to normal"]],
 	"recolte": [["Bonne récolte", "Herbes, pommes, blé et orge rapportent le double"], ["A good harvest", "Herbs, apples, wheat and barley yield twice as much"]],
 	"recolte_fin": [["La bonne récolte est finie", "Les champs redeviennent ordinaires"], ["The good harvest is over", "The fields are back to normal"]],
-	"kraken": [["Le kraken est remonté !", "Il attaque nageurs et barques : restez loin de son lac"], ["The kraken has risen!", "It attacks swimmers and boats: keep away from its lake"]],
+	"kraken": [["Le kraken est remonté !", "Il attaque nageurs et barques : son lac est marqué sur la carte"], ["The kraken has risen!", "It attacks swimmers and boats: its lake is marked on the map"]],
 	"kraken_vaincu": [["Le kraken est mort", "Son trésor s'est échoué sur la rive la plus proche"], ["The kraken is dead", "Its treasure was washed up on the nearest shore"]],
 	"kraken_fin": [["Le kraken replonge", "Les eaux sont de nouveau sûres"], ["The kraken dives", "The waters are safe again"]],
 	"kraken_pille": [["Le kraken replonge", "Il s'est assez nourri"], ["The kraken dives", "It has fed enough"]],
@@ -92,14 +97,14 @@ static func poids(type: String, nuit: bool, duree: float) -> float:
 		DRAGON:
 			return 1.0 if duree >= 20.0 else 0.0
 		KRAKEN:
-			return 0.7 if duree >= 15.0 else 0.0
+			return 0.7 if duree >= KRAKEN_DEBUT else 0.0
 	return 1.0
 
 
 # ================================================================ course
 static func preparer(S: GameSimulation) -> void:
 	S.evenement = {"type": "", "prochain": _ticks(S, DEBUT + VB.rnd() * (PAUSE_MAX - PAUSE_MIN)), "debut": 0, "fin": 0,
-		"precedent": "", "fief": -1, "x": -1, "y": -1, "vivants": 0, "peche": 0, "iles": 0, "graine": VB.vint(VB.rnd() * 1000000.0)}
+		"precedent": "", "fief": -1, "x": -1, "y": -1, "vivants": 0, "peche": 0, "iles": 0, "kraken": 0, "graine": VB.vint(VB.rnd() * 1000000.0)}
 	Alliages.synchroniser(S)
 
 
@@ -158,7 +163,7 @@ static func actualiser(S: GameSimulation) -> void:
 	Iles.actualiser(S)
 	var type: String = en_cours(S)
 	if type == "":
-		if S.duree_partie >= int(S.evenement["prochain"]) and not declencher(S, _tirer(S)):
+		if S.duree_partie >= int(S.evenement["prochain"]) and not (_kraken_attendu(S) and declencher(S, KRAKEN)) and not declencher(S, _tirer(S)):
 			S.evenement["prochain"] = S.duree_partie + _ticks(S, NOUVEL_ESSAI)
 		return
 	var fini: bool = S.duree_partie >= int(S.evenement["fin"])
@@ -189,6 +194,11 @@ static func actualiser(S: GameSimulation) -> void:
 		fini = fini or not _debout(S, int(S.evenement["fief"]))
 	if fini:
 		_finir(S, "fin")
+
+
+static func _kraken_attendu(S: GameSimulation) -> bool:
+	var vu: int = int(S.evenement["kraken"])
+	return minutes(S) >= KRAKEN_DEBUT and (vu == 0 or S.duree_partie - vu >= _ticks(S, KRAKEN_ATTENTE))
 
 
 static func _tirer(S: GameSimulation) -> String:

@@ -1286,7 +1286,7 @@ func ia_trouver_tresor(i: int) -> void:
 		for j in range(S.treasures.size()):
 			var t: Treasure = S.treasures[j]
 			var d: float = _dist(p.x, p.y, t.x, t.y)
-			if t.ile and d > DISTANCE_TRESOR_MAX:
+			if t.ile and (d > DISTANCE_TRESOR_MAX or Iles.gardee(S, Vector2(t.x, t.y))):
 				continue   # its island keeps the secret
 			if distance > d:
 				distance = VB.clng(d)

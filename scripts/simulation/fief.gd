@@ -25,6 +25,7 @@ var repaire_niveau: int = 0
 var repaire_chef: int = -1           # character index of its boss
 var repaire_vaincu: bool = false
 var repaire_retour: int = 0          # duree_partie from which a fallen lair comes back elsewhere
+var ile: int = -1                    # the guards of this treasure island (Iles), index in WorldMap.iles
 var horde: bool = false              # the hidden fief of the world events (EvenementsMonde)
 # Not in VB: this kingdom's expedition against a lair (see Raids)
 var raid_cible: int = -1             # fief index of the lair, -1: none
@@ -253,7 +254,7 @@ func to_dict() -> Dictionary:
 		"changing_age": changing_age, "age_timer": age_timer, "age_timer_max": age_timer_max,
 		"citizen_count": citizen_count, "dead_count": dead_count, "emperor_id": emperor_id,
 		"gold": gold, "resources": Array(resources), "markets": market_building_ids.duplicate(),
-		"repaire": repaire, "horde": horde, "repaire_niveau": repaire_niveau,
+		"repaire": repaire, "horde": horde, "ile": ile, "repaire_niveau": repaire_niveau,
 		"repaire_chef": repaire_chef, "repaire_vaincu": repaire_vaincu, "repaire_retour": repaire_retour,
 		"raid_cible": raid_cible, "raid_phase": raid_phase, "raid_membres": raid_membres.duplicate(),
 		"raid_effectif": raid_effectif, "raid_x": raid_x, "raid_y": raid_y, "raid_fin": raid_fin,
@@ -277,6 +278,7 @@ func from_dict(d: Dictionary) -> void:
 	gold = float(d.get("gold", 0.0))
 	repaire = bool(d.get("repaire", false))
 	horde = bool(d.get("horde", false))
+	ile = int(d.get("ile", -1))
 	repaire_niveau = int(d.get("repaire_niveau", 0))
 	repaire_chef = int(d.get("repaire_chef", -1))
 	repaire_vaincu = bool(d.get("repaire_vaincu", false))

@@ -230,7 +230,7 @@ static func _preparer_membre(S: GameSimulation, f: Fief, p: VendettaCharacter) -
 ## Every 10 ticks, with the other slow actions
 static func actualiser(S: GameSimulation) -> void:
 	for f in S.fiefs:
-		if not f.repaire or f.horde:
+		if not f.repaire or f.horde or f.ile >= 0:
 			continue
 		if f.repaire_vaincu:
 			if S.duree_partie >= f.repaire_retour and not _revenir(S, f):
@@ -329,8 +329,9 @@ static func _sortir(S: GameSimulation, f: Fief, p: VendettaCharacter) -> void:
 
 static func _point_ronde(S: GameSimulation, c: VendettaBuilding, p: VendettaCharacter) -> Vector2i:
 	var v := Vector2.ZERO
+	var rayon: float = Iles.rayon_ronde(S, S.fiefs[c.fief_id]) if S.fiefs[c.fief_id].ile >= 0 else RAYON_RONDE
 	for _e in range(8):   # a lair by the water, or on an island: they stay on the land
-		v = _centre(c) + Vector2.from_angle(VB.rnd() * TAU) * RAYON_RONDE * (0.6 + 0.4 * VB.rnd())
+		v = _centre(c) + Vector2.from_angle(VB.rnd() * TAU) * rayon * (0.6 + 0.4 * VB.rnd())
 		if S.world.barques().lac_en(v + Vector2(0.0, p.height * 0.5)) == 0:
 			break
 	return Vector2i(clampi(int(v.x) - p.width / 2, 0, S.world.width * S.world.tile_w - p.width),
@@ -372,7 +373,8 @@ static func ia_garde(S: GameSimulation, p: VendettaCharacter) -> void:
 		return
 	var c: VendettaBuilding = S.castles[p.fief_id]
 	var centre: Vector2 = _centre(c)
-	var loin: bool = centre.distance_to(Vector2(p.x, p.y)) > RAYON_LAISSE
+	var ile: bool = S.fiefs[p.fief_id].ile >= 0
+	var loin: bool = centre.distance_to(Vector2(p.x, p.y)) > (Iles.rayon_laisse(S, S.fiefs[p.fief_id]) if ile else RAYON_LAISSE)
 	if loin:
 		if p.action != 1:
 			_ronde(S, c, p)
@@ -382,7 +384,7 @@ static func ia_garde(S: GameSimulation, p: VendettaCharacter) -> void:
 	var cible: int = -1
 	var distance: float = Nuit.vue(S, p, RAYON_GARDE)
 	for q in S.characters:
-		if q.team_id != p.team_id and q.is_attackable():
+		if q.team_id != p.team_id and q.is_attackable() and not _monstre(S, q) and (not ile or Iles.intrus(S, S.fiefs[p.fief_id], q)):
 			var d: float = centre.distance_to(Vector2(q.x, q.y))
 			if d < distance:
 				distance = d
@@ -391,6 +393,11 @@ static func ia_garde(S: GameSimulation, p: VendettaCharacter) -> void:
 		p.attaquer_perso(cible)
 	elif p.is_inactif() and VB.rnd() < CHANCE_RONDE:
 		_ronde(S, c, p)
+
+
+## Lairs, islands and world events leave each other alone
+static func _monstre(S: GameSimulation, q: VendettaCharacter) -> bool:
+	return q.fief_id >= 0 and q.fief_id < S.fiefs.size() and S.fiefs[q.fief_id].repaire
 
 
 static func _ronde(S: GameSimulation, c: VendettaBuilding, p: VendettaCharacter) -> void:
@@ -403,6 +410,8 @@ static func _ronde(S: GameSimulation, c: VendettaBuilding, p: VendettaCharacter)
 ## the player and every soldier under orders choose their targets freely.
 ## The attackers of a world event are everybody's enemies, but nobody swims to a kraken.
 static func ignore(S: GameSimulation, p: VendettaCharacter, fief_cible: int) -> bool:
+	if p.is_ai and p.is_summon and fief_cible >= 0 and fief_cible < S.fiefs.size() and S.fiefs[fief_cible].ile >= 0:
+		return not Iles.combattant(S, p)   # a computer mage's creatures neither
 	return p.is_ai and not p.is_summon and fief_cible >= 0 and fief_cible < S.fiefs.size() \
 		and S.fiefs[fief_cible].repaire and (not S.fiefs[fief_cible].horde or EvenementsMonde.en_cours(S) == EvenementsMonde.KRAKEN)
 
