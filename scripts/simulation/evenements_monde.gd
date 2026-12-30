@@ -3,7 +3,7 @@ extends RefCounted
 ## World events (not in the VB game), in custom worlds: now and then something
 ## happens to everybody, announced on screen. Threats: the undead attack a
 ## village at night, a dragon attacks the richest one. Opportunities: a
-## merchant at the player's castle, a gold rush, a good harvest.
+## merchant at the player's castle, a good harvest.
 ## They must stay rare: one at a time, and a long quiet time in between.
 ##
 ## The state is GameSimulation.evenement (saves and network play follow), {}
@@ -16,16 +16,14 @@ extends RefCounted
 ##   x, y      where it happens (shown on the map), -1: everywhere
 ##   vivants   the village's living people when it was attacked
 ##   graine    draws the weather (Saisons)
-##   noeuds    gold rush: how many deposits were added at the end of the list
 ## The attackers and the merchant are the characters of one hidden fief (`horde`),
 ## made at the first need and used again by the next events.
 
 const MORTS_VIVANTS: String = "morts_vivants"
 const DRAGON: String = "dragon"
 const MARCHAND: String = "marchand"
-const OR: String = "or"
 const RECOLTE: String = "recolte"
-const TYPES: Array[String] = [MORTS_VIVANTS, DRAGON, MARCHAND, OR, RECOLTE]
+const TYPES: Array[String] = [MORTS_VIVANTS, DRAGON, MARCHAND, RECOLTE]
 const MENACES: Array[String] = [MORTS_VIVANTS, DRAGON]
 
 # ---- How often (minutes of play)
@@ -34,7 +32,7 @@ const PAUSE_MIN: float = 10.0          # quiet time after an event
 const PAUSE_MAX: float = 18.0
 const NOUVEL_ESSAI: float = 1.0        # when the drawn event could not start
 ## How long each one lasts at most
-const DUREES: Dictionary = {MORTS_VIVANTS: 4.0, DRAGON: 3.0, MARCHAND: 4.0, OR: 5.0, RECOLTE: 4.0}
+const DUREES: Dictionary = {MORTS_VIVANTS: 4.0, DRAGON: 3.0, MARCHAND: 4.0, RECOLTE: 4.0}
 
 const NUIT_DEBUT: int = 21
 const NUIT_FIN: int = 4
@@ -55,10 +53,6 @@ const RAYON_POURSUITE: float = 520.0   # px: and give up the chase further
 ## or carrying goods in and out of the castle would make money from nothing
 const MARCHAND_VENTE: float = 1.5      # x what the castle pays
 const MARCHAND_ACHAT: float = 0.8      # x what it asks
-const GISEMENTS: int = 5
-const GISEMENT_OR: int = 6             # in GameDB.terrain_resources
-const RAYON_GISEMENTS: float = 130.0
-const COEF_OR: float = 2.0             # a rush deposit is worked faster
 const COEF_RECOLTE: float = 2.0
 const CULTURES: Array[int] = [0, 1, 7, 9]   # what grows: herbs, apples, wheat, barley
 
@@ -74,13 +68,11 @@ const TEXTES: Dictionary = {
 	"dragon_pille": [["Village dévasté", "Le dragon s'envole, repu : %s"], ["Village ravaged", "The dragon flies away, sated: %s"]],
 	"marchand": [["Un marchand ambulant", "Meilleurs prix, à la vente et à l'achat, au château : %s"], ["A travelling merchant", "Better prices, selling and buying, at the castle: %s"]],
 	"marchand_fin": [["Le marchand repart", "Les prix redeviennent normaux"], ["The merchant leaves", "Prices are back to normal"]],
-	"or": [["Ruée vers l'or", "De riches gisements ont été découverts (voir la carte)"], ["Gold rush", "Rich deposits have been found (see the map)"]],
-	"or_fin": [["La ruée vers l'or est finie", "Les gisements sont épuisés"], ["The gold rush is over", "The deposits are exhausted"]],
 	"recolte": [["Bonne récolte", "Herbes, pommes, blé et orge rapportent le double"], ["A good harvest", "Herbs, apples, wheat and barley yield twice as much"]],
 	"recolte_fin": [["La bonne récolte est finie", "Les champs redeviennent ordinaires"], ["The good harvest is over", "The fields are back to normal"]],
 }
 const SONS: Dictionary = {MORTS_VIVANTS: "139-Darkness02.wav", DRAGON: "079-Monster01.wav", MARCHAND: "055-Right01.wav",
-	OR: "055-Right01.wav", RECOLTE: "114-Remedy02.wav"}
+	RECOLTE: "114-Remedy02.wav"}
 
 
 ## The chances of each event against the others, 0: impossible now.
@@ -98,7 +90,7 @@ static func poids(type: String, nuit: bool, minutes: float) -> float:
 # ================================================================ course
 static func preparer(S: GameSimulation) -> void:
 	S.evenement = {"type": "", "prochain": _ticks(S, DEBUT + VB.rnd() * (PAUSE_MAX - PAUSE_MIN)), "debut": 0, "fin": 0,
-		"precedent": "", "fief": -1, "x": -1, "y": -1, "vivants": 0, "noeuds": 0, "peche": 0, "graine": VB.vint(VB.rnd() * 1000000.0)}
+		"precedent": "", "fief": -1, "x": -1, "y": -1, "vivants": 0, "peche": 0, "graine": VB.vint(VB.rnd() * 1000000.0)}
 
 
 ## From a save: JSON made every number a float
@@ -110,6 +102,26 @@ static func charger(S: GameSimulation, d: Dictionary) -> void:
 	for k in S.evenement:
 		if d.has(k):
 			S.evenement[k] = str(d[k]) if S.evenement[k] is String else int(d[k])
+	if en_cours(S) != "" and not TYPES.has(en_cours(S)):
+		_oublier_or(S, int(d.get("noeuds", 0)))
+
+
+## There used to be a gold rush: a world saved during one loses its deposits,
+## the last `nombre` of the list
+static func _oublier_or(S: GameSimulation, nombre: int) -> void:
+	var reste: int = maxi(0, S.resources.size() - nombre)
+	S.resources.resize(reste)
+	for p in S.characters:
+		if p.target_resource_id >= reste:
+			p.target_resource_id = 0
+			if p.action == VendettaCharacter.ACTION_GATHER or p.action == VendettaCharacter.ACTION_GO_GATHER:
+				p.action = 0
+				p.current_resource = -1
+	S.evenement["type"] = ""
+	S.evenement["precedent"] = ""
+	S.evenement["x"] = -1
+	S.evenement["y"] = -1
+	S.evenement["prochain"] = S.duree_partie + _ticks(S, PAUSE_MIN)
 
 
 static func _ticks(S: GameSimulation, minutes: float) -> int:
@@ -192,8 +204,6 @@ static func declencher(S: GameSimulation, type: String) -> bool:
 			ok = f != null and _attaquer(S, f, 12, true)
 		MARCHAND:
 			ok = _accueillir_marchand(S)
-		OR:
-			ok = _decouvrir_or(S)
 	if not ok:
 		return false
 	e["type"] = type
@@ -212,9 +222,7 @@ static func _finir(S: GameSimulation, issue: String) -> void:
 	e["type"] = ""
 	e["precedent"] = type
 	e["prochain"] = S.duree_partie + _ticks(S, PAUSE_MIN + VB.rnd() * (PAUSE_MAX - PAUSE_MIN))
-	if type == OR:
-		_epuiser_or(S)
-	elif type in MENACES or type == MARCHAND:
+	if type in MENACES or type == MARCHAND:
 		_renvoyer(S, _horde(S))
 	e["fief"] = -1
 	e["x"] = -1
@@ -486,52 +494,6 @@ static func coef_achat(S: GameSimulation, fief: int) -> float:
 	return MARCHAND_ACHAT if en_cours(S) == MARCHAND and int(S.evenement["fief"]) == fief else 1.0
 
 
-## Deposits together on free ground, at the end of the list of resources
-static func _decouvrir_or(S: GameSimulation) -> bool:
-	if GISEMENT_OR >= GameDB.terrain_resources.size():
-		return false
-	var W: WorldMap = S.world
-	for _e in range(200):
-		var centre := Vector2(VB.rnd() * W.width * W.tile_w, VB.rnd() * W.height * W.tile_h)
-		if not _libre(S, centre, int(RAYON_GISEMENTS) + 40) or S.castles.any(func(c: VendettaBuilding) -> bool:
-				return c.is_visible() and Repaires._centre(c).distance_to(centre) < 450.0):
-			continue
-		var places: Array[Vector2i] = []
-		for k in range(GISEMENTS):
-			var v: Vector2 = centre + Vector2.from_angle(TAU * k / GISEMENTS + VB.rnd() * 0.6) * RAYON_GISEMENTS * (0.6 + 0.4 * VB.rnd())
-			if S.ai.obstacle(0, int(v.x), int(v.y), S.AFF_RES_W, S.AFF_RES_H) == 0:
-				places.append(Vector2i(v))
-		if places.size() < GISEMENTS:
-			continue
-		for v in places:
-			var r := ResourceNode.new()
-			r.init_node(S.resources.size(), GISEMENT_OR, v.x, v.y)
-			S.resources.append(r)
-		S.evenement["noeuds"] = GISEMENTS
-		S.evenement["x"] = int(centre.x)
-		S.evenement["y"] = int(centre.y)
-		return true
-	return false
-
-
-static func _epuiser_or(S: GameSimulation) -> void:
-	var reste: int = S.resources.size() - int(S.evenement["noeuds"])
-	S.evenement["noeuds"] = 0
-	S.resources.resize(reste)
-	# only once they are gone: a villager who stops looks for work at once
-	for p in S.characters:
-		if p.target_resource_id >= reste:
-			p.target_resource_id = 0
-			if p.action == VendettaCharacter.ACTION_GATHER or p.action == VendettaCharacter.ACTION_GO_GATHER:
-				p.arreter()
-
-
-## How much more this character gathers of a resource
-static func coef_recolte(S: GameSimulation, p: VendettaCharacter, ressource: int) -> float:
-	match en_cours(S):
-		RECOLTE:
-			return COEF_RECOLTE if CULTURES.has(ressource) else 1.0
-		OR:
-			return COEF_OR if p.action == VendettaCharacter.ACTION_GATHER \
-				and p.target_resource_id >= S.resources.size() - int(S.evenement["noeuds"]) else 1.0
-	return 1.0
+## How much more is gathered of a resource
+static func coef_recolte(S: GameSimulation, ressource: int) -> float:
+	return COEF_RECOLTE if en_cours(S) == RECOLTE and CULTURES.has(ressource) else 1.0

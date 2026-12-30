@@ -608,6 +608,9 @@ func _test_raids() -> void:
 	GameConfig.fief_configs = royaumes
 	var sim := GameSimulation.new()
 	sim.setup_custom_world(GameConfig)
+	# no deposit, no fish in the guards' sight
+	var exposees: Callable = func() -> int: return sim.resources.filter(func(r: ResourceNode) -> bool: return Repaires.distance_repaire(sim, r.x, r.y) < Repaires.DISTANCE_RESSOURCES).size()
+	_assert(exposees.call() == 0, "Deposits keep away from the lairs (%d too close)" % exposees.call())
 	for k in [1, 2]:
 		var f: Fief = sim.fiefs[k]
 		_assert(not Raids.envisager(sim, f, 0.001), "%s stays home when it feels too weak" % f.name)
@@ -649,6 +652,20 @@ func _test_raids() -> void:
 		b = Raids._butin(sim, cible)
 	var porteur: VendettaCharacter = sim.characters[f2.raid_membres[0]]
 	_assert(porteur.equipped.any(Epiques.est) or porteur.inventory.any(func(s: Dictionary) -> bool: return Epiques.est(int(s["obj_idx"]))), "The raider carries the epic object")
+	# a lair that comes back drives the deposits away
+	var lieu: VendettaBuilding = sim.castles[f1.id + 2]
+	_assert(sim.fiefs[f1.id + 2].repaire, "The fief after the kingdoms is a lair")
+	for q in range(3):
+		sim.resources[q].x = int(Repaires._centre(lieu).x) + 100 + 60 * q
+		sim.resources[q].y = int(Repaires._centre(lieu).y) + 100
+	lieu.set_vie(float(lieu.max_hp))
+	var nombre: int = sim.resources.size()
+	var avant_deplacement: int = exposees.call()
+	porteur.target_resource_id = 0
+	porteur.action = VendettaCharacter.ACTION_GO_GATHER
+	sim.ecarter_ressources()
+	_assert(avant_deplacement >= 3 and exposees.call() == 0 and sim.resources.size() == nombre, "Deposits near a new lair go elsewhere (%d, then %d)" % [avant_deplacement, exposees.call()])
+	_assert(porteur.action != VendettaCharacter.ACTION_GO_GATHER, "Who was going there stops")
 	for k in avant:
 		GameConfig.set(k, avant[k])
 	VB.sim = vb_avant
@@ -693,7 +710,7 @@ func _test_evenements_monde() -> void:
 	# the undead, at night
 	sim.heures = 22
 	_assert(EvenementsMonde.declencher(sim, "morts_vivants"), "The undead attack")
-	_assert(not EvenementsMonde.declencher(sim, "or"), "One event at a time")
+	_assert(not EvenementsMonde.declencher(sim, "recolte"), "One event at a time")
 	var horde: Fief = EvenementsMonde._horde(sim)
 	var vivants: Array = EvenementsMonde._membres(sim, horde).filter(func(p: VendettaCharacter) -> bool: return p.alive)
 	_assert(vivants.size() >= 3 and horde.people_idx == 3, "A band of undead (%d)" % vivants.size())
@@ -759,23 +776,23 @@ func _test_evenements_monde() -> void:
 	EvenementsMonde.actualiser(sim)
 	_assert(EvenementsMonde.coef_vente(sim, ici) == 1.0 and not chef.alive, "He leaves, the prices too")
 
-	# the gold rush
+	# a world saved during a gold rush (an event removed since) loses its deposits
 	var n_res: int = sim.resources.size()
-	_assert(EvenementsMonde.declencher(sim, "or") and sim.resources.size() == n_res + EvenementsMonde.GISEMENTS, "New gold deposits")
-	client.appliquer(bytes_to_var(var_to_bytes(hote.delta())))
-	_assert(client.sim.resources.size() == sim.resources.size(), "The clients see the deposits")
+	var ancien: Dictionary = JSON.parse_string(JSON.stringify(sim.to_save_dict()))
+	for k in range(5):
+		ancien["resources"].append(ancien["resources"][0].duplicate(true))
+	ancien["evenement"].merge({"type": "or", "noeuds": 5, "x": 100, "y": 100}, true)
+	ancien["characters"][victime.id]["target_resource_id"] = n_res + 1
+	ancien["characters"][victime.id]["action"] = VendettaCharacter.ACTION_GATHER
+	_assert(copie.from_save_dict(ancien, false), "A world saved during a gold rush loads")
+	var mineur: VendettaCharacter = copie.characters[victime.id]
+	_assert(copie.resources.size() == n_res and EvenementsMonde.en_cours(copie) == "" and int(copie.evenement["prochain"]) > copie.duree_partie, "Its deposits and its event are gone")
+	_assert(mineur.target_resource_id < n_res and mineur.action != VendettaCharacter.ACTION_GATHER, "Its miners stop")
 	VB.sim = sim
-	victime.is_ai = false
-	victime.target_resource_id = n_res + 1
-	victime.action = VendettaCharacter.ACTION_GATHER
-	_assert(EvenementsMonde.coef_recolte(sim, victime, 23) == EvenementsMonde.COEF_OR, "They are worked faster")
-	sim.duree_partie = int(sim.evenement["fin"])
-	EvenementsMonde.actualiser(sim)
-	_assert(sim.resources.size() == n_res and victime.action == 0 and victime.target_resource_id < n_res, "The deposits go, their miners stop")
 
 	# the harvest
 	_assert(EvenementsMonde.declencher(sim, "recolte"), "A good harvest")
-	_assert(EvenementsMonde.coef_recolte(sim, victime, 1) == 2.0 and EvenementsMonde.coef_recolte(sim, victime, 2) == 1.0, "Crops yield more, wood does not")
+	_assert(EvenementsMonde.coef_recolte(sim, 1) == 2.0 and EvenementsMonde.coef_recolte(sim, 2) == 1.0, "Crops yield more, wood does not")
 	sim.duree_partie = int(sim.evenement["fin"])
 	EvenementsMonde.actualiser(sim)
 	for _i in range(200):
@@ -2283,6 +2300,8 @@ func _test_messages_et_scripts() -> void:
 	sim.setup_custom_world(GameConfig)
 	var p: VendettaCharacter = sim.get_player()
 	var m := VendettaMessages.new()
+	m.afficher = true          # whatever the saved options say
+	m.afficher_argent = true
 	m.reset_tracking(sim)
 	m.actualiser_messages(p)
 	_assert(m.messages.is_empty(), "First Actualiser_Messages only takes the snapshot")

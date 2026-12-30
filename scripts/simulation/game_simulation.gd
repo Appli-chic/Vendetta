@@ -1447,19 +1447,47 @@ const HASARD_RESSOURCE: float = 0.35   # so not every tree is in the same wood
 
 
 func _placer_ressources_par_biome() -> void:
+	for r in resources:
+		r.x = -10000  # not placed yet: no obstacle to the others
+		r.y = -10000
+		r.set_random_type()
+	_placer_par_affinite(resources)
+
+
+## The deposits in the sight of a lair's guards go elsewhere (a lair has just
+## appeared). The schools of fish stay where they are.
+func ecarter_ressources() -> void:
+	if GameDB.terrain_resources.size() < AFFINITE_RESSOURCES.size():
+		return
+	var chassees: Array[ResourceNode] = []
+	for k in range(resources.size()):
+		var r: ResourceNode = resources[k]
+		if r.appearance == Peche.BANC or Repaires.distance_repaire(self, r.x, r.y) >= Repaires.DISTANCE_RESSOURCES:
+			continue
+		chassees.append(r)
+		r.x = -10000
+		r.y = -10000
+		for p in characters:   # who was going there looks for another one
+			if p.target_resource_id == k and p.action in [VendettaCharacter.ACTION_GATHER, VendettaCharacter.ACTION_GO_GATHER]:
+				p.arreter()
+	if not chassees.is_empty():
+		_placer_par_affinite(chassees)
+
+
+## A place for each of `liste`, whose types are known; the others do not move
+func _placer_par_affinite(liste: Array[ResourceNode]) -> void:
 	var d_mont: PackedByteArray = world.distance_terrain([WorldMap.T_MONTAGNE], DISTANCE_PROCHE)
 	var d_eau: PackedByteArray = world.distance_terrain([WorldMap.T_EAU], DISTANCE_PROCHE)
 	var lw: float = world.width * world.tile_w - AFF_RES_W
 	var lh: float = world.height * world.tile_h - AFF_RES_H
 	var poses: Dictionary = {}  # type -> Array[Vector2]
+	for r in resources:
+		if r.x >= 0:
+			poses.get_or_add(r.appearance, []).append(Vector2(r.x, r.y))
 	var reguliere: float = sqrt(lw * lh * AFFINITE_RESSOURCES.size() / maxf(1.0, resources.size()))
 	var ecart: float = minf(reguliere * ECART_VOULU, ECART_MAX)
 	var ecart_min: float = ecart * ECART_MIN / ECART_VOULU
-	for r in resources:
-		r.x = -10000  # not placed yet: no obstacle to the others
-		r.y = -10000
-	for r in resources:
-		r.set_random_type()
+	for r in liste:
 		var type_r: int = clampi(r.appearance, 0, AFFINITE_RESSOURCES.size() - 1)
 		var aff: Array = AFFINITE_RESSOURCES[type_r]
 		var memes: Array = poses.get(type_r, [])
@@ -1485,6 +1513,9 @@ func _placer_ressources_par_biome() -> void:
 			score += POIDS_ECART * proche / ecart + VB.rnd() * HASARD_RESSOURCE
 			if proche < ecart_min:
 				score += 10.0 * (proche / ecart_min - 1.0) - 10.0
+			var repaire: float = Repaires.distance_repaire(self, x, y)
+			if repaire < Repaires.DISTANCE_RESSOURCES:
+				score += 30.0 * (repaire / Repaires.DISTANCE_RESSOURCES - 1.0) - 30.0   # worse than a twin
 			# the obstacles last: by far the slowest test
 			if score > meilleur_score and ai.obstacle(0, x, y, AFF_RES_W, AFF_RES_H) == 0:
 				meilleur_score = score
@@ -1742,6 +1773,7 @@ func setup_custom_world(cfg: Node) -> void:
 		_charger_carte(str(_cfg(cfg, "premade_map_name", "")))
 		placer_chateaux(false)
 		Repaires.creer(self, int(_cfg(cfg, "repaires", 0)))
+		ecarter_ressources()
 	else:
 		world.generate_procedural(int(_cfg(cfg, "world_preset_idx", 0)))
 		placer_chateaux()
@@ -2358,8 +2390,8 @@ func from_save_dict(d: Dictionary, heros_local: bool = true) -> bool:
 		c.is_player = c.id == no_perso
 	heros_distants.assign(d.get("heros_distants", []))
 	EvenementsMonde.charger(self, d.get("evenement", {}))
-	if int(evenement.get("peche", 1)) == 0 and int(evenement["noeuds"]) == 0:
-		Peche.placer(self)   # a world saved before there were fish (the gold rush keeps the end of the list)
+	if int(evenement.get("peche", 1)) == 0:
+		Peche.placer(self)   # a world saved before there were fish
 		evenement["peche"] = 1
 	for c in characters:
 		if c.id != no_perso and heros_distants.has(c.name):

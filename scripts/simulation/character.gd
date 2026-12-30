@@ -1947,7 +1947,7 @@ func recolter_ressources(index: int, maison: VendettaBuilding) -> void:
 	var qmp: float = float(rd.get("raw_qty", 0.0))
 	var vit_ext: float = float(rd.get("extract_speed", 0.0))
 	var vr: float = 1.0 / VitesseAction * vitality * (get_niveau_comp_ressources(index) + pmr)
-	var gain: float = vit_ext * vr * EvenementsMonde.coef_recolte(S, self, index) * Saisons.coef_recolte(S, index) * Peche.coef_recolte(S, index)   # world events, seasons, rain (not in VB)
+	var gain: float = vit_ext * vr * EvenementsMonde.coef_recolte(S, index) * Saisons.coef_recolte(S, index) * Peche.coef_recolte(S, index)   # world events, seasons, rain (not in VB)
 	if index >= 0:
 		if get_ressource(index) < get_max_ressources(index):
 			if mp >= 0:

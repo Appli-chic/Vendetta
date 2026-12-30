@@ -135,6 +135,10 @@ static func placer(S: GameSimulation) -> void:
 		var marge: int = mini(MARGE_RIVE, large.max())   # the middle of a small pond
 		var voulus: int = clampi(roundi(float(lac.size()) / CASES_PAR_BANC), 1, BANCS_PAR_LAC)
 		lac = range(lac.size()).filter(func(k: int) -> bool: return large[k] >= marge).map(func(k: int) -> Vector2i: return lac[k])
+		# nobody fishes under the eyes of a lair's guards
+		lac = lac.filter(func(c: Vector2i) -> bool: return Repaires.distance_repaire(S, c.x * W.tile_w, c.y * W.tile_h) >= Repaires.DISTANCE_RESSOURCES)
+		if lac.is_empty():
+			continue
 		for _e in range(voulus * 12):
 			if voulus <= 0:
 				break

@@ -25,6 +25,7 @@ const ESSAIS_PLACEMENT: int = 300
 const RETOUR: float = 300.0            # s between the fall of a lair and a new one
 const RETOUR_ESSAI: float = 20.0       # s before trying again when there is no room
 const DISTANCE_HEROS: float = 1000.0   # px: a new lair never appears before a player's eyes
+const DISTANCE_RESSOURCES: float = 400.0  # px: deposits stay out of the guards' sight (RAYON_GARDE), with a margin
 const DISTANCE_GENS: float = 480.0     # px: nor on top of anyone else, or of a house
 const CANDIDATS: int = 12              # free spots compared: the most isolated wins
 
@@ -132,6 +133,11 @@ static func _emplacement(S: GameSimulation, en_jeu: bool = false) -> Vector2i:
 			if repaire:
 				ecart = minf(ecart, d)
 		if not libre or (en_jeu and _gene(S, Rect2(x, y, l, h))):
+			continue
+		# a school of fish cannot be moved away: rather another place
+		@warning_ignore("integer_division")
+		if en_jeu and _e < ESSAIS_PLACEMENT * 2 / 3 and S.resources.any(func(n: ResourceNode) -> bool:
+				return n.appearance == Peche.BANC and Vector2(n.x, n.y).distance_to(Vector2(x + l / 2.0, y + h / 2.0)) < DISTANCE_RESSOURCES):
 			continue
 		candidats += 1
 		if ecart > meilleur_ecart:
@@ -264,6 +270,7 @@ static func _revenir(S: GameSimulation, f: Fief) -> bool:
 	f.repaire_niveau = 1
 	f.repaire_vaincu = false
 	S.castles[f.id].init_as_castle(f.id, f.people_idx, f.team_id, pos.x, pos.y, 0)
+	S.ecarter_ressources()
 	for p in membres:
 		p.init(p.id)
 		p.is_ai = true
@@ -291,6 +298,16 @@ static func _membres(S: GameSimulation, f: Fief) -> Array[VendettaCharacter]:
 		if p.fief_id == f.id and not p.is_summon:
 			l.append(p)
 	return l
+
+
+## From the middle of a deposit to the nearest standing lair, INF without one
+static func distance_repaire(S: GameSimulation, x: float, y: float) -> float:
+	var d: float = INF
+	var v := Vector2(x + S.AFF_RES_W / 2.0, y + S.AFF_RES_H / 2.0)
+	for i in range(mini(S.fiefs.size(), S.castles.size())):
+		if S.fiefs[i].repaire and S.castles[i].is_visible():
+			d = minf(d, v.distance_to(_centre(S.castles[i])))
+	return d
 
 
 static func _centre(c: VendettaBuilding) -> Vector2:
