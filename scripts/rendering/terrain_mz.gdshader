@@ -13,6 +13,8 @@ uniform float neige : hint_range(0.0, 1.0) = 0.0;               // winter: part 
 // 12/255 per cell (TerrainMZ._profondeurs). Without it the water is all alike.
 uniform sampler2D profondeur : filter_linear, repeat_disable;
 uniform bool avec_profondeur = false;
+uniform float pluie : hint_range(0.0, 1.0) = 0.0;               // rings of the drops on the water
+uniform float nuit : hint_range(0.0, 1.0) = 0.0;                // the glints of the sun become the moon's
 uniform float cote = 16.0;                                      // px of a cell
 
 varying vec2 monde;  // world position (16 px per cell)
@@ -89,6 +91,19 @@ vec3 mer(vec3 col, vec2 px) {
 	col *= mix(vec3(1.0), vec3(0.68, 0.76, 0.84), abysse);
 	// slow swell, in patches
 	col *= 1.0 + 0.08 * force_eau * (bruit(px / vec2(46.0, 24.0) + vec2(t * 0.10, t * 0.06)) - 0.5);
+	if (pluie > 0.0) {
+		// one drop at a time in each square, a flat ring on the tile's pixels
+		vec2 g = px / 11.0;
+		vec2 id = floor(g);
+		float temps = t * 1.1 + alea(id) * 9.0;
+		float tour = floor(temps);
+		if (alea(id + vec2(tour * 5.0, tour * 3.0)) < 0.55 * pluie) {
+			vec2 q = (fract(g) - vec2(0.3 + 0.4 * alea(id + tour), 0.35 + 0.3 * alea(id - tour))) * 11.0;
+			float k = fract(temps);
+			float anneau = 1.0 - step(0.45, abs(length(q * vec2(1.0, 1.7)) - 0.6 - k * 3.4));
+			col = mix(col, vec3(0.62, 0.86, 0.96), anneau * (1.0 - k) * 0.5);
+		}
+	}
 	if (d < 2.5) {
 		float r = rive(p) + (bruit(px / 2.0) - 0.5) * 0.10;
 		float grain = alea(floor(px * 1.5) + floor(t * 3.0) * 7.0);
@@ -99,6 +114,13 @@ vec3 mer(vec3 col, vec2 px) {
 		// and the fringe on the bank, about 0.3 cell wide, comes and goes
 		ecume = max(ecume, (1.0 - step(0.37 + 0.05 * sin(t * 1.1 + bruit(px / 40.0) * 9.0), r)) * 0.7 * step(0.35, grain));
 		col = mix(col, vec3(0.45, 0.86, 0.96), floor(ecume * 3.0 + 0.5) / 3.0 * 0.55);
+		// winter: a thin rim of ice along the bank, over the foam
+		float glace = 0.35 + (0.42 + 0.5 * (bruit(px / 14.0) - 0.5)) * neige;
+		if (neige > 0.05 && r < glace) {
+			float clair = step(0.62, bruit(px / vec2(9.0, 4.0) + 50.0));
+			vec3 g = mix(vec3(0.66, 0.83, 0.92), vec3(0.80, 0.91, 0.96), clair);
+			col = mix(col, r > glace - 0.09 ? vec3(0.90, 0.97, 1.0) : g, 0.85 * smoothstep(0.05, 0.4, neige));
+		}
 	}
 	return col;
 }
@@ -133,7 +155,7 @@ void fragment() {
 		// Small sun glints, sparse, each fading in and out
 		float g = sin(p.x * 0.9 + t * 1.1 + sin(p.y * 0.3)) * sin(p.y * 1.1 - t * 0.9 + sin(p.x * 0.35));
 		float zone = smoothstep(0.3, 0.8, sin(p.x * 0.05 + t * 0.3) * sin(p.y * 0.07 - t * 0.25));  // drifting patches
-		col = mix(col, vec3(0.9, 0.97, 1.0), pow(max(g, 0.0), 26.0) * zone * 0.9 * force_eau);
+		col = mix(col, mix(vec3(0.9, 0.97, 1.0), vec3(1.0, 1.0, 0.86), nuit), pow(max(g, 0.0), mix(26.0, 16.0, nuit)) * zone * 0.9 * force_eau);
 	}
 	COLOR = vec4(col, c.a) * COLOR;
 	if (avec_profondeur && est_eau(c.rgb)) {

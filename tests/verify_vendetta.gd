@@ -1115,6 +1115,86 @@ func _test_mode_auto() -> void:
 
 
 ## Fishing: the schools, the hut, the fishermen, and nothing without water
+## The animals, the jetties and the boats (VieEau)
+func _verifier_vie_eau(sim: GameSimulation) -> void:
+	var W: WorldMap = sim.world
+	var vie: VieEau = VieEau.creer(W)
+	_assert(vie != null and not vie.spots.is_empty(), "The waters are lived in")
+	_assert(vie.spots.all(func(s: Dictionary) -> bool:
+		var i: int = int(s["pos"].y / W.tile_h) * W.width + int(s["pos"].x / W.tile_w)
+		return W.terrain_type[i] == WorldMap.T_EAU and s["rayon"] > 0.0), "Animals live well inside the water")
+	var types_avant: PackedInt32Array = W.terrain_type.duplicate()
+	W.terrain_type.fill(WorldMap.T_PLAINE)
+	W._barques = null
+	var hutte := VendettaBuilding.new()
+	hutte.id = 3
+	hutte.x = 30 * W.tile_w
+	hutte.y = 30 * W.tile_h
+	hutte.width = 64
+	hutte.height = 64
+	_assert(vie._ponton(hutte)["dir"] == Vector2i.ZERO, "No jetty without water")
+	for y in range(20, 45):   # a lake on the right of the hut
+		for x in range(38, 55):
+			W.terrain_type[y * W.width + x] = WorldMap.T_EAU
+	W._barques = null
+	hutte.x += 16
+	var p: Dictionary = vie._ponton(hutte)
+	_assert(p["dir"] == Vector2i.RIGHT and p["x"] == 37, "The jetty goes out from the nearest shore: %s" % [p])
+	# boats: only the owner of a hut, hero or not, in the water next to it
+	for y in range(20, 30):   # another lake, further
+		for x in range(5, 12):
+			W.terrain_type[y * W.width + x] = WorldMap.T_EAU
+	W._barques = null
+	var pecheur: VendettaCharacter = sim.characters.filter(func(c: VendettaCharacter) -> bool: return c.joueur == 0 and c.alive and not c.is_summon and not c.effective_flying())[0]
+	var garde: Array = [pecheur.x, pecheur.y, pecheur.in_own_castle, pecheur.in_own_house, pecheur.joueur, pecheur.max_step_len]
+	var maison: VendettaBuilding = sim.houses[pecheur.id]
+	pecheur.in_own_castle = false
+	pecheur.in_own_house = false
+	hutte.id = pecheur.id
+	hutte.building_type = int(GameDB.building_id_map[Peche.PECHERIE])
+	hutte.hp = 100.0
+	hutte.built = true
+	var dans := func(x: int, y: int) -> bool:
+		pecheur.x = x * W.tile_w
+		pecheur.y = y * W.tile_h
+		return W.barques().en_barque(sim, pecheur)
+	var pas := func(x: int, y: int) -> int:   # the length of a step there
+		dans.call(x, y)
+		pecheur.bonus_move = 8
+		pecheur.vitality = 1.0
+		pecheur.max_step_len = 16
+		pecheur.step_len_tmp = 1000
+		pecheur.calculer_longueur_pas()
+		return pecheur.step_len
+	var a_pied: int = pas.call(25, 40)
+	var a_la_nage: int = pas.call(45, 30)
+	_assert(a_la_nage < a_pied, "Swimming is slow (%d, %d on land)" % [a_la_nage, a_pied])
+	_assert(not dans.call(45, 30), "Without a hut: swims")
+	sim.houses[pecheur.id] = hutte
+	_assert(dans.call(45, 30), "With a hut: a boat in its lake")
+	pecheur.temp_effects.clear()
+	_assert(pas.call(45, 30) == a_pied and pecheur.temp_effects.is_empty(), "A boat goes faster than a swimmer, and keeps dry")
+	_assert(not dans.call(8, 25) and pas.call(8, 25) == a_la_nage, "...but not in another lake")
+	_assert(not dans.call(25, 40), "...nor on land")
+	pecheur.joueur = 1
+	_assert(dans.call(45, 30) and not dans.call(8, 25), "The same for a hero")
+	hutte.built = false
+	_assert(not dans.call(45, 30), "Not before the hut is built")
+	sim.houses[pecheur.id] = maison
+	pecheur.x = garde[0]
+	pecheur.y = garde[1]
+	pecheur.in_own_castle = garde[2]
+	pecheur.in_own_house = garde[3]
+	pecheur.joueur = garde[4]
+	pecheur.temp_effects.clear()
+	pecheur.step_len_tmp = 0
+	pecheur.max_step_len = garde[5]
+	pecheur.actualiser_bonus()
+	pecheur.calculer_vitalite()
+	W.terrain_type = types_avant
+	W._barques = null
+
+
 ## The sea: its depth, and what floats on it
 func _verifier_mer(sim: GameSimulation) -> void:
 	var W: WorldMap = sim.world
@@ -1139,6 +1219,13 @@ func _verifier_mer(sim: GameSimulation) -> void:
 			bien = bien and (W.terrain_type[k] != WorldMap.T_EAU or d[k] <= (TerrainMZ.NENUPHAR_MAX + 1.0) * 3.0)
 		n.free()
 	_assert(bien, "Lily pads stay near the shore")
+	for n in VieEau.rives(W, d):
+		for r in n.cibles:
+			var c: Vector2 = r.position + Vector2(absf(r.size.x) * 0.5, r.size.y * 0.7)
+			bien = bien and d[clampi(int(c.y / W.tile_h), 0, W.height - 1) * W.width + int(c.x / W.tile_w)] <= 4
+		n.free()
+	_assert(bien, "Stones lie along the shores")
+	_verifier_vie_eau(sim)
 	var pics: Node2D = mz._creer_montagnes(W, mz._types_visuels(W))
 	_assert((pics.pics as Array).all(func(r: Rect2) -> bool: return sur.call(r, [WorldMap.T_MONTAGNE])), "The peaks stand on the mountains")
 	pics.free()
@@ -1190,6 +1277,7 @@ func _test_sorts() -> void:
 		c.dir_x = x
 		c.dir_y = y
 		c.temp_effects.clear()
+		c.flying = false   # a winged race may be drawn, and coming back to life gives the wings back
 		c.actualiser_bonus()
 		c.hp = c.get_max_vie()
 		c.defense = c.get_max_defense()
@@ -1223,6 +1311,7 @@ func _test_sorts() -> void:
 		_assert(not a.objet_equiper(place) and a.magic == a.get_max_magie(), "%s: nobody near, nothing spent" % w[0])
 		var touches: int = 0
 		var lances: int = 0
+		var blesse: bool = false
 		var arme: Array = a.equipped.duplicate()
 		for _essai in range(15):
 			pret.call(a, sol.x, sol.y)
@@ -1237,13 +1326,14 @@ func _test_sorts() -> void:
 				sim.duree_partie += 1
 				sim.capacities.gestion_utilisation_speciale()
 				sim.deplacer_persos()
+				blesse = blesse or b.hp < b.get_max_vie() or b.defense < b.get_max_defense()
 				if (Sorts.givre(b) if w[1] != "tornade" else b.envol_fin > sim.duree_partie):
 					touches += 1
 					break
 			if touches >= 2 and w[1] == "tornade":
 				break   # one is in the air for what follows
 		_assert(lances >= 2 and touches >= 2 and a.objet_nombre_type(o) == 1 and a.equipped == arme, "%s: hits (%d of %d), stays in the bag" % [w[0], touches, lances])
-		_assert(b.hp < b.get_max_vie() or b.defense < b.get_max_defense(), "%s: wounds" % w[0])
+		_assert(blesse, "%s: wounds" % w[0])
 	# in the air
 	var x0: float = b.x
 	b.aller_a(int(b.x) + 200, int(b.y))

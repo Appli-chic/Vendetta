@@ -19,6 +19,7 @@ var terrain_appearance: PackedInt32Array = PackedInt32Array()  # TerrainApparenc
 
 
 func init_size(w: int, h: int, preset_idx: int = 0) -> void:
+	_barques = null
 	width = w
 	height = h
 	tile_w = GameDB.tile_w
@@ -583,6 +584,15 @@ func recompute_autotiles() -> void:
 
 
 ## TerrainIndice
+var _barques: Barques
+
+## The boats' own view of the map (set _barques to null when the terrain changes)
+func barques() -> Barques:
+	if _barques == null:
+		_barques = Barques.creer(self)
+	return _barques
+
+
 func terrain_index(px: int, py: int) -> int:
 	return VB.clng(px / float(tile_w)) + VB.clng(py / float(tile_h)) * width
 
@@ -836,6 +846,7 @@ func to_dict() -> Dictionary:
 
 
 func from_dict(d: Dictionary) -> void:
+	_barques = null
 	init_size(int(d.get("width", 100)), int(d.get("height", 75)), int(d.get("preset", 0)))
 	var tt = d.get("terrain_type", [])
 	var ta = d.get("terrain_appearance", [])

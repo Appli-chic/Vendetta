@@ -1607,6 +1607,7 @@ func calculer_chemin() -> void:
 		var dirs_x := PackedInt32Array([-diag, 0, diag, -pas, pas, -diag, 0, diag])
 		var dirs_y := PackedInt32Array([-diag, -pas, -diag, 0, 0, diag, pas, diag])
 		var decal_y: int = height - W.tile_h
+		var lac: int = _lac_barque()
 		var but_x: int = dir_x
 		var but_y: int = dir_y
 		var ici_x: int = int(x)  # the last step (the unit itself before the first)
@@ -1625,7 +1626,10 @@ func calculer_chemin() -> void:
 				var vy: int = ici_y + dirs_y[i]
 				dx = vx - but_x
 				dy = vy - but_y
-				var tv: float = pas / W.coef_vitesse_simple(vx, vy + decal_y) + (sqrt(float(dx * dx + dy * dy)) - l1)
+				var coef: float = W.coef_vitesse_simple(vx, vy + decal_y)
+				if lac > 0 and coef < Barques.COEF and W.barques().lac_ici(vx, vy + decal_y) == lac:
+					coef = Barques.COEF
+				var tv: float = pas / coef + (sqrt(float(dx * dx + dy * dy)) - l1)
 				if i == 0 or tv < temp_r:
 					temp_r = tv
 					temp_ri = i
@@ -2159,8 +2163,9 @@ func fabriquer_objet(maison: VendettaBuilding) -> void:
 func peut_construire_objet(numero_objet: int, maison: VendettaBuilding) -> bool:
 	if numero_objet >= 0 and maison.get_stock() <= maison.max_stock - 1.0:
 		var co: Array = VB.bat(maison.building_type).get("crafted_objects", [])
-		var oi: int = int(co[numero_objet]) if numero_objet < co.size() else -1
-		var pr: Dictionary = VB.of(oi, "price_resources", {})
+		if numero_objet >= co.size():
+			return false   # nothing of the kind is made there
+		var pr: Dictionary = VB.of(int(co[numero_objet]), "price_resources", {})
 		for i in range(_n_res()):
 			if get_ressource(i) < float(VB.dget(pr, i, 0)):
 				return false
@@ -3234,13 +3239,27 @@ func set_duree_immobilisation(v: float) -> void:
 	current_resource = -1
 
 
+## (not in VB) The lake where this character goes by boat, 0: none
+func _lac_barque() -> int:
+	var S = VB.sim
+	if id < 0 or id >= S.houses.size() or not Peche.est_pecherie(S.houses[id].building_type):
+		return 0   # nearly everybody
+	return S.world.barques().lac_de(S, self)
+
+
 ## Calculer_Longueur_Pas
 func calculer_longueur_pas() -> void:
 	if is_alive():
 		step_len = VB.vint(bonus_move * vitality)
 		if not get_volant():
 			var W: WorldMap = VB.sim.world
-			step_len = VB.vint(step_len * W.coef_vitesse(self, int(x), int(y) + height - W.tile_h))
+			var coef: float = 0.0
+			var lac: int = _lac_barque()
+			if lac > 0 and W.barques().lac_ici(int(x), int(y) + height - W.tile_h) == lac:
+				coef = Barques.COEF   # and stays dry
+			else:
+				coef = W.coef_vitesse(self, int(x), int(y) + height - W.tile_h)
+			step_len = VB.vint(step_len * coef)
 		if step_len < 1 and bonus_move != 0:
 			step_len = 1
 		elif step_len > max_step_len:

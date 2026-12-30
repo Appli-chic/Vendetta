@@ -53,6 +53,7 @@ var _tornade_tex: Texture2D            # TORNADE_ETAPES frames in a row
 var _givre_tex: Texture2D              # 4 frames 96 px wide: the shard (towards the right), the ball
 var _astres_tex: Texture2D             # 96x192 each, pointing down: 2 frames of the meteor, 2 of the star
 var _pieges_tex: Texture2D             # 96 px each: the traps as Alliages numbers them, set, then closed
+var _vie_eau: VieEau                  # animals, jetties and boats, null without the MZ terrain
 var _poissons_tex: Texture2D           # a school of fish, POISSONS_ETAPES frames in a row
 const POISSONS_ETAPES: int = 32       # of 64 px, drawn over 32 world px
 const TORNADE_ETAPES: int = 8
@@ -241,6 +242,7 @@ func bind_simulation(p_sim: GameSimulation) -> void:
 	_flashs.clear()
 	interp_alpha = 1.0
 	_bake_terrain_chunks()
+	_vie_eau = VieEau.creer(sim.world) if _terrain_mz != null and sim != null else null
 	if camera != null and sim != null and sim.world.pixel_w > 0 and sim.world.pixel_h > 0:
 		camera.limit_left = 0
 		camera.limit_top = 0
@@ -567,6 +569,9 @@ var _neige: float = -1.0
 
 ## Not in VB: the snow on the ground (terrain_mz.gdshader)
 func _suivre_neige() -> void:
+	var pluie: float = Saisons.pluie(sim) if _effets and Saisons.saison(sim) != Saisons.HIVER else 0.0
+	TerrainMZ.materiau().set_shader_parameter("pluie", pluie)
+	TerrainMZ.materiau().set_shader_parameter("nuit", Nuit.obscurite(sim))
 	var n: float = snappedf(Saisons.neige(sim), 0.005)
 	if n != _neige:
 		_neige = n
@@ -859,6 +864,11 @@ func _draw() -> void:
 			if _neige > 0.0:   # snow on the trees, the bushes and the rocks
 				draw_texture_rect_region(NeigeBatiments.feuille(_res_tex, RES_PX, RES_PX, 1.0, RES_PX / 32), Rect2(float(rn.x), float(rn.y), 32.0, 32.0), Rect2(float(rn.appearance * RES_PX), 0.0, RES_PX, RES_PX), Color(1.0, 1.0, 1.0, _neige))
 
+	if _vie_eau != null:
+		_vie_eau.dessiner_pontons(self, sim, view_rect, _temps, maxf(0.0, _neige))
+		if _effets:
+			_vie_eau.dessiner_animaux(self, sim, view_rect, _temps, Nuit.obscurite(sim), maxf(0.0, _neige))
+
 	var font: Font = ThemeDB.fallback_font
 
 	# 4. Castles and houses (Afficher_Batiments). FrmMoteur2D draws whole
@@ -953,6 +963,8 @@ func _draw() -> void:
 			draw_texture_rect_region(etex, Rect2(ve.x, ve.y, float(ew), float(eh)), Rect2(float(ve.step * ew), 0.0, float(ew), float(eh)))
 
 	if _effets:
+		if _vie_eau != null:
+			_vie_eau.dessiner_mouettes(self, view_rect, _temps, Nuit.obscurite(sim), maxf(0.0, _neige))
 		_dessiner_pluie()
 
 	# (not in VB) The night: dark beyond what the hero sees
@@ -1188,10 +1200,16 @@ func _draw_character_entity(c: VendettaCharacter, player: VendettaCharacter, _fo
 	if not c.effective_flying() and c.alive:
 		var w_off: Vector2i = sim.world.water_offset_at(c.x + float(c.width) * 0.5, c.y + float(c.height) - 6.0)
 		water_clip = w_off.y
+	var barque: bool = water_clip > 0 and _vie_eau != null and leve <= 0.0 and sim.world.barques().en_barque(sim, c)
+	if barque:
+		var houle: float = sin(_temps * 2.1 + c.id) * 0.7   # the boat rocks, whoever is in it with it
+		feet.y += houle
+		pos.y += houle - VieEau.ASSISE
+		water_clip = 0
 
 	# Soft ground shadow (not for ghosts, projectiles, or feet in the water);
 	# a flying creature's shadow stays on the ground below it, smaller
-	if _effets and c.alive and not c.is_projectile and water_clip <= 0:
+	if _effets and c.alive and not c.is_projectile and water_clip <= 0 and not barque:
 		var vole: bool = c.effective_flying()
 		var rx: float = float(c.width) * (0.32 if vole else 0.42)
 		var centre: Vector2 = feet + Vector2(0.0, 14.0 if vole else 1.0)
@@ -1201,18 +1219,25 @@ func _draw_character_entity(c: VendettaCharacter, player: VendettaCharacter, _fo
 	# in the water the rings lie flat on its surface, at the waterline
 	var dans_eau: bool = water_clip > 0
 	var centre_anneau: Vector2 = Vector2(feet.x, pos.y + float(c.height - water_clip)) if dans_eau else feet
-	var ecrase: float = 0.45 if dans_eau else 1.0
+	var ecrase: float = 0.45 if dans_eau or barque else 1.0
+	var large: float = 8.0 if barque else 0.0   # round the whole boat
 	if c.is_player:
 		var pcol := Color(1.0, 1.0, 1.0, 0.9)  # Idle = White
 		if c.is_in_combat():
 			pcol = Color(1.0, 0.1, 0.1, 0.95)  # Combat = Red
 		elif not c.is_idle():
 			pcol = Color(0.0, 0.15, 0.85, 0.95)  # Moving/Working = Blue
-		_anneau(centre_anneau, 11.0, ecrase, pcol)
+		if barque:   # a mere trace: the boat shows well enough where the hero is
+			pcol.a *= 0.55 if c.is_in_combat() else 0.22
+		_anneau(centre_anneau, 11.0 + large, ecrase, pcol)
 	elif ij != null and ij.armee_selectionnee and ij.soldats_selectionnes.has(c.id):
-		_anneau(centre_anneau, 10.0, ecrase, Color(0.2, 0.9, 1.0, 0.9))
+		_anneau(centre_anneau, 10.0 + large, ecrase, Color(0.2, 0.9, 1.0, 0.9))
 	elif player != null and player.action == VendettaCharacter.ACTION_ATTACK_CHAR and player.target_char_id == c.id:
-		_anneau(centre_anneau, 11.0, ecrase, Color(1.0, 0.2, 0.2, 0.9))
+		_anneau(centre_anneau, 11.0 + large, ecrase, Color(1.0, 0.2, 0.2, 0.9))
+	if barque:
+		var avant: Vector2 = _pos_precedentes.get(c.get_instance_id(), Vector2(c.x, c.y))
+		_vie_eau.dessiner_sillage(self, c, feet, _temps, avant.distance_to(Vector2(c.x, c.y)) > 0.5)
+		_vie_eau.dessiner_barque(self, c, feet, false)
 
 	var alpha: float = 1.0 if c.alive else 0.45
 	var teinte := Color.WHITE
@@ -1227,9 +1252,12 @@ func _draw_character_entity(c: VendettaCharacter, player: VendettaCharacter, _fo
 		teinte *= TEINTE_GARDIEN
 	var repaire: Fief = RepairesMZ.fief_de(sim, c)
 	if repaire == null:
-		composer.draw_character(self, c, pos, alpha, water_clip, teinte)
+		composer.draw_character(self, c, pos, alpha, water_clip, teinte, barque)
 	elif not RepairesMZ.dessiner(self, repaire, c, pos, alpha, water_clip, teinte):
 		composer.draw_character(self, c, pos, alpha, water_clip, teinte * RepairesMZ.TEINTE)
+	if barque:
+		_vie_eau.dessiner_barque(self, c, feet, true)
+		pos.y += VieEau.ASSISE
 	if leve > 0.0:
 		_dessiner_tornade(pied_tornade, 58.0, leve * 0.4)
 	if dans_eau:
@@ -1285,6 +1313,8 @@ func _dessiner_lueurs(couche: CanvasItem) -> void:
 		return
 	var vue: Rect2 = _get_viewport_world_rect()
 	_dessiner_fenetres(couche, vue)
+	if _vie_eau != null:
+		_vie_eau.dessiner_meduses(couche, _maillage_halo, vue, _temps, Nuit.obscurite(sim), maxf(0.0, _neige))
 	for ve in sim.effects:
 		if not ve.active:
 			continue

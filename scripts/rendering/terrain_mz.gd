@@ -376,6 +376,7 @@ func creer_couches(world: WorldMap) -> Array[Node2D]:
 	var profondeur: PackedInt32Array = _profondeurs(world)
 	_donner_profondeur(world, profondeur)
 	couches.append_array(_creer_decors(world, vis, profondeur))
+	couches.append_array(VieEau.rives(world, profondeur))
 	couches.append(_creer_montagnes(world, vis))
 	return couches
 

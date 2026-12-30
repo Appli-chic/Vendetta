@@ -140,8 +140,8 @@ static func _dessiner_couche(canvas: CanvasItem, tex: Texture2D, pos: Vector2, s
 			Rect2(src.position + Vector2(0.0, hors_eau), Vector2(src.size.x, dessous)), sous_eau)
 
 
-func draw_character(canvas: CanvasItem, c: VendettaCharacter, screen_pos: Vector2, alpha: float = 1.0, water_clip_y: int = 0, teinte: Color = Color.WHITE) -> void:
-	var col: int = 1 if c.walk_step == 3 else clampi(c.walk_step, 0, 2)
+func draw_character(canvas: CanvasItem, c: VendettaCharacter, screen_pos: Vector2, alpha: float = 1.0, water_clip_y: int = 0, teinte: Color = Color.WHITE, immobile: bool = false) -> void:
+	var col: int = 1 if c.walk_step == 3 or immobile else clampi(c.walk_step, 0, 2)   # 1: standing
 	var row: int = clampi(c.facing - 1, 0, 3)
 	var mod := Color(teinte.r, teinte.g, teinte.b, alpha)
 	# In the water: one waterline for every layer (mount, body, equipment);
