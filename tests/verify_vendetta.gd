@@ -1388,6 +1388,12 @@ func _test_alliages() -> void:
 			return float(d["bonus_attack"]) + float(d["bonus_defense"]) + float(d["bonus_armor"]) + float(d["bonus_hp"]) + float(d["bonus_magic"])
 		_assert(force.call(o) > force.call(b) and float(o["craft_duration"]) > float(b["craft_duration"]) \
 			and (o["price_resources"] as Dictionary).keys().any(Alliages.est_materiau), "%s: stronger and harder to make" % o["name"])
+	for id: String in Alliages.ATELIERS:   # one house at a time: no going back to the sawmill
+		var at: Dictionary = GameDB.buildings[int(GameDB.building_id_map[id])]
+		_assert(not Alliages.matieres(int(at["crafted_resource"])).any(func(m: Array) -> bool: return (at["price_resources"] as Dictionary).has(m[0])), "%s: not built with what it uses" % at["name"])
+	for k in range(Alliages.LISTE.size()):
+		var prix: Dictionary = GameDB.objects[Alliages.premier + k]["price_resources"]
+		_assert(prix.values().all(func(q: int) -> bool: return q <= int(GameDB.persos_cfg["max_resources"])), "%s: can be carried" % Alliages.LISTE[k]["en"])
 	var comp := AppearanceComposer.new()
 	_assert(range(Alliages.LISTE.size()).all(func(k: int) -> bool: return comp.get_item_icon(Alliages.premier + k) is CanvasTexture and comp.get_item_icon(Alliages.premier + k).get_width() == 96), "Each has its own 96x96 icon, smoothed")
 	_assert(GameDB.objects.size() == Alliages.premier + Alliages.LISTE.size() and Epiques.est(Alliages.premier - 1) and not Epiques.est(Alliages.premier), "After the epic objects, last of all")
@@ -1470,13 +1476,13 @@ func _test_alliages() -> void:
 	forgeron.set_argent(100.0)
 	_assert(Alliages.objet_vise(sim, forgeron, forge) == epee, "The smith aims for the runic sword")
 	Alliages.acheter_au_chateau(f, forgeron, forge)
-	_assert(forgeron.get_ressource(Alliages.ACIER_RUNIQUE) == 3.0 and f.get_ressource(Alliages.ACIER_RUNIQUE) == 17.0 and forgeron.get_argent() == 50.0, "The village supplies him for half his purse")
+	_assert(forgeron.get_ressource(Alliages.ACIER_RUNIQUE) == 6.0 and f.get_ressource(Alliages.ACIER_RUNIQUE) == 14.0 and forgeron.get_argent() == 50.0, "The village supplies him for half his purse")
 	forgeron.joueur = 3
 	forgeron.set_ressource(Alliages.ACIER_RUNIQUE, 0.0)
 	Alliages.acheter_au_chateau(f, forgeron, forge)
 	_assert(forgeron.get_ressource(Alliages.ACIER_RUNIQUE) == 0.0, "A hero pays the full price")
 	forgeron.joueur = 0
-	forgeron.set_ressource(Alliages.ACIER_RUNIQUE, 3.0)
+	forgeron.set_ressource(Alliages.ACIER_RUNIQUE, 6.0)
 	forgeron.set_ressource(14, 20.0)
 	_assert(Alliages.a_fabriquer(forgeron, chez, 2, 0) == k_epee and Alliages.a_fabriquer(forgeron, chez, 1, 0) == 0, "The AI makes it, once in its age")
 	forgeron.craft_idx = k_epee
