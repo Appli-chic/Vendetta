@@ -91,12 +91,14 @@ static func poids(type: String, nuit: bool, minutes: float) -> float:
 static func preparer(S: GameSimulation) -> void:
 	S.evenement = {"type": "", "prochain": _ticks(S, DEBUT + VB.rnd() * (PAUSE_MAX - PAUSE_MIN)), "debut": 0, "fin": 0,
 		"precedent": "", "fief": -1, "x": -1, "y": -1, "vivants": 0, "peche": 0, "graine": VB.vint(VB.rnd() * 1000000.0)}
+	Alliages.synchroniser(S)
 
 
 ## From a save: JSON made every number a float
 static func charger(S: GameSimulation, d: Dictionary) -> void:
 	S.evenement = {}
 	if d.is_empty():
+		Alliages.synchroniser(S)
 		return
 	preparer(S)
 	for k in S.evenement:

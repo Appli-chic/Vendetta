@@ -51,6 +51,7 @@ var _couches_terrain: Array[Node2D] = []  # MZ terrain + decor, drawn behind _dr
 var _res_tex: Texture2D
 var _poissons_tex: Texture2D           # a school of fish, POISSONS_ETAPES frames in a row
 const POISSONS_ETAPES: int = 32       # of 64 px, drawn over 32 world px
+const RES_PX: int = 96   # one deposit in Decors/Ressources, drawn 32 units wide: as fine as the 48 px tiles
 const POISSONS_MS: int = 110
 var _treasures_tex: Texture2D
 
@@ -403,7 +404,7 @@ func preparer_couches_terrain(world: WorldMap, peuples_neige: Array = []) -> voi
 		_terrain_mz = TerrainMZ.creer()
 	BatimentsMZ.preparer(not peuples_neige.is_empty())
 	if not peuples_neige.is_empty() and _res_tex != null:
-		NeigeBatiments.feuille(_res_tex, 32, 32, 1.0, 1)
+		NeigeBatiments.feuille(_res_tex, RES_PX, RES_PX, 1.0, RES_PX / 32)
 	for i in peuples_neige:   # the castles under the snow (`peuples_neige`: empty in a world without seasons)
 		NeigeBatiments.feuille(composer.get_castle_tex(i), int(GameDB.peoples[i].get("castle_w", 128)), int(GameDB.peoples[i].get("castle_h", 128)))
 	Chargement.etape(0.9)
@@ -843,9 +844,9 @@ func _draw() -> void:
 					var ep: int = (Time.get_ticks_msec() / POISSONS_MS + rn.id * 5) % POISSONS_ETAPES
 					draw_texture_rect_region(_poissons_tex, Rect2(float(rn.x), float(rn.y), 32.0, 32.0), Rect2(ep * 64.0, 0.0, 64.0, 64.0))
 				continue
-			draw_texture_rect_region(_res_tex, Rect2(float(rn.x), float(rn.y), 32.0, 32.0), Rect2(float(rn.appearance * 32), 0.0, 32.0, 32.0))
+			draw_texture_rect_region(_res_tex, Rect2(float(rn.x), float(rn.y), 32.0, 32.0), Rect2(float(rn.appearance * RES_PX), 0.0, RES_PX, RES_PX))
 			if _neige > 0.0:   # snow on the trees, the bushes and the rocks
-				draw_texture_rect_region(NeigeBatiments.feuille(_res_tex, 32, 32, 1.0, 1), Rect2(float(rn.x), float(rn.y), 32.0, 32.0), Rect2(float(rn.appearance * 32), 0.0, 32.0, 32.0), Color(1.0, 1.0, 1.0, _neige))
+				draw_texture_rect_region(NeigeBatiments.feuille(_res_tex, RES_PX, RES_PX, 1.0, RES_PX / 32), Rect2(float(rn.x), float(rn.y), 32.0, 32.0), Rect2(float(rn.appearance * RES_PX), 0.0, RES_PX, RES_PX), Color(1.0, 1.0, 1.0, _neige))
 
 	var font: Font = ThemeDB.fallback_font
 

@@ -6,7 +6,8 @@ extends RefCounted
 ## crafted, and never turn up in a random treasure (`secret`).
 ##
 ## They are added after the objects of Parametres_Objets.ini, in this order:
-## saves keep object numbers, so only ever ADD lines at the end.
+## saves keep object numbers and those of Alliages come next, so this list
+## must not change size: further ones go at the end of Alliages.
 
 const COULEUR := Color(0.78, 0.42, 0.98)
 const FORCE: float = 1.5            # bonuses, compared with the craftable object

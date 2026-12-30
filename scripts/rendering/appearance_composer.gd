@@ -17,7 +17,7 @@ func get_tex(rel_path: String) -> Texture2D:
 		_tex_cache[k] = null
 		return null
 	var tex: Texture2D = load(res_p) as Texture2D
-	if tex != null and (k.begins_with("ressources/") or k.begins_with("boutons/ui/")):
+	if tex != null and (tex.get_width() == 96 and k.begins_with("objets/") or k.begins_with("ressources/") or k.begins_with("boutons/ui/") or k == "decors/ressources" or k == "decors/poissons"):
 		var ct := CanvasTexture.new()
 		ct.diffuse_texture = tex
 		ct.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
@@ -230,6 +230,8 @@ func draw_character(canvas: CanvasItem, c: VendettaCharacter, screen_pos: Vector
 		var tex: Texture2D = _resolve_overlay_tex(str(ov.get("sub_dir", "")), str(ov.get("file", "")))
 		if Epiques.est(int(ov.get("obj_idx", -1))):
 			tex = Epiques.teindre(tex)
+		elif Alliages.est(int(ov.get("obj_idx", -1))):
+			tex = Alliages.teindre(tex, int(ov["obj_idx"]))
 		if tex != null:
 			_dessiner_couche(canvas, tex, rider_pos, Rect2(float(rider_col * c.width), float(row * c.height), float(c.width), float(c.height)), mod, ligne_eau)
 

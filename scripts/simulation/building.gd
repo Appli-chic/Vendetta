@@ -316,6 +316,9 @@ func get_stock_objets(i: int) -> float:
 
 
 func set_stock_objets(i: int, v: float) -> void:
+	# a house saved before its trade had more objects
+	if is_factory and i >= crafted_object_stock.size() and i < (VB.bat(building_type).get("crafted_objects", []) as Array).size():
+		crafted_object_stock.resize(i + 1)
 	if i < 0 or i >= crafted_object_stock.size():
 		return
 	stock = stock + v - crafted_object_stock[i]

@@ -224,7 +224,7 @@ func actualiser_messages(p: VendettaCharacter) -> void:
 			if _ressources[i] - p.get_ressource(i) - _generation_ressource(p, i) >= 1.0:
 				var exclue: bool = false
 				if p.current_resource >= 0:
-					exclue = i == int(GameDB.resources[p.current_resource].get("raw_material", -1))
+					exclue = Alliages.matieres(p.current_resource).any(func(m: Array) -> bool: return m[0] == i)
 				if not exclue:
 					message = (perte if message == "" else message + ", ") + str(VB.vint(_ressources[i] - p.get_ressource(i) + _generation_ressource(p, i))) + " " + _nom_ressource(i).to_lower()
 			_ressources[i] = p.get_ressource(i)

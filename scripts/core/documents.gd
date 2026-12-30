@@ -392,12 +392,10 @@ static func ressources() -> String:
 		doc.case("<img src=\"%s\" width=32 height=32>" % _image("Ressources", str(r.get("image", ""))))
 		doc.case(str(r.get("name", "")))
 		doc.case(str(r.get("skill_name", "")))
-		var mp: int = int(r.get("raw_material", -1))
-		var e: String = "-" if mp < 0 else str(VB.res(mp).get("name", ""))
-		var q: float = float(r.get("raw_qty", 1.0))
-		if q != 1.0:
-			e += "(*" + _n(q) + ")"
-		doc.case(e)
+		var e: String = ""
+		for m: Array in Alliages.matieres(i):
+			e = _ajout(e, _sep(), str(VB.res(m[0]).get("name", "")) + ("(*" + _n(m[1]) + ")" if m[1] != 1.0 else ""))
+		doc.case(e if e != "" else "-")
 		doc.case(_n(float(r.get("sell_price", 0.0))))
 		doc.case(_n(VB.csng(float(r.get("extract_speed", 1.0))) * 100.0) + " " + _e("EtiquettePourcent"))
 		e = ""

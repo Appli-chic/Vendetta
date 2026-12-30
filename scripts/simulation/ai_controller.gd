@@ -123,8 +123,13 @@ func _res_mp(r: int) -> int:  # Ressources_TypeMatierePremiere
 
 
 ## Batiment_TypeMatierePremiere: re-drawn at random on every call for factories.
-func _bat_mp(t: int) -> int:
+## perso: who looks for it. An alloy needs several: the one they lack the most.
+func _bat_mp(t: int, perso: int = -1) -> int:
 	var b: Dictionary = _bat(t)
+	if perso >= 0 and Alliages.actifs:
+		var voulu: int = Alliages.matiere_voulue(_S(), _p(perso), t)
+		if voulu >= 0:
+			return voulu
 	if bool(b.get("is_factory", false)):
 		var temp: int = -1
 		var out: int = -1
@@ -1003,20 +1008,22 @@ func ia_chercher_matieres_premiere(i: int) -> void:
 	var p: VendettaCharacter = _p(i)
 	var h: VendettaBuilding = _h(i)
 	var t: int = h.building_type
-	var mp1: int = _bat_mp(t)
-	var mp2: int = _bat_mp(t)
+	var mp1: int = _bat_mp(t, i)
+	var mp2: int = _bat_mp(t, i)
 	if (p.is_inactif() or p.action == 202) and not p.in_other_house and h.built \
-			and p.get_ressource(mp1) < MATIERE_PREMIERE_MIN and mp2 >= 0:
-		var mp: int = _bat_mp(t)
+			and (p.get_ressource(mp1) < MATIERE_PREMIERE_MIN or Alliages.est_materiau(mp1)) and mp2 >= 0:
+		var mp: int = _bat_mp(t, i)
 		if _res_recoltable(mp):
-			ia_chercher_ressource(i, _bat_mp(t))
+			ia_chercher_ressource(i, _bat_mp(t, i))
+		elif Alliages.est_materiau(mp) and _f(p.fief_id).get_ressource(mp) >= 1.0 and _c(p.fief_id).is_visible():
+			ia_rentrer_chateau(i, true)
 		else:
 			if p.get_argent() > 1:
-				if trouver_maison_proche(p, i, _bat_mp(t), 0, 0):
+				if trouver_maison_proche(p, i, _bat_mp(t, i), 0, 0):
 					if _x >= 0:
 						ia_aller_maison(i, _x)
 				elif (quitter_batiment[i] and not p.action == 201
-						and _f(p.fief_id).get_ressource(_bat_mp(t)) > MATIERE_PREMIERE_MIN
+						and _f(p.fief_id).get_ressource(_bat_mp(t, i)) > MATIERE_PREMIERE_MIN
 						and _c(p.fief_id).is_visible()) or _marches(p.fief_id).size() > 0:
 					ia_rentrer_chateau(i, true)
 
@@ -1076,19 +1083,23 @@ func _ia_acheter_ressources_pour_travailler(i: int) -> void:
 	var mtb: int = h.building_type
 	var p: VendettaCharacter = _p(i)
 	if h.is_visible():
+		if Alliages.actifs and Alliages.acheter_au_chateau(_f(p.fief_id), p, mtb):
+			return
 		if bool(_bat(mtb).get("is_factory", false)):
 			for j in range(VB.n_res()):
+				if Alliages.est_materiau(j):
+					continue
 				if not _res_recoltable(j):
 					for k in range(_bat_n_obj(mtb)):
 						if _obj_prix_res(_bat_obj(mtb, k), j) > 0.0:
 							_f(p.fief_id).acheter(j, 0, p, true)
 							break
 		else:
-			var mp: int = _bat_mp(mtb)
+			var mp: int = _bat_mp(mtb, i)
 			if mp >= 0:
-				var mp2: int = _bat_mp(mtb)
+				var mp2: int = _bat_mp(mtb, i)
 				if not _res_recoltable(mp2):
-					_f(p.fief_id).acheter(_bat_mp(mtb), 0, p, true)
+					_f(p.fief_id).acheter(_bat_mp(mtb, i), 0, p, true)
 
 
 func _ia_acheter_ressources_pour_construire(i: int) -> void:
@@ -1216,18 +1227,18 @@ func choisir_batiment(numero_perso: int, numero_fief: int, niveau: int = -1) -> 
 			i -= 1
 	if _nombre_batiments(mt, numero_fief) > 1:
 		for i in range(nb):
-			if _nombre_batiments(i, numero_fief) == 0 and _niveau(i) < _niveau(mt) and (not Peche.est_pecherie(i) or peche):
+			if _nombre_batiments(i, numero_fief) == 0 and _niveau(i) < _niveau(mt) and (not Peche.est_pecherie(i) or peche) and not Alliages.est_atelier(i):
 				out = i
 				break
 	if out == -1:
 		var k: int = 0
 		for i in range(nb):
-			if _niveau(i) == niveau and (not Peche.est_pecherie(i) or peche):
+			if _niveau(i) == niveau and (not Peche.est_pecherie(i) or peche) and not Alliages.est_atelier(i):
 				k += 1
 		k = VB.vint(VB.rnd() * k)
 		var j: int = 0
 		for i in range(nb):
-			if _niveau(i) == niveau and (not Peche.est_pecherie(i) or peche):
+			if _niveau(i) == niveau and (not Peche.est_pecherie(i) or peche) and not Alliages.est_atelier(i):
 				if j == k:
 					out = i
 					break
@@ -1394,8 +1405,11 @@ func ia_travail(i: int) -> void:
 	var hm: VendettaBuilding = _h(p.target_house_id) if p.target_house_id >= 0 and p.target_house_id < _S().houses.size() else h
 	if p.in_other_house and not quitter_batiment[i]:
 		if hm.is_shop:
-			if _bat_rf(hm.building_type) == _bat_mp(h.building_type):
-				hm.acheter(0, p, true)
+			if _bat_rf(hm.building_type) == _bat_mp(h.building_type, i):
+				if Alliages.est_materiau(_bat_rf(hm.building_type)) or Alliages.est_atelier(h.building_type):
+					hm.acheter(Alliages.LOT, p)   # gold must be left for the other materials
+				else:
+					hm.acheter(0, p, true)
 			else:
 				hm.acheter(VB.vint(QUANTITE_MAX_TRANSFERT * VB.rnd()), p)
 		elif hm.is_factory:
@@ -1427,9 +1441,9 @@ func ia_travail(i: int) -> void:
 	else:
 		var a: bool = _ia_stock_exedentaire(i)
 		var b: bool = _ia_argent_besoin(i)
-		var mp1: int = _bat_mp(h.building_type)
-		var mp2: int = _bat_mp(h.building_type)
-		var mp3: int = _bat_mp(h.building_type)
+		var mp1: int = _bat_mp(h.building_type, i)
+		var mp2: int = _bat_mp(h.building_type, i)
+		var mp3: int = _bat_mp(h.building_type, i)
 		var c: bool = p.get_ressource(mp1) <= 1 and mp2 >= 0
 		var d: bool = _f(p.fief_id).get_ressource(mp3) >= 1
 		var e: bool = _c(p.fief_id).is_visible() or _marches(p.fief_id).size() > 0
@@ -1463,6 +1477,8 @@ func ia_travailler_maison(i: int) -> void:
 				_z = _x
 				break
 			_x += 1
+		if Alliages.actifs:
+			_z = Alliages.a_fabriquer(p, h, age, _z)
 		if p.peut_construire_objet(_z, h) and h.get_stock() < h.max_stock:
 			p.creer_objet(_z, h)
 		else:
@@ -1809,8 +1825,8 @@ func comportement_ia2(i: int, simple: bool = false) -> void:
 					_ia2_chercher_matieres_premiere(i, j, _bat_prix_res(batiment_a_construire[i], j))
 					break
 	elif _cond_ressource_maison(p, h):
-		if p.get_ressource(_bat_mp(t)) <= 1:
-			ia_chercher_ressource(i, _bat_mp(t))
+		if p.get_ressource(_bat_mp(t, i)) <= 1:
+			ia_chercher_ressource(i, _bat_mp(t, i))
 		else:
 			ia_rentrer_maison(i)
 	elif ressource_a_fabriquer[i] >= 0:
@@ -1822,9 +1838,9 @@ func comportement_ia2(i: int, simple: bool = false) -> void:
 				if h.is_visible() and _bat_rf(t) == raf:
 					if not p.in_own_house:
 						ia_rentrer_maison(i)
-					elif _bat_mp(t) >= 0:
-						if p.get_ressource(_bat_mp(t)) < 1:
-							_ia2_chercher_matieres_premiere(i, _bat_mp(t), float(GameDB.persos_cfg.get("max_resources", 0)))
+					elif _bat_mp(t, i) >= 0:
+						if p.get_ressource(_bat_mp(t, i)) < 1:
+							_ia2_chercher_matieres_premiere(i, _bat_mp(t, i), float(GameDB.persos_cfg.get("max_resources", 0)))
 				elif p.action != 202 and p.action != 203:
 					_ia2_chercher_matieres_premiere(i, raf, quantite_a_fabriquer[i])
 		else:
@@ -1866,9 +1882,9 @@ func _cond_ressource_maison(p: VendettaCharacter, h: VendettaBuilding) -> bool:
 	var t: int = h.building_type
 	var rf: int = _bat_rf(t)
 	var a: bool = h.is_visible() and rf >= 0 and p.get_ressource(rf) < p.get_max_ressources(rf)
-	var mp1: int = _bat_mp(t)
-	var mp2: int = _bat_mp(t)
-	var mp3: int = _bat_mp(t)
+	var mp1: int = _bat_mp(t, p.id)
+	var mp2: int = _bat_mp(t, p.id)
+	var mp3: int = _bat_mp(t, p.id)
 	var rec: bool = false if mp1 == -1 else _res_recoltable(0 if mp2 == -1 else mp3)
 	return a and rec
 
@@ -1890,7 +1906,9 @@ func _ia2_etapes(i: int) -> void:
 		var val: int = int(st["value"])
 		var qty: int = int(st["qty"])
 		if int(st["type"]) in [1, 8]:
-			val = Peche.maison_voulue(S, p.fief_id, val)
+			val = Alliages.maison_voulue(S, p, Peche.maison_voulue(S, p.fief_id, val))
+		elif int(st["type"]) == 2 and qty == 1 and Alliages.actifs:
+			val = Alliages.mieux(S, p, val)
 		match int(st["type"]):
 			0:
 				if p.get_ressource(val) < qty:
@@ -2014,7 +2032,7 @@ func _ia2_chercher_matieres_premiere(i: int, type_ressource: int, quantite: floa
 					ia_aller_maison(i, _x)
 				ressource_a_fabriquer[i] = type_ressource
 				quantite_a_fabriquer[i] = VB.clng(quantite)
-			elif _f(p.fief_id).get_ressource(_bat_mp(_h(i).building_type)) > quantite \
+			elif _f(p.fief_id).get_ressource(_bat_mp(_h(i).building_type, i)) > quantite \
 					and (_c(p.fief_id).is_visible() or _marches(p.fief_id).size() > 0):
 				ia_rentrer_chateau(i, true)
 				ressource_a_fabriquer[i] = type_ressource
@@ -2062,6 +2080,9 @@ func _ia2_chercher_objet(i: int, type_objet: int, quantite: float) -> void:
 	var S = _S()
 	var p: VendettaCharacter = _p(i)
 	if p.action == 201:
+		return
+	if Alliages.est(type_objet) and not Alliages.en_vente(S, p, type_objet):
+		objet_a_fabriquer[i] = -1   # sold to somebody else: nobody changes trade for it
 		return
 	var decision: bool = false
 	if p.get_argent() >= int(VB.of(type_objet, "sell_price", 0)):
@@ -2123,7 +2144,7 @@ func _ia2_choisir_maison(i: int, type_batiment: int) -> void:
 	if bool(b.get("is_factory", false)):
 		var done: bool = false
 		for j in range(VB.n_res()):
-			if int(VB.res(j).get("age", 0)) <= _f(p.fief_id).age:
+			if int(VB.res(j).get("age", 0)) <= _f(p.fief_id).age and not Alliages.est_materiau(j):
 				for k in range(_bat_n_obj(type_batiment)):
 					if _obj_prix_res(_bat_obj(type_batiment, k), j) > 0.0 and p.get_ressource(j) < max_res:
 						ia2_fabriquer_ressource(i, j, max_res)
@@ -2137,7 +2158,7 @@ func _ia2_choisir_maison(i: int, type_batiment: int) -> void:
 			ia2_fabriquer_ressource(i, j2, p.get_max_ressources(j2))
 	elif int(b.get("crafted_resource", -1)) >= 0:
 		var j3: int = _res_mp(int(b.get("crafted_resource", -1)))
-		if j3 >= 0 and p.get_ressource(j3) < p.get_max_ressources(j3):
+		if j3 >= 0 and p.get_ressource(j3) < p.get_max_ressources(j3) and not Alliages.est_atelier(type_batiment):
 			ia2_fabriquer_ressource(i, j3, p.get_max_ressources(j3))
 	if ressource_a_fabriquer[i] == -1:
 		batiment_a_construire[i] = type_batiment

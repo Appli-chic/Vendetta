@@ -1,0 +1,34 @@
+#IA officielle. Un villageois qui transforme plusieurs matières en alliages, plus durs à faire.
+Equiper_0
+
+Age_1
+#Renforce du bois.
+ChangerMode_1
+Batiment_RENFORT
+Travailler
+
+Age_2
+#Forge des écailles.
+ChangerMode_1
+Batiment_ECAILLES
+Travailler
+
+Age_3
+#Grave l'acier.
+ChangerMode_1
+Batiment_RUNES
+Travailler
+
+Age_4
+#Grave l'acier.
+ChangerMode_1
+Batiment_RUNES
+Travailler
+
+Age_5
+#Grave l'acier.
+ChangerMode_1
+Batiment_RUNES
+Travailler
+
+#Fin

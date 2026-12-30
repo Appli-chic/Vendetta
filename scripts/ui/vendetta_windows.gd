@@ -88,10 +88,10 @@ const CONSTR_SCROLL_DOWN_RECT := Rect2(294.0, 303.0 + CONSTR_DY, 12.0, 16.0)
 const CONSTR_DEMOLISH_RECT := Rect2(12.0, 330.0 + CONSTR_DY, 152.0, 26.0)
 const CONSTR_SEARCH_RECT := Rect2(10.0, 43.0, 300.0, 22.0)
 const CONSTR_SEARCH_CLEAR_RECT := Rect2(290.0, 46.0, 16.0, 16.0)
-const CONSTR_RES_COLS: int = 14
+const CONSTR_RES_COLS: int = 15
 const CONSTR_RES_GRID_Y: float = 99.0
-const CONSTR_RES_CELL: float = 20.4
-const CONSTR_RES_STEP: float = 21.0
+const CONSTR_RES_CELL: float = 19.0
+const CONSTR_RES_STEP: float = 19.6
 const CONSTR_SEARCH_MAX: int = 32
 
 const COL_INK: Color = Color(0.06, 0.05, 0.04, 1.0)
@@ -2076,7 +2076,18 @@ func _draw_win_building(canvas: CanvasItem, font: Font, wp: Vector2, p: Vendetta
 		var raw_q: float = float(r_dic.get("raw_qty", 1.0))
 		var rec_r := Rect2(wp + Vector2(18.0, 276.0), Vector2(284.0, 38.0))
 		_boite(canvas, rec_r, Color(0.04, 0.05, 0.08, 0.90), Color(ThemeFactory.COL_GOLD_DIM, 0.35), 4)
-		if raw_i >= 0 and raw_i < GameDB.resources.size():
+		var mats: Array = Alliages.matieres(r_fab)
+		if mats.size() > 1:   # "icon x2 + icon x1 -> name"
+			var mx: float = 6.0
+			for mat: Array in mats:
+				var peu: bool = p.get_resource(mat[0]) < mat[1]
+				_draw_inv_item_icon(canvas, composer.get_resource_icon(mat[0]), Rect2(rec_r.position + Vector2(mx, 9.0), Vector2(20.0, 20.0)))
+				_texte_ombre(canvas, font, rec_r.position + Vector2(mx + 21.0, 23.0), "x" + nombre(mat[1]), HORIZONTAL_ALIGNMENT_LEFT, 20.0, 10, Color(0.96, 0.42, 0.38) if peu else ThemeFactory.COL_TEXT)
+				mx += 43.0
+			_texte_ombre(canvas, font, rec_r.position + Vector2(138.0, 23.0), "->", HORIZONTAL_ALIGNMENT_CENTER, 20.0, 11, ThemeFactory.COL_GOLD)
+			_draw_inv_item_icon(canvas, composer.get_resource_icon(r_fab), Rect2(rec_r.position + Vector2(160.0, 9.0), Vector2(20.0, 20.0)))
+			_texte_ombre(canvas, font, rec_r.position + Vector2(184.0, 23.0), r_nm, HORIZONTAL_ALIGNMENT_LEFT, 94.0, 10, Color(0.96, 0.86, 0.56))
+		elif raw_i >= 0 and raw_i < GameDB.resources.size():
 			var raw_nm: String = str(GameDB.resources[raw_i].get("name", ""))
 			var have_raw: float = p.get_resource(raw_i)
 			var low_raw: bool = have_raw < raw_q
@@ -3319,16 +3330,22 @@ static func _constr_res_rect(i: int) -> Rect2:
 	return Rect2(13.0 + float(col) * CONSTR_RES_STEP, CONSTR_RES_GRID_Y + 2.0 + float(ligne) * (CONSTR_RES_CELL + 2.0), CONSTR_RES_CELL, CONSTR_RES_CELL)
 
 
-## Resources in the grid: all but the smoked fish, the last one (the fish's
-## cell already gives the fishing hut)
-static func _constr_res_nombre() -> int:
-	return mini(mini(GameDB.resources.size(), Peche.POISSON_FUME), CONSTR_RES_COLS * 2)
+## Resources in the grid: all but the smoked fish (the fish's cell already
+## gives the fishing hut), and the alloys where they can be made
+static func _constr_res_liste() -> Array[int]:
+	var l: Array[int] = []
+	for i in range(GameDB.resources.size()):
+		if i != Peche.POISSON_FUME and (Alliages.actifs or not Alliages.est_materiau(i)) and l.size() < CONSTR_RES_COLS * 2:
+			l.append(i)
+	return l
 
 
+## The resource under the mouse, -1: none
 static func _constr_res_sous(lp: Vector2) -> int:
-	for i in range(_constr_res_nombre()):
+	var l: Array[int] = _constr_res_liste()
+	for i in range(l.size()):
 		if _constr_res_rect(i).has_point(lp):
-			return i
+			return l[i]
 	return -1
 
 
@@ -3339,7 +3356,7 @@ static func batiment_lie_a_ressource(bd: Dictionary, ri: int) -> bool:
 	var cr: int = int(bd.get("crafted_resource", -1))
 	if cr == ri:
 		return true
-	if cr >= 0 and cr < GameDB.resources.size() and int(GameDB.resources[cr].get("raw_material", -1)) == ri:
+	if cr >= 0 and cr < GameDB.resources.size() and Alliages.matieres(cr).any(func(m: Array) -> bool: return m[0] == ri):
 		return true
 	for o in bd.get("crafted_objects", []):
 		var oi: int = int(o)
@@ -3409,7 +3426,7 @@ func _constructions_list(p: VendettaCharacter) -> Array[int]:
 	for bi in GameDB.buildings_sorted:
 		if bi < 0 or bi >= GameDB.buildings.size():
 			continue
-		if Peche.est_pecherie(bi) and not Peche.il_y_en_a(sim):
+		if (Peche.est_pecherie(bi) and not Peche.il_y_en_a(sim)) or (Alliages.est_atelier(bi) and not Alliages.actifs):
 			continue
 		var bd: Dictionary = GameDB.buildings[bi]
 		match constructions_filter:
@@ -3689,8 +3706,10 @@ func _draw_win_constructions(canvas: CanvasItem, font: Font, wp: Vector2, p: Ven
 	# 3c. Resource grid (y = 99..149): a resource keeps the buildings that
 	# make it, transform it or make objects from it
 	_boite(canvas, Rect2(wp + Vector2(10.0, CONSTR_RES_GRID_Y), Vector2(300.0, 50.0)), Color(0.06, 0.07, 0.11, 0.78), Color(ThemeFactory.COL_GOLD_DIM, 0.35), 4)
-	for ri in range(_constr_res_nombre()):
-		var rr_rel: Rect2 = _constr_res_rect(ri)
+	var res_liste: Array[int] = _constr_res_liste()
+	for ci in range(res_liste.size()):
+		var ri: int = res_liste[ci]
+		var rr_rel: Rect2 = _constr_res_rect(ci)
 		var rr := Rect2(wp + rr_rel.position, rr_rel.size)
 		var r_on: bool = constructions_ressource == ri
 		var r_hov: bool = _constr_hover_part == "res" and _constr_hover_col == ri

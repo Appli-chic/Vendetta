@@ -194,6 +194,7 @@ func load_all(p_lang_idx: int = 0) -> void:
 	_postprocess_all()
 	nb_objets_base = objects.size()
 	Epiques.creer()
+	Alliages.creer()
 	_load_ai_list()
 	is_loaded = true
 
@@ -523,8 +524,16 @@ func _load_resources() -> void:
 				"gain_magic": ini.get_float(sec, "GainMagie", 0.0),
 				"gain_morale": ini.get_float(sec, "GainMoral", 0.0),
 				"well_fed": ini.get_float(sec, "BienNourri", 0.0),
+				"raw_materials": [],
 				"age": ini.get_int(sec, "Epoque", 1) - 1,
 			}
+			# several raw materials (not in VB); the first is also raw_material
+			var mats: Dictionary = ini.get_indexed_map(sec, "MatieresPremieres")
+			for k in mats:
+				(resources[idx]["raw_materials"] as Array).append([int(k) - 1, float(str(mats[k]))])
+			if not mats.is_empty():
+				resources[idx]["raw_material"] = resources[idx]["raw_materials"][0][0]
+				resources[idx]["raw_qty"] = resources[idx]["raw_materials"][0][1]
 		elif sec.begins_with("TerrainRessource_"):
 			var idx: int = int(sec.substr(17)) - 1
 			while terrain_resources.size() <= idx:

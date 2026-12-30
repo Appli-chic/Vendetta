@@ -94,10 +94,10 @@ func transaction_ressources() -> void:
 	var imin: int = 0
 	var imax: int = 0
 	for i in range(resources.size()):
-		if VB.vint(resources[i]) < VB.vint(resources[imin]) and int(VB.res(i).get("age", 0)) <= age:
+		if VB.vint(resources[i]) < VB.vint(resources[imin]) and int(VB.res(i).get("age", 0)) <= age and not Alliages.est_materiau(i):
 			imin = i
 	for i in range(resources.size()):
-		if VB.vint(resources[i]) > VB.vint(resources[imax]):
+		if VB.vint(resources[i]) > VB.vint(resources[imax]) and not Alliages.est_materiau(i):   # the castle never swaps for them
 			imax = i
 	if resources.size() > 0 and absf(resources[imax] - resources[imin]) > 1.0:
 		resources[imin] += VitesseTransaction * citizen_count

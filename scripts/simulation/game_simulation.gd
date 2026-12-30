@@ -1703,6 +1703,7 @@ func reset_empty() -> void:
 	_musique = -1
 	evenements = null
 	evenement = {}
+	Alliages.synchroniser(self)
 	_derniere_erreur_script = ""
 	interfaces.clear()
 	stats = {"buildings_destroyed": 0}
@@ -1764,7 +1765,7 @@ func setup_custom_world(cfg: Node) -> void:
 		f.init(i)
 		f.age = int(_cfg(cfg, "starting_age", 0))
 		for r in range(GameDB.resources.size()):
-			if int(VB.res(r).get("age", 0)) <= f.age:
+			if int(VB.res(r).get("age", 0)) <= f.age and not Alliages.est_materiau(r):
 				f.set_ressource(r, float(rd.get("castle_res", 0.0)))
 	for p in characters:
 		perso_charger_ressources_depart(p)
@@ -2010,6 +2011,8 @@ func _commencer_fin(cfg, monde_ou_bataille: bool, bataille: bool) -> void:
 					p.ai_file = fichiers_ia[mini(VB.vint(VB.rnd() * fichiers_ia.size()), fichiers_ia.size() - 1)]
 		p.actualiser_bonus()
 	Peche.recruter(self)
+	if monde_ou_bataille and not bataille:
+		Alliages.recruter(self)
 	_charger_heros(cfg)
 	for i in range(nombre_joueurs):
 		characters[nopersos[i]].is_ai = false

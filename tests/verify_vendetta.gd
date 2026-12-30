@@ -31,6 +31,7 @@ func _run_all() -> void:
 	_test_saisons()
 	_test_mode_auto()
 	_test_peche()
+	_test_alliages()
 	_test_epiques()
 	_test_interface_joueur()
 	_test_messages_et_scripts()
@@ -1113,6 +1114,129 @@ func _test_mode_auto() -> void:
 
 
 ## Fishing: the schools, the hut, the fishermen, and nothing without water
+func _test_alliages() -> void:
+	print("[5a10] Alloys...")
+	var vb_avant = VB.sim
+	var avant: Dictionary = {}
+	for k in ["world_width", "world_height", "resource_count", "use_premade_map", "repaires", "fief_configs", "starting_age"]:
+		avant[k] = GameConfig.get(k)
+	var forge: int = int(GameDB.building_id_map["21"])
+	Alliages.synchroniser(null)
+	var n_vb: int = (GameDB.buildings[forge]["crafted_objects"] as Array).size()
+	_assert(not Alliages.actifs and not (GameDB.buildings[forge]["crafted_objects"] as Array).any(Alliages.est), "No alloys in the scenarios")
+	for k in range(Alliages.LISTE.size()):
+		var o: Dictionary = GameDB.objects[Alliages.premier + k]
+		var b: Dictionary = GameDB.objects[int(Alliages.LISTE[k]["base"])]
+		var force := func(d: Dictionary) -> float:
+			return float(d["bonus_attack"]) + float(d["bonus_defense"]) + float(d["bonus_armor"]) + float(d["bonus_hp"]) + float(d["bonus_magic"])
+		_assert(force.call(o) > force.call(b) and float(o["craft_duration"]) > float(b["craft_duration"]) \
+			and (o["price_resources"] as Dictionary).keys().any(Alliages.est_materiau), "%s: stronger and harder to make" % o["name"])
+	var comp := AppearanceComposer.new()
+	_assert(range(Alliages.LISTE.size()).all(func(k: int) -> bool: return comp.get_item_icon(Alliages.premier + k) is CanvasTexture and comp.get_item_icon(Alliages.premier + k).get_width() == 96), "Each has its own 96x96 icon, smoothed")
+	_assert(GameDB.objects.size() == Alliages.premier + Alliages.LISTE.size() and Epiques.est(Alliages.premier - 1) and not Epiques.est(Alliages.premier), "After the epic objects, last of all")
+
+	GameConfig.use_premade_map = false
+	GameConfig.world_width = 100
+	GameConfig.world_height = 100
+	GameConfig.resource_count = 40
+	GameConfig.repaires = 0
+	GameConfig.starting_age = 2
+	var royaumes: Array[Dictionary] = [
+		{"people_idx": 0, "team_id": 1, "citizens": 22, "name": "A"},
+		{"people_idx": 0, "team_id": 2, "citizens": 5, "name": "B"},
+	]
+	GameConfig.fief_configs = royaumes
+	var sim := GameSimulation.new()
+	sim.setup_custom_world(GameConfig)
+	VB.sim = sim
+	var liste: Array = GameDB.buildings[forge]["crafted_objects"]
+	_assert(Alliages.actifs and liste.size() > n_vb and not (liste.slice(0, n_vb)).any(Alliages.est), "Custom worlds add them at the end of the trades")
+	var grand: int = 0 if sim.characters.filter(func(c: VendettaCharacter) -> bool: return c.fief_id == 0).size() > 11 else 1
+	var maitres: Array = sim.characters.filter(func(c: VendettaCharacter) -> bool: return c.ai_file == Alliages.IA_MAITRE and c.fief_id == grand)
+	_assert(maitres.size() >= 2, "Masters in the big village (%d)" % maitres.size())
+	_assert(sim.fiefs.all(func(f: Fief) -> bool: return f.get_ressource(Alliages.BOIS_RENFORCE) == 0.0), "Castles start without alloys")
+
+	# several materials used together, or none
+	var p: VendettaCharacter = maitres[0]
+	var h: VendettaBuilding = sim.houses[p.id]
+	p.action = 1
+	for m: Array in Alliages.matieres(Alliages.ACIER_RUNIQUE):
+		p.set_ressource(m[0], 10.0)
+	p.set_ressource(Alliages.ACIER_RUNIQUE, 0.0)
+	for _i in range(200):
+		p.recolter_ressources(Alliages.ACIER_RUNIQUE, h)
+	var fait: float = p.get_ressource(Alliages.ACIER_RUNIQUE)
+	_assert(fait > 0.0 and Alliages.matieres(Alliages.ACIER_RUNIQUE).size() == 3 \
+		and Alliages.matieres(Alliages.ACIER_RUNIQUE).all(func(m: Array) -> bool: return p.get_ressource(m[0]) < 10.0), "Runic steel uses its three materials (%.1f made)" % fait)
+	p.set_ressource(17, 0.0)
+	var acier: float = p.get_ressource(16)
+	p.recolter_ressources(Alliages.ACIER_RUNIQUE, h)
+	_assert(p.get_ressource(Alliages.ACIER_RUNIQUE) == fait and p.get_ressource(16) == acier, "Nothing made nor lost when one is missing")
+
+	# a smith buys the alloy at the castle, makes the object, and it is sold
+	var forgeron: VendettaCharacter = null
+	for c in sim.characters:
+		if c.fief_id == p.fief_id and c.joueur == 0 and c.choose_ai and c.ai_file != Alliages.IA_MAITRE and c.ai_file != Peche.IA_PECHEUR and not sim.nopersos.has(c.id):
+			forgeron = c
+			break
+	var chez: VendettaBuilding = sim.houses[forgeron.id]
+	var place: Array = sim.ai.trouver_emplacement_maison(forgeron.id, forge)
+	chez.creer(place[1], place[2], forge, forgeron.id)
+	chez.built = true
+	chez.set_vie(float(chez.max_hp))
+	var epee: int = Alliages.premier + 6
+	var k_epee: int = liste.find(epee)
+	var f: Fief = sim.fiefs[forgeron.fief_id]
+	f.set_ressource(Alliages.ACIER_RUNIQUE, 20.0)
+	forgeron.set_argent(100.0)
+	_assert(Alliages.objet_vise(sim, forgeron, forge) == epee, "The smith aims for the runic sword")
+	Alliages.acheter_au_chateau(f, forgeron, forge)
+	_assert(forgeron.get_ressource(Alliages.ACIER_RUNIQUE) == 3.0 and f.get_ressource(Alliages.ACIER_RUNIQUE) == 17.0 and forgeron.get_argent() == 50.0, "The village supplies him for half his purse")
+	forgeron.joueur = 3
+	forgeron.set_ressource(Alliages.ACIER_RUNIQUE, 0.0)
+	Alliages.acheter_au_chateau(f, forgeron, forge)
+	_assert(forgeron.get_ressource(Alliages.ACIER_RUNIQUE) == 0.0, "A hero pays the full price")
+	forgeron.joueur = 0
+	forgeron.set_ressource(Alliages.ACIER_RUNIQUE, 3.0)
+	forgeron.set_ressource(14, 20.0)
+	_assert(Alliages.a_fabriquer(forgeron, chez, 2, 0) == k_epee and Alliages.a_fabriquer(forgeron, chez, 1, 0) == 0, "The AI makes it, once in its age")
+	forgeron.craft_idx = k_epee
+	forgeron.vitality = 1.0   # rested: a tired beginner takes ten times longer
+	for _i in range(5000):
+		forgeron.fabriquer_objet(chez)
+		if chez.get_stock_objets(k_epee) >= 1.0:
+			break
+	_assert(chez.get_stock_objets(k_epee) == 1.0 and forgeron.get_ressource(Alliages.ACIER_RUNIQUE) == 0.0, "Forged from the alloy")
+	var client: VendettaCharacter = maitres[1]
+	client.set_argent(0.0)
+	_assert(Alliages.mieux(sim, client, 13) == 13, "Too poor: the ordinary sword")
+	client.set_argent(100000.0)
+	_assert(Alliages.mieux(sim, client, 13) == epee and Alliages.mieux(sim, client, 2) == 2, "AI scripts, heroes' auto mode too, take the runic one instead")
+
+	# granite skin: an effect that ends
+	var peau: int = Alliages.premier + 10
+	var arm: float = client.get_armure()
+	sim.capacities.effet_sur_perso(client, peau, 0, 0, client.id)
+	_assert(client.get_armure() > arm, "Granite skin hardens (%s > %s)" % [client.get_armure(), arm])
+
+	# saves, and those from before the alloys
+	var d: Dictionary = sim.to_save_dict()
+	var copie := GameSimulation.new()
+	_assert(copie.from_save_dict(d) and copie.houses[forgeron.id].get_stock_objets(k_epee) == 1.0, "Saves keep the stock")
+	var vieille := VendettaBuilding.new()
+	var dv: Dictionary = chez.to_dict().duplicate(true)
+	dv["crafted_object_stock"] = (dv["crafted_object_stock"] as Array).slice(0, n_vb)
+	vieille.from_dict(dv)
+	vieille.set_stock_objets(k_epee, 1.0)
+	_assert(vieille.get_stock_objets(k_epee) == 1.0, "A smithy saved before the alloys can sell them")
+	Alliages.synchroniser(null)
+	_assert((GameDB.buildings[forge]["crafted_objects"] as Array).size() == n_vb, "Trades as before after the world")
+	VB.sim = vb_avant
+	Alliages.synchroniser(vb_avant)
+	for k in avant:
+		GameConfig.set(k, avant[k])
+
+
 func _test_peche() -> void:
 	print("[5a9] Fishing...")
 	# snow on the buildings
@@ -1141,7 +1265,7 @@ func _test_peche() -> void:
 		and VendettaWindows._constr_res_sous(VendettaWindows._constr_res_rect(Peche.POISSON_FUME).get_center()) == -1, "Build window: a fish filter, none for the smoked fish")
 	_assert(VendettaWindows.batiment_lie_a_ressource(GameDB.buildings[bt], Peche.POISSON), "The fish filter finds the hut")
 	_assert(GameDB.ai_player_list.has("Pecheur.ia"), "The fisherman is among the AIs offered to heroes and villagers")
-	_assert(bt == GameDB.buildings.size() - 1, "The fishing hut comes after the VB buildings")
+	_assert(bt == GameDB.buildings.size() - 1 - Alliages.ATELIERS.size(), "The fishing hut comes after the VB buildings, before the alloy workshops")
 	_assert(int(GameDB.resources[Peche.POISSON]["terrain_res_type"]) == Peche.BANC and bool(GameDB.resources[Peche.POISSON]["harvestable"]), "Fish is caught in the schools")
 	_assert(int(GameDB.buildings[bt]["crafted_resource"]) == Peche.POISSON_FUME and int(GameDB.resources[Peche.POISSON_FUME]["raw_material"]) == Peche.POISSON, "The hut smokes it")
 	var sim := GameSimulation.new()
@@ -2448,7 +2572,7 @@ func _test_audio_system() -> void:
 func _test_gameplay_fixes() -> void:
 	print("[5c] Testing resource icons...")
 	var comp := AppearanceComposer.new()
-	_assert(GameDB.resources.size() == 28, "26 VB resources and 2 of fish defined")
+	_assert(GameDB.resources.size() == 31, "26 VB resources, 2 of fish and 3 alloys defined")
 	for ri in range(GameDB.resources.size()):
 		var rtex: Texture2D = comp.get_resource_icon(ri)
 		_assert(rtex != null and rtex.get_width() == 64 and rtex.get_height() == 64, "Resource %d icon resolved as 64x64" % ri)
@@ -2457,8 +2581,8 @@ func _test_gameplay_fixes() -> void:
 	_assert(gtex != null and gtex.get_width() == 64 and gtex.get_height() == 64, "Gold icon resolved as 64x64")
 	_assert(gtex is CanvasTexture and (gtex as CanvasTexture).texture_filter == CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS, "Gold icon uses linear-mipmap filtering")
 	var map_rtex: Texture2D = comp.get_tex("Decors/Ressources")
-	_assert(map_rtex != null and map_rtex.get_width() == 256 and map_rtex.get_height() == 32, "Map resources spritesheet resolved as 256x32")
-	_assert(not (map_rtex is CanvasTexture), "Map resources spritesheet keeps pixel-art nearest filtering")
+	_assert(map_rtex != null and map_rtex.get_width() == 8 * WorldRenderer.RES_PX and map_rtex.get_height() == WorldRenderer.RES_PX, "Map deposits: 8 drawings of 96x96")
+	_assert(map_rtex is CanvasTexture and (map_rtex as CanvasTexture).texture_filter == CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS, "Map deposits are smoothed when scaled")
 	# All 23 redesigned medieval-fantasy HUD icons resolve as 64x64 linear-mipmap CanvasTextures
 	var hud_ui_icons: Array[String] = []
 	for k in VendettaHUD.INFO_ICON_NAMES.values():

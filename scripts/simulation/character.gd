@@ -1943,16 +1943,14 @@ func recolter_ressources(index: int, maison: VendettaBuilding) -> void:
 	var S = VB.sim
 	var pmr: int = int(_cfg("max_resources", 20))
 	var rd: Dictionary = VB.res(index)
-	var mp: int = int(rd.get("raw_material", -1))
-	var qmp: float = float(rd.get("raw_qty", 0.0))
+	var mats: Array = Alliages.matieres(index)   # VB: one at most
 	var vit_ext: float = float(rd.get("extract_speed", 0.0))
 	var vr: float = 1.0 / VitesseAction * vitality * (get_niveau_comp_ressources(index) + pmr)
 	var gain: float = vit_ext * vr * EvenementsMonde.coef_recolte(S, index) * Saisons.coef_recolte(S, index) * Peche.coef_recolte(S, index)   # world events, seasons, rain (not in VB)
 	if index >= 0:
 		if get_ressource(index) < get_max_ressources(index):
-			if mp >= 0:
-				if get_ressource(mp) >= vit_ext * vr * qmp:
-					set_ressource(mp, get_ressource(mp) - vit_ext * vr * qmp)
+			if not mats.is_empty():
+				if Alliages.consommer(self, mats, vit_ext * vr):
 					set_ressource(index, get_ressource(index) + gain)
 				else:
 					action = 100
@@ -1965,9 +1963,8 @@ func recolter_ressources(index: int, maison: VendettaBuilding) -> void:
 				if is_ai:
 					arreter()
 		elif in_own_house and maison.get_stock() < maison.max_stock:
-			if mp >= 0:
-				if get_ressource(mp) >= vit_ext * vr * qmp:
-					set_ressource(mp, get_ressource(mp) - vit_ext * vr * qmp)
+			if not mats.is_empty():
+				if Alliages.consommer(self, mats, vit_ext * vr):
 					maison.set_stock(maison.get_stock() + gain)
 				else:
 					action = 100
@@ -2065,6 +2062,8 @@ func batir_maison(fief: Fief, chateau: VendettaBuilding, maison: VendettaBuildin
 func peut_construire_maison(type_maison: int) -> bool:
 	var ok: bool = false
 	if Peche.est_pecherie(type_maison) and not Peche.il_y_en_a(VB.sim):
+		return false
+	if Alliages.est_atelier(type_maison) and not Alliages.actifs:
 		return false
 	if type_maison >= 0:
 		var bd: Dictionary = VB.bat(type_maison)

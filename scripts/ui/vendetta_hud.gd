@@ -196,6 +196,7 @@ func bind_world(p_sim: GameSimulation, p_renderer: WorldRenderer) -> void:
 	ij.disposition = self
 	renderer.ij = ij
 	windows.ij = ij
+	Alliages.synchroniser(sim)   # a client of a network game
 	_lister_constructions()
 	if not ij.confirmation_demandee.is_connected(windows.open_confirmation):
 		ij.confirmation_demandee.connect(windows.open_confirmation)
@@ -220,7 +221,7 @@ func _lister_constructions() -> void:
 	depl_peche = Peche.il_y_en_a(sim)
 	_build_list = [-1]
 	for bi in GameDB.buildings_sorted:
-		if bool(GameDB.buildings[bi].get("playable", true)) and (not Peche.est_pecherie(bi) or Peche.il_y_en_a(sim)):
+		if bool(GameDB.buildings[bi].get("playable", true)) and (not Peche.est_pecherie(bi) or Peche.il_y_en_a(sim)) and (Alliages.actifs or not Alliages.est_atelier(bi)):
 			_build_list.append(bi)
 
 
@@ -1157,14 +1158,14 @@ static func etat_travail_carte(p_sim: GameSimulation, p: VendettaCharacter) -> D
 	if not p.moving and p.action == 102 and p.current_resource >= 0:
 		var r: int = p.current_resource
 		var rd: Dictionary = VB.res(r)
-		var mp: int = int(rd.get("raw_material", -1))
-		var qmp: float = float(rd.get("raw_qty", 1.0))
 		var carry_cur: float = p.get_ressource(r)
 		var carry_max: float = p.get_max_ressources(r)
 		var carry_full: bool = carry_cur >= carry_max
 		var storing: bool = p.in_own_house and h.max_stock > 0.0 and carry_full and h.get_stock() < h.max_stock
 		var inputs: Array = []
-		if mp >= 0:
+		for mat: Array in Alliages.matieres(r):
+			var mp: int = mat[0]
+			var qmp: float = mat[1]
 			var mp_cur: float = p.get_ressource(mp)
 			var mp_max: float = p.get_max_ressources(mp)
 			inputs.append({
