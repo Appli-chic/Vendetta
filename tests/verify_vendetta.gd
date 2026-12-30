@@ -27,6 +27,7 @@ func _run_all() -> void:
 	_test_repaires()
 	_test_raids()
 	_test_evenements_monde()
+	_test_mer()
 	_test_nuit()
 	_test_saisons()
 	_test_mode_auto()
@@ -674,6 +675,143 @@ func _test_raids() -> void:
 
 
 ## World events (not in VB): rare, one at a time, announced, over in the end
+## Islands, the kraken
+func _test_mer() -> void:
+	print("[5a6] On the water...")
+	var vb_avant = VB.sim
+	var avant: Dictionary = {}
+	for k in ["world_width", "world_height", "resource_count", "use_premade_map", "repaires", "fief_configs", "world_preset_idx"]:
+		avant[k] = GameConfig.get(k)
+	GameConfig.use_premade_map = false
+	GameConfig.world_width = 256
+	GameConfig.world_height = 256
+	GameConfig.resource_count = 40
+	GameConfig.repaires = 2
+	var royaumes: Array[Dictionary] = [
+		{"people_idx": 0, "team_id": 1, "citizens": 8, "name": "A"},
+		{"people_idx": 0, "team_id": 2, "citizens": 8, "name": "B"},
+	]
+	GameConfig.fief_configs = royaumes
+	var sim: GameSimulation = null
+	var avec_tresor: Array = []
+	var avec_repaire: Array = []
+	for graine in range(12):   # a world with both kinds of islands
+		seed(graine)
+		GameConfig.world_preset_idx = 1 + graine % 4
+		sim = GameSimulation.new()
+		sim.setup_custom_world(GameConfig)
+		avec_tresor = sim.world.iles.filter(func(i: Dictionary) -> bool: return not i["repaire"])
+		avec_repaire = sim.world.iles.filter(func(i: Dictionary) -> bool: return i["repaire"])
+		if not avec_tresor.is_empty() and not avec_repaire.is_empty() and sim.fiefs.any(func(f: Fief) -> bool: return f.repaire and Iles.sur(sim.world, Repaires._centre(sim.castles[f.id]))):
+			break
+	VB.sim = sim
+	var W: WorldMap = sim.world
+	var B: Barques = W.barques()
+	_assert(not avec_tresor.is_empty() and not avec_repaire.is_empty(), "Islands of both kinds")
+	for ile: Dictionary in W.iles:
+		var c: Vector2 = Iles.centre(W, ile)
+		var seche: bool = B.lac_en(c) == 0
+		for k in range(32):
+			seche = seche and B.lac_en(c + Vector2.from_angle(TAU * k / 32.0) * (ile["r"] + 2) * W.tile_w) > 0
+		_assert(seche, "Water all around the island")
+		if not ile["repaire"]:
+			_assert(Iles._tresor(sim, c), "A treasure on the island")
+	_assert(not sim.resources.any(func(r: ResourceNode) -> bool: return Iles.sur(W, Vector2(r.x + 16, r.y + 16))), "No deposits on the islands")
+	var insulaire: Fief = null
+	for f in sim.fiefs:
+		if f.repaire and Iles.sur(W, Repaires._centre(sim.castles[f.id])):
+			insulaire = f
+	_assert(insulaire != null, "A lair on its island")
+	if insulaire != null:
+		_assert(Raids._repaire_proche(sim, sim.fiefs[0]) != insulaire, "The kingdoms do not raid it")
+		var noyes: int = Repaires._membres(sim, insulaire).filter(func(p: VendettaCharacter) -> bool: return B.lac_en(Vector2(p.x + p.width * 0.5, p.y + p.height - 3.0)) > 0).size()
+		_assert(noyes <= 1, "Its guards stand on the land (%d in the water)" % noyes)
+
+	# the network and the saves
+	var hote := Replication.Hote.new(sim)
+	var client := Replication.Client.new(GameSimulation.new())
+	client.initialiser(bytes_to_var(var_to_bytes(hote.complet())), 0)
+	VB.sim = sim
+	_assert(client.sim.world.iles == W.iles and client.sim.treasures[0].ile, "The clients have the islands")
+	var copie := GameSimulation.new()
+	_assert(copie.from_save_dict(JSON.parse_string(JSON.stringify(sim.to_save_dict())), false) and copie.world.iles == W.iles and copie.evenement == sim.evenement, "So have the saves")
+	VB.sim = sim
+
+	# a treasure taken comes back much later
+	var heros: VendettaCharacter = sim.characters[sim.nopersos[0]]
+	var c0: Vector2 = Iles.centre(W, avec_tresor[0])
+	var numero: int = 0
+	for i in range(sim.treasures.size()):
+		if c0.distance_to(Vector2(sim.treasures[i].x, sim.treasures[i].y)) < 60.0:
+			numero = i
+	var or_avant: float = heros.get_argent()
+	sim.tresor_ramasser(numero, heros)
+	_assert(heros.get_argent() > or_avant and not Iles._tresor(sim, c0), "The hero takes it")
+	Iles.actualiser(sim)
+	var retour: int = int(sim.evenement["iles"])
+	_assert(retour >= sim.duree_partie + 15 * 60 * sim.speed_hz, "Not back before long")
+	sim.duree_partie = retour
+	heros.x = c0.x
+	heros.y = c0.y
+	Iles.actualiser(sim)
+	_assert(not Iles._tresor(sim, c0), "Not before the eyes of a player")
+	heros.x = c0.x + (-900.0 if c0.x > 2000.0 else 900.0)
+	Iles.actualiser(sim)
+	_assert(Iles._tresor(sim, c0), "Then it is back")
+
+	# the kraken
+	_assert(EvenementsMonde.poids("kraken", false, 5.0) == 0.0, "No kraken at the start of a game")
+	_assert(EvenementsMonde.declencher(sim, "kraken"), "The kraken rises")
+	var kraken: VendettaCharacter = sim.characters[EvenementsMonde._horde(sim).repaire_chef]
+	var lac: int = B.lac_en(Mer._pied(kraken))
+	_assert(Mer.est_kraken(sim, kraken) and lac > 0 and not kraken.get_volant() and kraken.bonus_move > 0, "It is in its lake")
+	var dehors: int = 0
+	var de := Vector2(kraken.x, kraken.y)
+	var chemin: float = 0.0
+	for _i in range(1500):
+		sim.duree_partie = int(sim.evenement["debut"]) + 1
+		if _i % 10 == 0:
+			EvenementsMonde.actualiser(sim)
+		sim.deplacer_persos()
+		chemin += de.distance_to(Vector2(kraken.x, kraken.y))
+		de = Vector2(kraken.x, kraken.y)
+		if B.lac_en(Mer._pied(kraken)) != lac:
+			dehors += 1
+	_assert(dehors == 0 and chemin > 300.0, "It swims about and never leaves the water (%d, %d px)" % [dehors, int(chemin)])
+	# whoever swims near it is attacked
+	var ou: Vector2 = Mer._pied(kraken)
+	for k in range(64):
+		var v: Vector2 = ou + Vector2.from_angle(TAU * k / 64.0) * 90.0
+		if B.lac_en(v) == lac and Mer._voie_libre(B, ou, v, lac):
+			heros.set_visible(true)
+			heros.x = v.x - heros.width * 0.5
+			heros.y = v.y - heros.height + 3.0
+			break
+	heros.set_vie(heros.get_max_vie())
+	heros.arreter()
+	Mer.suivre_kraken(sim, kraken)
+	_assert(kraken.action == 300 and kraken.target_char_id == heros.id, "It attacks a swimmer")
+	var vie: float = heros.hp + heros.defense
+	for _i in range(200):
+		sim.deplacer_persos()
+	_assert(heros.hp + heros.defense < vie, "And hurts them")
+	_assert(Repaires.ignore(sim, sim.characters[1], kraken.fief_id), "No villager swims to it")
+	client.appliquer(bytes_to_var(var_to_bytes(hote.delta())))
+	_assert(Mer.est_kraken(client.sim, client.sim.characters[kraken.id]), "The clients see it")
+	VB.sim = sim
+	_assert(copie.from_save_dict(JSON.parse_string(JSON.stringify(sim.to_save_dict())), false), "A world with a kraken loads")
+	Mer.suivre_kraken(copie, copie.characters[kraken.id])
+	_assert(copie.characters[kraken.id].get_portee_attaque() == Mer.PORTEE and copie.characters[kraken.id].get_max_vie() == kraken.get_max_vie(), "As strong as before")
+	VB.sim = sim
+	var n: int = sim.treasures.size()
+	kraken.set_vivant(false)
+	EvenementsMonde.actualiser(sim)
+	_assert(EvenementsMonde.en_cours(sim) == "" and sim.treasures.size() == n + 1 and Epiques.dans(sim.treasures[n]) and W.constructible(sim.treasures[n].x, sim.treasures[n].y, 26, 26), "Dead, its hoard lies on the shore, with an epic object")
+	for k in avant:
+		GameConfig.set(k, avant[k])
+	VB.sim = vb_avant
+
+
 func _test_evenements_monde() -> void:
 	print("[5a5] World events...")
 	var vb_avant = VB.sim
@@ -1125,7 +1263,7 @@ func _verifier_vie_eau(sim: GameSimulation) -> void:
 		return W.terrain_type[i] == WorldMap.T_EAU and s["rayon"] > 0.0), "Animals live well inside the water")
 	var types_avant: PackedInt32Array = W.terrain_type.duplicate()
 	W.terrain_type.fill(WorldMap.T_PLAINE)
-	W._barques = null
+	W.oublier_eaux()
 	var hutte := VendettaBuilding.new()
 	hutte.id = 3
 	hutte.x = 30 * W.tile_w
@@ -1136,7 +1274,7 @@ func _verifier_vie_eau(sim: GameSimulation) -> void:
 	for y in range(20, 45):   # a lake on the right of the hut
 		for x in range(38, 55):
 			W.terrain_type[y * W.width + x] = WorldMap.T_EAU
-	W._barques = null
+	W.oublier_eaux()
 	hutte.x += 16
 	var p: Dictionary = vie._ponton(hutte)
 	_assert(p["dir"] == Vector2i.RIGHT and p["x"] == 37, "The jetty goes out from the nearest shore: %s" % [p])
@@ -1144,7 +1282,7 @@ func _verifier_vie_eau(sim: GameSimulation) -> void:
 	for y in range(20, 30):   # another lake, further
 		for x in range(5, 12):
 			W.terrain_type[y * W.width + x] = WorldMap.T_EAU
-	W._barques = null
+	W.oublier_eaux()
 	var pecheur: VendettaCharacter = sim.characters.filter(func(c: VendettaCharacter) -> bool: return c.joueur == 0 and c.alive and not c.is_summon and not c.effective_flying())[0]
 	var garde: Array = [pecheur.x, pecheur.y, pecheur.in_own_castle, pecheur.in_own_house, pecheur.joueur, pecheur.max_step_len]
 	var maison: VendettaBuilding = sim.houses[pecheur.id]
@@ -1198,7 +1336,7 @@ func _verifier_vie_eau(sim: GameSimulation) -> void:
 	pecheur.actualiser_bonus()
 	pecheur.calculer_vitalite()
 	W.terrain_type = types_avant
-	W._barques = null
+	W.oublier_eaux()
 
 
 ## The sea: its depth, and what floats on it

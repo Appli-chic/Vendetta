@@ -1513,6 +1513,8 @@ func _placer_par_affinite(liste: Array[ResourceNode]) -> void:
 			var t: int = world.terrain_type[i]
 			if not COLONNE_TERRAIN.has(t):
 				continue  # roads
+			if not world.iles.is_empty() and Iles.sur(world, Vector2(x + AFF_RES_W / 2.0, y + AFF_RES_H / 2.0)):
+				continue
 			var score: float = float(aff[COLONNE_TERRAIN[t]])
 			if d_mont[i] <= DISTANCE_PROCHE:
 				score += float(aff[5])
@@ -1794,6 +1796,8 @@ func setup_custom_world(cfg: Node) -> void:
 		world.degager_chateaux(castles)
 		Chargement.etape(0.82)
 		world.build_roads_between_castles(castles, decors)
+		world.oublier_eaux()
+		Iles.creer(world, int(_cfg(cfg, "repaires", 0)) > 0)
 		Chargement.etape(0.85)
 		Repaires.creer(self, int(_cfg(cfg, "repaires", 0)))
 		placer_ressources()
@@ -1806,6 +1810,7 @@ func setup_custom_world(cfg: Node) -> void:
 	_moteur_init()
 	Repaires.preparer(self)
 	EvenementsMonde.preparer(self)
+	Iles.deposer_tresors(self)
 	evenement["peche"] = 1
 
 

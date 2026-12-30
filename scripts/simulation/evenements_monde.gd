@@ -4,6 +4,7 @@ extends RefCounted
 ## happens to everybody, announced on screen. Threats: the undead attack a
 ## village at night, a dragon attacks the richest one. Opportunities: a
 ## merchant at the player's castle, a good harvest.
+## On the water, a kraken: Mer.
 ## They must stay rare: one at a time, and a long quiet time in between.
 ##
 ## The state is GameSimulation.evenement (saves and network play follow), {}
@@ -14,8 +15,9 @@ extends RefCounted
 ##   precedent the last type, never drawn twice in a row
 ##   fief      the village concerned, -1: none
 ##   x, y      where it happens (shown on the map), -1: everywhere
-##   vivants   the village's living people when it was attacked
+##   vivants   the village's living people when it was attacked; a kraken's victims
 ##   graine    draws the weather (Saisons)
+##   iles      when the treasures of the islands come back (Iles)
 ## The attackers and the merchant are the characters of one hidden fief (`horde`),
 ## made at the first need and used again by the next events.
 
@@ -23,8 +25,9 @@ const MORTS_VIVANTS: String = "morts_vivants"
 const DRAGON: String = "dragon"
 const MARCHAND: String = "marchand"
 const RECOLTE: String = "recolte"
-const TYPES: Array[String] = [MORTS_VIVANTS, DRAGON, MARCHAND, RECOLTE]
-const MENACES: Array[String] = [MORTS_VIVANTS, DRAGON]
+const KRAKEN: String = "kraken"
+const TYPES: Array[String] = [MORTS_VIVANTS, DRAGON, MARCHAND, RECOLTE, KRAKEN]
+const MENACES: Array[String] = [MORTS_VIVANTS, DRAGON, KRAKEN]
 
 # ---- How often (minutes of play)
 const DEBUT: float = 10.0              # nothing before
@@ -32,7 +35,7 @@ const PAUSE_MIN: float = 10.0          # quiet time after an event
 const PAUSE_MAX: float = 18.0
 const NOUVEL_ESSAI: float = 1.0        # when the drawn event could not start
 ## How long each one lasts at most
-const DUREES: Dictionary = {MORTS_VIVANTS: 4.0, DRAGON: 3.0, MARCHAND: 4.0, RECOLTE: 4.0}
+const DUREES: Dictionary = {MORTS_VIVANTS: 4.0, DRAGON: 3.0, MARCHAND: 4.0, RECOLTE: 4.0, KRAKEN: 5.0}
 
 const NUIT_DEBUT: int = 21
 const NUIT_FIN: int = 4
@@ -70,27 +73,33 @@ const TEXTES: Dictionary = {
 	"marchand_fin": [["Le marchand repart", "Les prix redeviennent normaux"], ["The merchant leaves", "Prices are back to normal"]],
 	"recolte": [["Bonne récolte", "Herbes, pommes, blé et orge rapportent le double"], ["A good harvest", "Herbs, apples, wheat and barley yield twice as much"]],
 	"recolte_fin": [["La bonne récolte est finie", "Les champs redeviennent ordinaires"], ["The good harvest is over", "The fields are back to normal"]],
+	"kraken": [["Le kraken est remonté !", "Il attaque nageurs et barques : restez loin de son lac"], ["The kraken has risen!", "It attacks swimmers and boats: keep away from its lake"]],
+	"kraken_vaincu": [["Le kraken est mort", "Son trésor s'est échoué sur la rive la plus proche"], ["The kraken is dead", "Its treasure was washed up on the nearest shore"]],
+	"kraken_fin": [["Le kraken replonge", "Les eaux sont de nouveau sûres"], ["The kraken dives", "The waters are safe again"]],
+	"kraken_pille": [["Le kraken replonge", "Il s'est assez nourri"], ["The kraken dives", "It has fed enough"]],
 }
 const SONS: Dictionary = {MORTS_VIVANTS: "139-Darkness02.wav", DRAGON: "079-Monster01.wav", MARCHAND: "055-Right01.wav",
-	RECOLTE: "114-Remedy02.wav"}
+	RECOLTE: "114-Remedy02.wav", KRAKEN: "079-Monster01.wav"}
 
 
 ## The chances of each event against the others, 0: impossible now.
-## minutes: length of the game so far.
-static func poids(type: String, nuit: bool, minutes: float) -> float:
+## duree: length of the game so far, in minutes.
+static func poids(type: String, nuit: bool, duree: float) -> float:
 	# TODO(you): the mood of the game is decided here, threats against opportunities
 	match type:
 		MORTS_VIVANTS:
 			return 4.0 if nuit else 0.0       # only a quarter of the day is night
 		DRAGON:
-			return 1.0 if minutes >= 20.0 else 0.0
+			return 1.0 if duree >= 20.0 else 0.0
+		KRAKEN:
+			return 0.7 if duree >= 15.0 else 0.0
 	return 1.0
 
 
 # ================================================================ course
 static func preparer(S: GameSimulation) -> void:
 	S.evenement = {"type": "", "prochain": _ticks(S, DEBUT + VB.rnd() * (PAUSE_MAX - PAUSE_MIN)), "debut": 0, "fin": 0,
-		"precedent": "", "fief": -1, "x": -1, "y": -1, "vivants": 0, "peche": 0, "graine": VB.vint(VB.rnd() * 1000000.0)}
+		"precedent": "", "fief": -1, "x": -1, "y": -1, "vivants": 0, "peche": 0, "iles": 0, "graine": VB.vint(VB.rnd() * 1000000.0)}
 	Alliages.synchroniser(S)
 
 
@@ -130,6 +139,10 @@ static func _ticks(S: GameSimulation, minutes: float) -> int:
 	return int(minutes * 60.0 * S.speed_hz)
 
 
+static func minutes(S: GameSimulation) -> float:
+	return float(S.duree_partie) / _ticks(S, 1.0)
+
+
 static func en_cours(S: GameSimulation) -> String:
 	return str(S.evenement.get("type", ""))
 
@@ -142,6 +155,7 @@ static func est_nuit(S: GameSimulation) -> bool:
 static func actualiser(S: GameSimulation) -> void:
 	if S.evenement.is_empty():
 		return
+	Iles.actualiser(S)
 	var type: String = en_cours(S)
 	if type == "":
 		if S.duree_partie >= int(S.evenement["prochain"]) and not declencher(S, _tirer(S)):
@@ -154,6 +168,12 @@ static func actualiser(S: GameSimulation) -> void:
 		if not _membres(S, horde).any(func(p: VendettaCharacter) -> bool: return p.alive):
 			_recompenser(S, horde, chef)
 			_finir(S, "vaincu")
+			return
+		if type == KRAKEN:
+			if Mer.suivre_kraken(S, chef):
+				_finir(S, "pille")
+			elif fini:
+				_finir(S, "fin")
 			return
 		var village: Fief = S.fiefs[int(S.evenement["fief"])]
 		if village.citizen_count - village.dead_count <= int(S.evenement["vivants"]) * (1.0 - PERTES_VILLAGE):
@@ -172,11 +192,10 @@ static func actualiser(S: GameSimulation) -> void:
 
 
 static func _tirer(S: GameSimulation) -> String:
-	var minutes: float = float(S.duree_partie) / _ticks(S, 1.0)
 	var total: float = 0.0
 	var l: Array = []
 	for t in TYPES:
-		var v: float = 0.0 if t == str(S.evenement["precedent"]) else maxf(0.0, poids(t, est_nuit(S), minutes))
+		var v: float = 0.0 if t == str(S.evenement["precedent"]) else maxf(0.0, poids(t, est_nuit(S), minutes(S)))
 		total += v
 		l.append(v)
 	var r: float = VB.rnd() * total
@@ -206,6 +225,8 @@ static func declencher(S: GameSimulation, type: String) -> bool:
 			ok = f != null and _attaquer(S, f, 12, true)
 		MARCHAND:
 			ok = _accueillir_marchand(S)
+		KRAKEN:
+			ok = Mer.lever_kraken(S)
 	if not ok:
 		return false
 	e["type"] = type
@@ -360,8 +381,7 @@ static func _attaquer(S: GameSimulation, village: Fief, peuple: int, seul: bool)
 	var pos: Vector2i = _approche(S, Repaires._centre(S.castles[village.id]))
 	if pos.x < 0:
 		return false
-	var minutes: float = float(S.duree_partie) / _ticks(S, 1.0)
-	var niveau: int = clampi(Repaires.niveau_vise(minutes, 0.0), 1, Repaires.NIVEAU_MAX)
+	var niveau: int = clampi(Repaires.niveau_vise(minutes(S), 0.0), 1, Repaires.NIVEAU_MAX)
 	var f: Fief = _horde(S)
 	_lever(S, f, peuple, 1 if seul else mini(TAILLE_HORDE, 3 + niveau / 2), pos)
 	f.repaire_niveau = niveau
@@ -400,9 +420,12 @@ static func _libre(S: GameSimulation, v: Vector2, rayon: int) -> bool:
 
 
 static func _recompenser(S: GameSimulation, horde: Fief, chef: VendettaCharacter) -> void:
-	var it: int = S.tresor_creer(int(chef.x), int(chef.y))
+	var ou := Vector2i(int(chef.x), int(chef.y))
+	if en_cours(S) == KRAKEN:
+		ou = Mer.rive_proche(S, Mer._pied(chef)) - Vector2i(S.AFF_TRESOR_W, S.AFF_TRESOR_H) / 2
+	var it: int = S.tresor_creer(ou.x, ou.y)
 	Repaires._remplir_tresor(S.treasures[it], horde.repaire_niveau)
-	if en_cours(S) == DRAGON:
+	if en_cours(S) in [DRAGON, KRAKEN]:
 		var o: int = Epiques.au_hasard()
 		if o >= 0:
 			S.treasures[it].ajouter_objet(o)

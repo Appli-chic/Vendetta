@@ -62,8 +62,9 @@ static func nombre(quantite: int, largeur: int, hauteur: int) -> int:
 ## Before the resources are placed: they then leave the lairs free
 static func creer(S: GameSimulation, quantite: int) -> void:
 	var utilises: Array[int] = []
-	for _n in range(nombre(quantite, S.world.width, S.world.height)):
-		var pos: Vector2i = _emplacement(S)
+	for k in range(nombre(quantite, S.world.width, S.world.height)):
+		var ile: Vector2i = Iles.place_repaire(S) if k == 0 else Vector2i(-1, -1)
+		var pos: Vector2i = ile if ile.x >= 0 else _emplacement(S)
 		if pos.x < 0:
 			return   # no room left on this map
 		var type: Dictionary = _choisir_type(_eloignement_de(S, Vector2(pos)), utilises)
@@ -258,7 +259,9 @@ static func _revenir(S: GameSimulation, f: Fief) -> bool:
 	if membres.any(func(p: VendettaCharacter) -> bool: return p.alive and p.is_in_combat()) \
 			or S.fiefs.any(func(x: Fief) -> bool: return x.raid_cible == f.id):
 		return false   # its last guards still fight, or raiders gather its hoard
-	var pos: Vector2i = _emplacement(S, true)
+	var pos: Vector2i = Iles.place_repaire(S) if VB.rnd() < Iles.PARI_REPAIRE else Vector2i(-1, -1)
+	if pos.x < 0 or _gene(S, Rect2(pos, Vector2(128, 141))):
+		pos = _emplacement(S, true)
 	if pos.x < 0:
 		return false
 	var utilises: Array[int] = []
@@ -325,7 +328,11 @@ static func _sortir(S: GameSimulation, f: Fief, p: VendettaCharacter) -> void:
 
 
 static func _point_ronde(S: GameSimulation, c: VendettaBuilding, p: VendettaCharacter) -> Vector2i:
-	var v: Vector2 = _centre(c) + Vector2.from_angle(VB.rnd() * TAU) * RAYON_RONDE
+	var v := Vector2.ZERO
+	for _e in range(8):   # a lair by the water, or on an island: they stay on the land
+		v = _centre(c) + Vector2.from_angle(VB.rnd() * TAU) * RAYON_RONDE * (0.6 + 0.4 * VB.rnd())
+		if S.world.barques().lac_en(v + Vector2(0.0, p.height * 0.5)) == 0:
+			break
 	return Vector2i(clampi(int(v.x) - p.width / 2, 0, S.world.width * S.world.tile_w - p.width),
 		clampi(int(v.y) - p.height / 2, 0, S.world.height * S.world.tile_h - p.height))
 
@@ -394,10 +401,10 @@ static func _ronde(S: GameSimulation, c: VendettaBuilding, p: VendettaCharacter)
 ## True when the AI of `p` must not go looking for this lair's people: the
 ## kingdoms fight each other. A guard who attacks them is still fought back;
 ## the player and every soldier under orders choose their targets freely.
-## The attackers of a world event are everybody's enemies.
+## The attackers of a world event are everybody's enemies, but nobody swims to a kraken.
 static func ignore(S: GameSimulation, p: VendettaCharacter, fief_cible: int) -> bool:
 	return p.is_ai and not p.is_summon and fief_cible >= 0 and fief_cible < S.fiefs.size() \
-		and S.fiefs[fief_cible].repaire and not S.fiefs[fief_cible].horde
+		and S.fiefs[fief_cible].repaire and (not S.fiefs[fief_cible].horde or EvenementsMonde.en_cours(S) == EvenementsMonde.KRAKEN)
 
 
 # ================================================================ fall
@@ -442,15 +449,21 @@ static func nombre_epiques(niveau: int, hasard: float) -> int:
 ## The hoard: gold, and objects whose price follows the level
 static func _remplir_tresor(t: Treasure, niveau: int) -> void:
 	t.set_argent(niveau * 250.0 + VB.rnd() * niveau * 150.0)
+	for _i in range(1 + niveau / 2):
+		var o: int = objet_de_butin(niveau)
+		if o >= 0:
+			t.ajouter_objet(o)
+
+
+## An object whose price follows the level, -1: none
+static func objet_de_butin(niveau: int) -> int:
 	var choix: Array[int] = []
 	for k in range(GameDB.objects.size()):
 		var prix: float = float(VB.of(k, "sell_price", 0))
 		if prix >= niveau * 40.0 and prix <= 150.0 + niveau * 250.0 and not bool(VB.of(k, "secret", false)) \
 				and not bool(VB.of(k, "unique", false)) and not bool(VB.of(k, "inseparable", false)):
 			choix.append(k)
-	for _i in range(1 + niveau / 2):
-		if not choix.is_empty():
-			t.ajouter_objet(choix[mini(int(VB.rnd() * choix.size()), choix.size() - 1)])
+	return -1 if choix.is_empty() else choix[mini(int(VB.rnd() * choix.size()), choix.size() - 1)]
 
 
 ## A boss is drawn much larger than the box it fights with: pointing anywhere

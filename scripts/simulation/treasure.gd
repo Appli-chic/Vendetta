@@ -13,6 +13,7 @@ var gold: float = 0.0                # Argent
 var resources: PackedFloat64Array = PackedFloat64Array()
 var objects: Array[int] = []         # Objets (Collection)
 var active: bool = true
+var ile: bool = false               # (not in VB) the secret of an island (Iles)
 
 
 ## Init
@@ -70,6 +71,8 @@ func nom() -> String:
 	for o in objects:
 		if Epiques.est(o):
 			return str(VB.of(o, "name", ""))
+	if ile:
+		return "Island treasure" if GameDB.lang_idx == 1 else "Trésor de l'île"
 	if image_idx >= 0 and image_idx < GameDB.treasure_tiers.size():
 		return str(GameDB.treasure_tiers[image_idx].get("name", ""))
 	return ""
@@ -122,7 +125,7 @@ func get_visual_tier() -> int:
 
 func to_dict() -> Dictionary:
 	return {"id": id, "x": x, "y": y, "fortune": fortune, "image_idx": image_idx,
-		"gold": gold, "resources": Array(resources), "objects": objects.duplicate()}
+		"gold": gold, "resources": Array(resources), "objects": objects.duplicate(), "ile": ile}
 
 
 func from_dict(d: Dictionary) -> void:
@@ -138,3 +141,4 @@ func from_dict(d: Dictionary) -> void:
 		objects.append(int(o))
 	fortune = float(d.get("fortune", 0.0))
 	image_idx = int(d.get("image_idx", 0))
+	ile = bool(d.get("ile", false))

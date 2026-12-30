@@ -16,6 +16,9 @@ const COTES: Dictionary = {        # way of the jetty -> sides where a boat can 
 }
 
 var lacs: PackedInt32Array         # per cell: which water it belongs to (cells that touch), 0 on the land
+var tailles: PackedInt32Array      # per water: its number of cells
+var au_large: PackedByteArray      # per cell: how many cells from the land or the edge of the map, up to LARGE_MAX
+const LARGE_MAX: int = 20
 var _monde: WeakRef                # the map owns this object
 var _rives: Dictionary = {}        # house id -> [position of the hut, its lake]
 
@@ -26,6 +29,7 @@ static func creer(world: WorldMap) -> Barques:
 	var w: int = world.width
 	var n: int = w * world.height
 	b.lacs.resize(n)
+	b.tailles = PackedInt32Array([0])
 	var numero: int = 0
 	for depart in range(n):
 		if b.lacs[depart] > 0 or world.terrain_type[depart] != WorldMap.T_EAU:
@@ -41,7 +45,22 @@ static func creer(world: WorldMap) -> Barques:
 				if v[0] and b.lacs[v[1]] == 0 and world.terrain_type[v[1]] == WorldMap.T_EAU:
 					b.lacs[v[1]] = numero
 					cases.append(v[1])
+		b.tailles.append(cases.size())
+	b._mesurer_large(w, world.height)
 	return b
+
+
+## Two sweeps over the map: each cell from its neighbours already measured
+func _mesurer_large(w: int, h: int) -> void:
+	au_large.resize(w * h)
+	for y in range(h):
+		for x in range(w):
+			var i: int = y * w + x
+			au_large[i] = 0 if lacs[i] == 0 else mini(LARGE_MAX, 1 + mini(au_large[i - 1] if x > 0 else 0, au_large[i - w] if y > 0 else 0))
+	for y in range(h - 1, -1, -1):
+		for x in range(w - 1, -1, -1):
+			var i: int = y * w + x
+			au_large[i] = mini(au_large[i], 1 + mini(au_large[i + 1] if x < w - 1 else 0, au_large[i + w] if y < h - 1 else 0))
 
 
 func _lac(x: int, y: int) -> int:
@@ -80,8 +99,18 @@ func en_barque(S: GameSimulation, c: VendettaCharacter, pied: Vector2 = Vector2.
 
 
 func dans_lac(p: Vector2, lac: int) -> bool:
+	return lac > 0 and lac_en(p) == lac
+
+
+## The water at a point of the picture, 0: land
+func lac_en(p: Vector2) -> int:
 	var W: WorldMap = _monde.get_ref()
-	return lac > 0 and _lac(floori(p.x / W.tile_w), floori(p.y / W.tile_h)) == lac
+	return _lac(floori(p.x / W.tile_w), floori(p.y / W.tile_h))
+
+
+func large_en(p: Vector2) -> int:
+	var W: WorldMap = _monde.get_ref()
+	return au_large[floori(p.y / W.tile_h) * W.width + floori(p.x / W.tile_w)] if lac_en(p) > 0 else 0
 
 
 const COQUE := Rect2(-21.0, -15.0, 42.0, 28.0)   # px round the feet: the hull, whichever way it points, and the bank

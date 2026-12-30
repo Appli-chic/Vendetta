@@ -1269,7 +1269,7 @@ func _trouver_tresor_proche(perso: VendettaCharacter, n: int) -> bool:
 	else:
 		for i in range(S.treasures.size()):
 			var t: Treasure = S.treasures[i]
-			if distance_tresor[n] >= _dist(perso.x, perso.y, t.x, t.y):
+			if not t.ile and distance_tresor[n] >= _dist(perso.x, perso.y, t.x, t.y):
 				_x = i
 				distance_tresor[n] = 0
 				return true
@@ -1282,14 +1282,17 @@ func ia_trouver_tresor(i: int) -> void:
 	if S.treasures.size() > 0:
 		var p: VendettaCharacter = _p(i)
 		var distance: int = _monde_px_w() + _monde_px_h()
-		var idx: int = 0
+		var idx: int = -1
 		for j in range(S.treasures.size()):
 			var t: Treasure = S.treasures[j]
 			var d: float = _dist(p.x, p.y, t.x, t.y)
+			if t.ile and d > DISTANCE_TRESOR_MAX:
+				continue   # its island keeps the secret
 			if distance > d:
 				distance = VB.clng(d)
 				idx = j
-		p.aller_tresor(S.treasures[idx], idx, AFF_TRESOR_W, AFF_TRESOR_H)
+		if idx >= 0:
+			p.aller_tresor(S.treasures[idx], idx, AFF_TRESOR_W, AFF_TRESOR_H)
 
 
 ## Trouver_Maison_Proche: result index in _x (VB ByRef X); -1 when not found.

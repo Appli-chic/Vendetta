@@ -16,10 +16,13 @@ var world_preset_idx: int = 0        # TypeTerrain
 
 var terrain_type: PackedInt32Array = PackedInt32Array()        # TerrainCategorie
 var terrain_appearance: PackedInt32Array = PackedInt32Array()  # TerrainApparence
+var iles: Array[Dictionary] = []     # Iles (not in VB)
+var _barques: Barques = null         # what follows from the shape of the waters
 
 
 func init_size(w: int, h: int, preset_idx: int = 0) -> void:
 	_barques = null
+	iles.clear()
 	width = w
 	height = h
 	tile_w = GameDB.tile_w
@@ -584,13 +587,16 @@ func recompute_autotiles() -> void:
 
 
 ## TerrainIndice
-var _barques: Barques
 
-## The boats' own view of the map (set _barques to null when the terrain changes)
+## The boats' own view of the map (oublier_eaux when the terrain changes)
 func barques() -> Barques:
 	if _barques == null:
 		_barques = Barques.creer(self)
 	return _barques
+
+
+func oublier_eaux() -> void:
+	_barques = null
 
 
 func terrain_index(px: int, py: int) -> int:
@@ -842,12 +848,15 @@ func to_dict() -> Dictionary:
 		"preset": world_preset_idx,
 		"terrain_type": Array(terrain_type),
 		"terrain_appearance": Array(terrain_appearance),
+		"iles": iles.duplicate(true),
 	}
 
 
 func from_dict(d: Dictionary) -> void:
 	_barques = null
 	init_size(int(d.get("width", 100)), int(d.get("height", 75)), int(d.get("preset", 0)))
+	for ile in d.get("iles", []):
+		iles.append({"x": int(ile["x"]), "y": int(ile["y"]), "r": int(ile["r"]), "repaire": bool(ile["repaire"])})
 	var tt = d.get("terrain_type", [])
 	var ta = d.get("terrain_appearance", [])
 	if tt is Array and tt.size() == terrain_type.size():

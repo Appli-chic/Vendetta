@@ -1355,7 +1355,12 @@ func deplacement3(maison_cible: VendettaBuilding) -> void:
 		return
 	if stun_ticks <= 0.0:
 		calculer_longueur_pas()
-		if marcher3():
+		var de_x: float = x
+		var de_y: float = y
+		var avance: bool = marcher3()
+		if Mer.est_kraken(VB.sim, self):
+			Mer.retenir(VB.sim, self, de_x, de_y)
+		if avance:
 			if is_projectile:
 				collision_projectile()
 			if action > 99:
@@ -1593,7 +1598,7 @@ func calculer_chemin() -> void:
 	var W: WorldMap = S.world
 	var cx := PackedInt32Array()  # CheminX / CheminY
 	var cy := PackedInt32Array()
-	if not get_volant() and is_alive() and int(S.rule_pathfinding) > 0:
+	if not get_volant() and is_alive() and int(S.rule_pathfinding) > 0 and not Mer.est_kraken(S, self):
 		var nb_max: int = 1024
 		path_complete = true
 		var tgt: VendettaCharacter = _perso(target_char_id)
@@ -3257,6 +3262,8 @@ func calculer_longueur_pas() -> void:
 			var lac: int = _lac_barque()
 			if lac > 0 and W.barques().lac_ici(int(x), int(y) + height - W.tile_h) == lac:
 				coef = Barques.COEF   # and stays dry
+			elif Mer.est_kraken(VB.sim, self):
+				coef = Mer.VITESSE
 			else:
 				coef = W.coef_vitesse(self, int(x), int(y) + height - W.tile_h)
 			step_len = VB.vint(step_len * coef)

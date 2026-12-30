@@ -90,7 +90,7 @@ static func _repaire_proche(S: GameSimulation, f: Fief) -> Fief:
 	var res: Fief = null
 	var distance: float = INF
 	for r in S.fiefs:
-		if not r.repaire or r.repaire_vaincu or S.fiefs.any(func(x: Fief) -> bool: return x.raid_cible == r.id):
+		if not r.repaire or r.repaire_vaincu or Iles.sur(S.world, Repaires._centre(S.castles[r.id])) or S.fiefs.any(func(x: Fief) -> bool: return x.raid_cible == r.id):
 			continue
 		var d: float = Repaires._centre(c).distance_to(Repaires._centre(S.castles[r.id]))
 		if d < distance:

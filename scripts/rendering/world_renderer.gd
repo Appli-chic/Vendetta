@@ -1193,6 +1193,9 @@ func _dessiner_projectile(c: VendettaCharacter, pos: Vector2) -> bool:
 func _draw_character_entity(c: VendettaCharacter, player: VendettaCharacter, _font: Font, pos: Vector2) -> void:
 	if _dessiner_projectile(c, pos):
 		return
+	if Mer.est_kraken(sim, c):
+		_dessiner_kraken(c, player, pos)
+		return
 	var leve: float = Sorts.hauteur(sim, c, interp_alpha - 1.0) if c.envol_fin > 0 else 0.0
 	var pied_tornade := Vector2.ZERO
 	if leve > 0.0:   # carried by a tornado: drawn behind them, then lightly in front
@@ -1306,6 +1309,18 @@ func _draw_character_entity(c: VendettaCharacter, player: VendettaCharacter, _fo
 			_draw_hp_bar(pos.x, by_off, float(c.width), 3.0, c.defense, float(c.bonus_max_defense), Color(0.15, 0.45, 1.0))
 	elif not c.alive and c.action == VendettaCharacter.ACTION_RESURRECT:
 		_draw_hp_bar(pos.x, pos.y - 6.0, float(c.width), 3.0, 100.0 - c.resurrection_timer, 100.0, Color(0.95, 0.95, 1.0))
+
+
+func _dessiner_kraken(c: VendettaCharacter, player: VendettaCharacter, pos: Vector2) -> void:
+	if not c.alive:
+		return
+	var pied := Vector2(pos.x + c.width * 0.5, pos.y + c.height - 3.0)
+	if player != null and player.action == VendettaCharacter.ACTION_ATTACK_CHAR and player.target_char_id == c.id:
+		_anneau(pied, 40.0, 0.4, Color(1.0, 0.2, 0.2, 0.9))
+	var k: float = clampf(float(_flashs.get(c.get_instance_id(), 0.0)) / DUREE_FLASH, 0.0, 1.0)
+	MerRendu.dessiner_kraken(self, sim, c, pied, _temps, Color(1.0 + 1.6 * k, 1.0 + 0.8 * k, 1.0 + 0.8 * k))
+	if c.hp < float(c.bonus_max_hp):
+		_draw_hp_bar(pied.x - 28.0, pied.y + 20.0, 56.0, 4.0, c.hp, float(c.bonus_max_hp))
 
 
 ## A ring round a character's feet; flattened (ecrase < 1) on the water

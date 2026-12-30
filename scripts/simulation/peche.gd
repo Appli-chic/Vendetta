@@ -136,7 +136,8 @@ static func placer(S: GameSimulation) -> void:
 		var voulus: int = clampi(roundi(float(lac.size()) / CASES_PAR_BANC), 1, BANCS_PAR_LAC)
 		lac = range(lac.size()).filter(func(k: int) -> bool: return large[k] >= marge).map(func(k: int) -> Vector2i: return lac[k])
 		# nobody fishes under the eyes of a lair's guards
-		lac = lac.filter(func(c: Vector2i) -> bool: return Repaires.distance_repaire(S, c.x * W.tile_w, c.y * W.tile_h) >= Repaires.DISTANCE_RESSOURCES)
+		lac = lac.filter(func(c: Vector2i) -> bool: return Repaires.distance_repaire(S, c.x * W.tile_w, c.y * W.tile_h) >= Repaires.DISTANCE_RESSOURCES \
+			and not Iles.sur(W, Vector2(c.x * W.tile_w, c.y * W.tile_h), RIVE_MAX * W.tile_w))   # nor builds a hut on an island
 		if lac.is_empty():
 			continue
 		for _e in range(voulus * 12):
