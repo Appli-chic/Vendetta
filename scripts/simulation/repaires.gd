@@ -223,7 +223,7 @@ static func _preparer_membre(S: GameSimulation, f: Fief, p: VendettaCharacter) -
 ## Every 10 ticks, with the other slow actions
 static func actualiser(S: GameSimulation) -> void:
 	for f in S.fiefs:
-		if not f.repaire:
+		if not f.repaire or f.horde:
 			continue
 		if f.repaire_vaincu:
 			if S.duree_partie >= f.repaire_retour and not _revenir(S, f):
@@ -377,9 +377,10 @@ static func _ronde(S: GameSimulation, c: VendettaBuilding, p: VendettaCharacter)
 ## True when the AI of `p` must not go looking for this lair's people: the
 ## kingdoms fight each other. A guard who attacks them is still fought back;
 ## the player and every soldier under orders choose their targets freely.
+## The attackers of a world event are everybody's enemies.
 static func ignore(S: GameSimulation, p: VendettaCharacter, fief_cible: int) -> bool:
 	return p.is_ai and not p.is_summon and fief_cible >= 0 and fief_cible < S.fiefs.size() \
-		and S.fiefs[fief_cible].repaire
+		and S.fiefs[fief_cible].repaire and not S.fiefs[fief_cible].horde
 
 
 # ================================================================ fall

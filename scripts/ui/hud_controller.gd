@@ -66,6 +66,7 @@ func _connecter_signaux_sim(flags: int) -> void:
 		["music_mood_changed", func(mood: String, optional: bool) -> void: VendettaAudio.play_music_mood(mood, optional)],
 		["game_ended", _on_game_ended],
 		["log_message", _on_sim_log],
+		["evenement_annonce", func(a: Dictionary) -> void: vendetta_hud.annoncer(a)],
 	]
 	for co in _signaux_sim:
 		sim.connect(co[0], co[1], flags)
@@ -129,7 +130,7 @@ func _rejoindre_partie_reseau() -> void:
 	var ancien: GameSimulation = sim
 	sim = Reseau.client.sim
 	VB.sim = sim   # the empty simulation made in _ready had taken VB.sim
-	for nom_signal in ["sfx_requested", "world_sfx_requested", "music_mood_changed", "game_ended", "log_message"]:
+	for nom_signal in ["sfx_requested", "world_sfx_requested", "music_mood_changed", "game_ended", "log_message", "evenement_annonce"]:
 		for co in ancien.get_signal_connection_list(nom_signal):
 			sim.connect(nom_signal, co["callable"])
 	Reseau.avant_delta.connect(renderer.avant_tick)

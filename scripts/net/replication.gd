@@ -16,11 +16,11 @@ const LISTES: Array[String] = ["fiefs", "castles", "houses", "characters", "reso
 ## nopersos, victoire, interfaces stay local)
 const SCALAIRES: Array[String] = ["duree_partie", "temp_vitesse", "heures", "minutes", "chrono", "chrono_label",
 	"paused", "speed_hz", "campagne", "victory_standard", "defeat_standard", "regles", "age_speed_coef",
-	"difficulty", "objectives", "stats"]
+	"difficulty", "objectives", "stats", "evenement"]
 
 ## Host signals the clients replay (world_sfx_requested is not one: a client
 ## plays an effect's sound from its own copy of the effect)
-const SIGNAUX: Array[String] = ["log_message", "sfx_requested", "game_ended", "objectives_updated"]
+const SIGNAUX: Array[String] = ["log_message", "sfx_requested", "game_ended", "objectives_updated", "evenement_annonce"]
 
 
 static func _creer(liste: String) -> Object:

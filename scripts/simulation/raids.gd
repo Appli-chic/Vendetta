@@ -215,9 +215,12 @@ static func _butin(S: GameSimulation, cible: Fief) -> int:
 	return -1
 
 
-static func _annoncer(S: GameSimulation, f: Fief, cible: Fief, fr: String, en: String) -> void:
-	# "Humains 2" when several kingdoms share a name, as in the list of nations
-	var nom: String = f.name
+## "Humains 2" when several kingdoms share a name, as in the list of nations
+static func nom(S: GameSimulation, f: Fief) -> String:
 	if S.fiefs.filter(func(x: Fief) -> bool: return x.name == f.name).size() > 1:
-		nom = "%s %d" % [f.name, f.id + 1]
-	S.emit_log((en if GameDB.lang_idx == 1 else fr) % [nom, f.raid_membres.size(), cible.name])
+		return "%s %d" % [f.name, f.id + 1]
+	return f.name
+
+
+static func _annoncer(S: GameSimulation, f: Fief, cible: Fief, fr: String, en: String) -> void:
+	S.emit_log((en if GameDB.lang_idx == 1 else fr) % [nom(S, f), f.raid_membres.size(), cible.name])

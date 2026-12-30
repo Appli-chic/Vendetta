@@ -298,6 +298,44 @@ func defilement_objets() -> int:
 	return windows.defilement_objets()
 
 
+## A world event starts or ends: a banner, for a few seconds
+const DUREE_ANNONCE: float = 7.0
+const COL_MENACE := Color(0.92, 0.30, 0.24)
+var _annonce: Dictionary = {}
+var _annonce_reste: float = 0.0
+
+func annoncer(a: Dictionary) -> void:
+	_annonce = a
+	_annonce_reste = DUREE_ANNONCE
+
+
+## Under the age: the announcement, then a small reminder with the time left
+## while the event goes on
+func _draw_evenement(font: Font) -> void:
+	var type: String = EvenementsMonde.en_cours(sim)
+	var y: float = 46.0
+	if _annonce_reste > 0.0:
+		var t: Array[String] = EvenementsMonde.textes(_annonce)
+		var a: float = clampf(minf(_annonce_reste, (DUREE_ANNONCE - _annonce_reste) * 3.0), 0.0, 1.0)
+		var menace: bool = EvenementsMonde.MENACES.has(str(_annonce.get("cle", "")))
+		var col: Color = COL_MENACE if menace else ThemeFactory.COL_GOLD
+		var w: float = maxf(font.get_string_size(t[0], HORIZONTAL_ALIGNMENT_LEFT, -1, 22).x, font.get_string_size(t[1], HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x) + 48.0
+		w = minf(w, _vp_w() - 16.0)
+		var r := Rect2(roundf((_vp_w() - w) * 0.5), y, w, 62.0)
+		draw_rect(r, Color(ThemeFactory.COL_PANEL, 0.92 * a), true)
+		draw_rect(r, Color(col, a), false, 2.0)
+		_texte_ombre(font, r.position + Vector2(0.0, 29.0), t[0], HORIZONTAL_ALIGNMENT_CENTER, w, 22, Color(col.lightened(0.25), a))
+		_texte_ombre(font, r.position + Vector2(0.0, 50.0), t[1], HORIZONTAL_ALIGNMENT_CENTER, w, 13, Color(ThemeFactory.COL_TEXT, a))
+	elif type != "":
+		var s: int = maxi(0, (int(sim.evenement["fin"]) - sim.duree_partie) / maxi(1, sim.speed_hz))
+		var nom: String = "%s  %d:%02d" % [EvenementsMonde.textes({"cle": type})[0], s / 60, s % 60]
+		var col: Color = COL_MENACE if type in EvenementsMonde.MENACES else ThemeFactory.COL_GOLD
+		var w: float = font.get_string_size(nom, HORIZONTAL_ALIGNMENT_LEFT, -1, 11).x + 24.0
+		var r := Rect2(roundf((_vp_w() - w) * 0.5), y, w, 20.0)
+		_boite(r, Color(ThemeFactory.COL_PANEL, 0.86), Color(col, 0.85), 5)
+		_texte_ombre(font, r.position + Vector2(0.0, 14.0), nom, HORIZONTAL_ALIGNMENT_CENTER, w, 11, col.lightened(0.25))
+
+
 func show_end_banner() -> void:
 	_end_banner_btns_box.visible = true
 
@@ -477,6 +515,7 @@ func _process(delta: float) -> void:
 		_mouse_pos = get_local_mouse_position()
 	if splash_timer > 0.0:
 		splash_timer = maxf(0.0, splash_timer - delta)
+	_annonce_reste = maxf(0.0, _annonce_reste - delta)
 	if sim != null:
 		messages.preparer_affichage()  # Afficher_Messages
 	# Auto-hide slide animation for left bars
@@ -943,6 +982,7 @@ func _draw() -> void:
 	if ij.affiche("Stastistiques"):
 		_draw_stats_bottom_right(font, p)
 	_draw_age_and_fps(font, p)
+	_draw_evenement(font)
 	_draw_hotbar_and_temp_effects(font, p)
 	if ij.affiche("BoutonsDeplacement"):
 		_draw_deplacement_bar(font, p, army_sel)

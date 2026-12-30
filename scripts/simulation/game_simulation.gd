@@ -17,6 +17,8 @@ signal world_sfx_requested(effect_idx: int, world_x: float, world_y: float, half
 signal music_mood_changed(mood: String, optional: bool)
 signal game_ended(is_victory: bool)
 signal objectives_updated(objectives: Array[String])
+## A world event starts or ends (EvenementsMonde.textes gives the words)
+signal evenement_annonce(annonce: Dictionary)
 ## Interface(i).ActualiserLent fired (once per game second, per player)
 signal interface_actualiser_lent(i: int)
 ## Client of a network game: an order for the host instead of the local queue
@@ -261,6 +263,9 @@ var rule_reload_objects: int:
 	get: return regles[1]
 var rule_pathfinding: int:
 	get: return regles[2]
+
+## Not in VB: the world events' state (EvenementsMonde), {}: none in this game
+var evenement: Dictionary = {}
 
 # ------------------------------------------------------------ partie / engine state
 var indice_mode: int = MODE_MONDE      # Partie.IndiceMode
@@ -928,6 +933,7 @@ func step_tick() -> void:
 		actions_tresors()
 		Repaires.actualiser(self)
 		Raids.actualiser(self)
+		EvenementsMonde.actualiser(self)
 	capacities.gestion_utilisation_speciale()
 	evenements_lancer("Jouer")
 	actualiser_affichage_batiments()
@@ -1651,6 +1657,7 @@ func reset_empty() -> void:
 	_defaite_signalee = false
 	_musique = -1
 	evenements = null
+	evenement = {}
 	_derniere_erreur_script = ""
 	interfaces.clear()
 	stats = {"buildings_destroyed": 0}
@@ -1737,6 +1744,7 @@ func setup_custom_world(cfg: Node) -> void:
 	_commencer_fin(cfg, true, false)
 	_moteur_init()
 	Repaires.preparer(self)
+	EvenementsMonde.preparer(self)
 
 
 ## Commencer, mode NouvelleBataille
@@ -2289,6 +2297,7 @@ func to_save_dict() -> Dictionary:
 		"treasures": treasures.map(func(t): return t.to_dict()),
 		"decors": decors.map(func(d): return d.to_dict()),
 		"heros_distants": heros_distants.duplicate(),
+		"evenement": evenement.duplicate(true),
 	}
 
 
@@ -2331,6 +2340,7 @@ func from_save_dict(d: Dictionary, heros_local: bool = true) -> bool:
 	for c in characters:
 		c.is_player = c.id == no_perso
 	heros_distants.assign(d.get("heros_distants", []))
+	EvenementsMonde.charger(self, d.get("evenement", {}))
 	for c in characters:
 		if c.id != no_perso and heros_distants.has(c.name):
 			c.is_ai = true   # their player is not here (yet)

@@ -264,7 +264,10 @@ func comportement_ia_persos(i: int, simple: bool = false) -> void:
 		# supported by this port; such personas stay idle.
 		return
 	if not p.is_summon and p.fief_id >= 0 and p.fief_id < S.fiefs.size() and S.fiefs[p.fief_id].repaire:
-		Repaires.ia_garde(S, p)
+		if S.fiefs[p.fief_id].horde:
+			EvenementsMonde.ia(S, p)
+		else:
+			Repaires.ia_garde(S, p)
 		return
 	if p.is_alive():
 		ia_equiper(i)

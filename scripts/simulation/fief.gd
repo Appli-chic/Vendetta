@@ -25,6 +25,7 @@ var repaire_niveau: int = 0
 var repaire_chef: int = -1           # character index of its boss
 var repaire_vaincu: bool = false
 var repaire_retour: int = 0          # duree_partie from which a fallen lair comes back elsewhere
+var horde: bool = false              # the hidden fief of the world events (EvenementsMonde)
 # Not in VB: this kingdom's expedition against a lair (see Raids)
 var raid_cible: int = -1             # fief index of the lair, -1: none
 var raid_phase: int = 0
@@ -159,7 +160,7 @@ func vendre(indice_ressource: int, quantite: float, perso: VendettaCharacter, ve
 	quantite = VB.vint(quantite)
 	perso.set_ressource(indice_ressource, perso.get_ressource(indice_ressource) - quantite)
 	resources[indice_ressource] += quantite
-	perso.set_argent(perso.get_argent() + quantite * float(VB.res(indice_ressource).get("sell_price", 0.0)))
+	perso.set_argent(perso.get_argent() + quantite * float(VB.res(indice_ressource).get("sell_price", 0.0)) * EvenementsMonde.coef_vente(VB.sim, id))
 
 
 ## Vendre_ObjetsSelectionnees
@@ -179,7 +180,7 @@ func vendre_objets_selectionnees(perso: VendettaCharacter) -> void:
 
 ## Acheter
 func acheter(indice_ressource: int, quantite: float, perso: VendettaCharacter, acheter_max: bool = false) -> void:
-	var coef: float = float(GameDB.persos_cfg.get("buy_multiplier", 2.0))
+	var coef: float = float(GameDB.persos_cfg.get("buy_multiplier", 2.0)) * EvenementsMonde.coef_achat(VB.sim, id)
 	var pv: float = float(VB.res(indice_ressource).get("sell_price", 0.0))
 	if acheter_max or perso.get_argent() < quantite * pv * coef:
 		quantite = perso.get_argent() / (pv * coef) if pv * coef != 0.0 else INF
@@ -252,7 +253,7 @@ func to_dict() -> Dictionary:
 		"changing_age": changing_age, "age_timer": age_timer, "age_timer_max": age_timer_max,
 		"citizen_count": citizen_count, "dead_count": dead_count, "emperor_id": emperor_id,
 		"gold": gold, "resources": Array(resources), "markets": market_building_ids.duplicate(),
-		"repaire": repaire, "repaire_niveau": repaire_niveau,
+		"repaire": repaire, "horde": horde, "repaire_niveau": repaire_niveau,
 		"repaire_chef": repaire_chef, "repaire_vaincu": repaire_vaincu, "repaire_retour": repaire_retour,
 		"raid_cible": raid_cible, "raid_phase": raid_phase, "raid_membres": raid_membres.duplicate(),
 		"raid_effectif": raid_effectif, "raid_x": raid_x, "raid_y": raid_y, "raid_fin": raid_fin,
@@ -275,6 +276,7 @@ func from_dict(d: Dictionary) -> void:
 	emperor_id = int(d.get("emperor_id", -1))
 	gold = float(d.get("gold", 0.0))
 	repaire = bool(d.get("repaire", false))
+	horde = bool(d.get("horde", false))
 	repaire_niveau = int(d.get("repaire_niveau", 0))
 	repaire_chef = int(d.get("repaire_chef", -1))
 	repaire_vaincu = bool(d.get("repaire_vaincu", false))

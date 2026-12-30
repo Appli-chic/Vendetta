@@ -1943,17 +1943,18 @@ func recolter_ressources(index: int, maison: VendettaBuilding) -> void:
 	var qmp: float = float(rd.get("raw_qty", 0.0))
 	var vit_ext: float = float(rd.get("extract_speed", 0.0))
 	var vr: float = 1.0 / VitesseAction * vitality * (get_niveau_comp_ressources(index) + pmr)
+	var gain: float = vit_ext * vr * EvenementsMonde.coef_recolte(S, self, index)   # world events (not in VB)
 	if index >= 0:
 		if get_ressource(index) < get_max_ressources(index):
 			if mp >= 0:
 				if get_ressource(mp) >= vit_ext * vr * qmp:
 					set_ressource(mp, get_ressource(mp) - vit_ext * vr * qmp)
-					set_ressource(index, get_ressource(index) + vit_ext * vr)
+					set_ressource(index, get_ressource(index) + gain)
 				else:
 					action = 100
 					S.no_commentaire = 1
 			else:
-				set_ressource(index, get_ressource(index) + vit_ext * vr)
+				set_ressource(index, get_ressource(index) + gain)
 			if get_ressource(index) == get_max_ressources(index):
 				if is_ai:
 					arreter()
@@ -1961,12 +1962,12 @@ func recolter_ressources(index: int, maison: VendettaBuilding) -> void:
 			if mp >= 0:
 				if get_ressource(mp) >= vit_ext * vr * qmp:
 					set_ressource(mp, get_ressource(mp) - vit_ext * vr * qmp)
-					maison.set_stock(maison.get_stock() + vit_ext * vr)
+					maison.set_stock(maison.get_stock() + gain)
 				else:
 					action = 100
 					S.no_commentaire = 1
 			else:
-				maison.set_stock(maison.get_stock() + vit_ext * vr)
+				maison.set_stock(maison.get_stock() + gain)
 		else:
 			arreter()
 			S.no_commentaire = 0
@@ -2227,7 +2228,7 @@ func objet_deposer_sol(numero_objet: int, objet_inventaire: bool = true) -> void
 func objet_vendre_chateau(numero_objet: int, fief: Fief, objet_inventaire: bool = true) -> void:
 	var temp: int = int(inventory[numero_objet]["obj_idx"]) if objet_inventaire else numero_objet
 	if not bool(VB.of(temp, "inseparable", false)):
-		set_argent(get_argent() + float(VB.of(temp, "sell_price", 0)))
+		set_argent(get_argent() + float(VB.of(temp, "sell_price", 0)) * EvenementsMonde.coef_vente(VB.sim, fief.id))
 		var pr: Dictionary = VB.of(temp, "price_resources", {})
 		for i in range(_n_res()):
 			fief.set_ressource(i, fief.get_ressource(i) + float(VB.dget(pr, i, 0)))

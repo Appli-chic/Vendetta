@@ -1474,7 +1474,7 @@ func info_bulle_commerce(r: int, j: int, achat: bool, p: VendettaCharacter) -> S
 			q = mini(q, VB.vint(maison.get_stock()))
 	else:
 		q = mini(q, VB.vint(p.get_ressource(r)))
-	var prix: int = VB.clng(float(q) * float(GameDB.resources[r].get("sell_price", 1.0)) * (float(GameDB.persos_cfg.get("buy_multiplier", 2.0)) if achat else 1.0))
+	var prix: int = VB.clng(float(q) * float(GameDB.resources[r].get("sell_price", 1.0)) * (float(GameDB.persos_cfg.get("buy_multiplier", 2.0)) if achat else 1.0) * _coef_marchand(p, achat))
 	var etiquette: String
 	if chateau or p.in_other_house:
 		etiquette = GameDB.tr_ui("EtiquetteObjetAcheter", "Acheter ") if achat else GameDB.tr_ui("EtiquetteObjetVente", "Vendre ")
@@ -1612,6 +1612,15 @@ func _hover_win_inventory(lp: Vector2, p: VendettaCharacter, _alt: bool, _shift:
 
 func _de_repaire(c: VendettaCharacter) -> bool:
 	return c.fief_id >= 0 and c.fief_id < sim.fiefs.size() and sim.fiefs[c.fief_id].repaire
+
+
+## The travelling merchant's prices (world events), selling to or buying from
+## the castle; a shop keeps its own
+func _coef_marchand(p: VendettaCharacter, achat: bool) -> float:
+	var maison: VendettaBuilding = sim.get_house(p.target_house_id)
+	if p.in_other_house and not (maison != null and maison.is_market):
+		return 1.0
+	return EvenementsMonde.coef_achat(sim, p.fief_id) if achat else EvenementsMonde.coef_vente(sim, p.fief_id)
 
 
 static func _map_shows_char(c: VendettaCharacter) -> bool:
@@ -1776,7 +1785,7 @@ func format_object_tooltip(obj_idx: int, p: VendettaCharacter, en_sac: bool = fa
 		else:
 			# VB: "(Déposez l'objet pour le vendre)"; Ctrl + click does it at once
 			lines.append(GameDB.tr_ui("EtiquetteObjetVendre", "(Déposez l'objet pour le vendre)"))
-			lines.append("Ctrl + clic : %s%d" % [GameDB.tr_ui("EtiquetteObjetVente", "Vendre "), int(o.get("sell_price", 0))])
+			lines.append("Ctrl + clic : %s%d" % [GameDB.tr_ui("EtiquetteObjetVente", "Vendre "), int(float(o.get("sell_price", 0)) * _coef_marchand(p, false))])
 	return "\n".join(lines)
 
 
@@ -2333,7 +2342,7 @@ func _draw_win_resources(canvas: CanvasItem, font: Font, wp: Vector2, p: Vendett
 		_draw_inv_item_icon(canvas, composer.get_resource_icon(ri), Rect2(wp + Vector2(16.0, ry + 3.0), Vector2(18.0, 18.0)))
 
 		# Name (normal) or sell price (trade)
-		var lbl: String = ("%s : %d" % [GameDB.tr_ui("EtiquettePrix", "Prix"), int(rd.get("sell_price", 1))]) if in_trade else str(rd.get("name", ""))
+		var lbl: String = ("%s : %d" % [GameDB.tr_ui("EtiquettePrix", "Prix"), int(float(rd.get("sell_price", 1)) * _coef_marchand(p, false))]) if in_trade else str(rd.get("name", ""))
 		var lbl_col: Color = Color(0.96, 0.82, 0.44) if in_trade else (ThemeFactory.COL_TEXT if cur_q >= 1.0 else ThemeFactory.COL_TEXT_DIM)
 		_texte_ombre(canvas, font, wp + Vector2(37.0, ry + 15.0), lbl, HORIZONTAL_ALIGNMENT_LEFT, 84.0, 10, lbl_col)
 
@@ -3186,6 +3195,16 @@ func _draw_win_map(canvas: CanvasItem, font: Font, wp: Vector2, p: VendettaChara
 			var pcol: Color = Color(0.26, 0.58, 1.0) if c.team_id == p.team_id else (COL_REPAIRE if _de_repaire(c) else Color(0.95, 0.18, 0.16))
 			canvas.draw_rect(Rect2(ppos - Vector2(2.0, 2.0), Vector2(4.0, 4.0)), Color(0.04, 0.04, 0.06, 0.75), true)
 			canvas.draw_rect(Rect2(ppos - Vector2(1.5, 1.5), Vector2(3.0, 3.0)), pcol, true)
+
+	# The world event going on, where it happens
+	var type_ev: String = EvenementsMonde.en_cours(sim)
+	if type_ev != "" and int(sim.evenement["x"]) >= 0:
+		var ev_pt: Vector2 = _map_world_to_rect(float(sim.evenement["x"]), float(sim.evenement["y"]), abs_mr)
+		if abs_mr.has_point(ev_pt):
+			var ev_col: Color = VendettaHUD.COL_MENACE if type_ev in EvenementsMonde.MENACES else ThemeFactory.COL_GOLD
+			canvas.draw_circle(ev_pt, 3.5, Color(0.05, 0.04, 0.04, 0.9))
+			canvas.draw_circle(ev_pt, 2.5, ev_col)
+			canvas.draw_arc(ev_pt, 5.0 + ping_phase * 8.0, 0.0, TAU, 20, Color(ev_col, 1.0 - ping_phase), 2.0, true)
 
 	# Hero beacon always drawn on top (even inside a building while alive)
 	if p.alive:

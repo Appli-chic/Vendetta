@@ -26,6 +26,7 @@ func _run_all() -> void:
 	await _test_session_reseau()
 	_test_repaires()
 	_test_raids()
+	_test_evenements_monde()
 	_test_epiques()
 	_test_interface_joueur()
 	_test_messages_et_scripts()
@@ -638,6 +639,146 @@ func _test_raids() -> void:
 		b = Raids._butin(sim, cible)
 	var porteur: VendettaCharacter = sim.characters[f2.raid_membres[0]]
 	_assert(porteur.equipped.any(Epiques.est) or porteur.inventory.any(func(s: Dictionary) -> bool: return Epiques.est(int(s["obj_idx"]))), "The raider carries the epic object")
+	for k in avant:
+		GameConfig.set(k, avant[k])
+	VB.sim = vb_avant
+
+
+## World events (not in VB): rare, one at a time, announced, over in the end
+func _test_evenements_monde() -> void:
+	print("[5a5] World events...")
+	var vb_avant = VB.sim
+	var avant: Dictionary = {}
+	for k in ["world_width", "world_height", "resource_count", "use_premade_map", "repaires", "fief_configs"]:
+		avant[k] = GameConfig.get(k)
+	GameConfig.use_premade_map = false
+	GameConfig.world_width = 256
+	GameConfig.world_height = 256
+	GameConfig.resource_count = 40
+	GameConfig.repaires = 0
+	var royaumes: Array[Dictionary] = [
+		{"people_idx": 0, "team_id": 1, "citizens": 8, "name": "A"},
+		{"people_idx": 0, "team_id": 2, "citizens": 8, "name": "B"},
+	]
+	GameConfig.fief_configs = royaumes
+	var sim := GameSimulation.new()
+	sim.setup_custom_world(GameConfig)
+	var annonces: Array[String] = []
+	sim.evenement_annonce.connect(func(a: Dictionary) -> void:
+		annonces.append(str(a["cle"]))
+		var t: Array[String] = EvenementsMonde.textes(a)
+		_assert(t[0] != "" and t[1] != "" and not t[1].contains("%"), "The announcement %s has its words" % a["cle"]))
+	var minute: int = 60 * sim.speed_hz
+	# rare: a long time before the first one, and between two of them
+	_assert(int(sim.evenement["prochain"]) >= 10 * minute, "Nothing in the first 10 minutes")
+	EvenementsMonde.actualiser(sim)
+	_assert(EvenementsMonde.en_cours(sim) == "" and annonces.is_empty(), "Quiet at the start")
+	_assert(EvenementsMonde.poids("morts_vivants", false, 60.0) == 0.0 and EvenementsMonde.poids("morts_vivants", true, 60.0) > 0.0, "The undead come at night only")
+	# the network replica follows everything below
+	var hote := Replication.Hote.new(sim)
+	var client := Replication.Client.new(GameSimulation.new())
+	client.initialiser(bytes_to_var(var_to_bytes(hote.complet())), 0)
+	VB.sim = sim
+
+	# the undead, at night
+	sim.heures = 22
+	_assert(EvenementsMonde.declencher(sim, "morts_vivants"), "The undead attack")
+	_assert(not EvenementsMonde.declencher(sim, "or"), "One event at a time")
+	var horde: Fief = EvenementsMonde._horde(sim)
+	var vivants: Array = EvenementsMonde._membres(sim, horde).filter(func(p: VendettaCharacter) -> bool: return p.alive)
+	_assert(vivants.size() >= 3 and horde.people_idx == 3, "A band of undead (%d)" % vivants.size())
+	_assert(not sim.castles[horde.id].is_visible() and sim.houses.size() == sim.characters.size() and sim.castles.size() == sim.fiefs.size(), "They have no castle, the lists stay aligned")
+	var chef: VendettaCharacter = sim.characters[horde.repaire_chef]
+	EvenementsMonde.ia(sim, chef)
+	_assert(chef.action in [1, 301], "They march on the village (action %d)" % chef.action)
+	var victime: VendettaCharacter = sim.characters[1]
+	victime.set_visible(true)
+	victime.x = chef.x + 30
+	victime.y = chef.y
+	EvenementsMonde.ia(sim, chef)
+	_assert(chef.action == 300, "They attack who is near")
+	_assert(not Repaires.ignore(sim, victime, horde.id), "The villagers defend themselves")
+	client.appliquer(bytes_to_var(var_to_bytes(hote.delta())))
+	_assert(EvenementsMonde.en_cours(client.sim) == "morts_vivants" and client.sim.characters.size() == sim.characters.size() and client.sim.fiefs[horde.id].horde, "The clients see the attack")
+	VB.sim = sim
+	var copie := GameSimulation.new()
+	_assert(copie.from_save_dict(JSON.parse_string(JSON.stringify(sim.to_save_dict())), false), "A world with an event loads")
+	_assert(copie.evenement == sim.evenement and copie.fiefs[horde.id].horde, "A save keeps the event")
+	VB.sim = sim
+	var n_tresors: int = sim.treasures.size()
+	for p in vivants:
+		p.set_vivant(false)
+	EvenementsMonde.actualiser(sim)
+	_assert(annonces == ["morts_vivants", "morts_vivants_vaincu"] and sim.treasures.size() == n_tresors + 1, "Once defeated they leave some loot")
+	_assert(int(sim.evenement["prochain"]) >= sim.duree_partie + 10 * minute, "Then at least 10 quiet minutes")
+
+	# the dragon, for the richest
+	sim.fiefs[1].gold = 1000000.0
+	var n_persos: int = sim.characters.size()
+	_assert(EvenementsMonde.declencher(sim, "dragon") and int(sim.evenement["fief"]) == 1, "The dragon attacks the richest village")
+	_assert(sim.characters.size() == n_persos and chef.alive and horde.dead_count == 0 and EvenementsMonde._membres(sim, horde).filter(func(p: VendettaCharacter) -> bool: return p.alive).size() == 1, "It is alone, and uses the same characters again")
+	_assert(copie.from_save_dict(JSON.parse_string(JSON.stringify(sim.to_save_dict())), false) and copie.characters[chef.id].get_max_vie() == chef.get_max_vie(), "A loaded dragon keeps its strength (%d)" % chef.get_max_vie())
+	VB.sim = sim
+	sim.duree_partie = int(sim.evenement["fin"])
+	EvenementsMonde.actualiser(sim)
+	_assert(EvenementsMonde.en_cours(sim) == "" and not chef.alive and annonces[-1] == "dragon_fin", "It flies away in the end")
+
+	sim.evenement["precedent"] = ""
+	_assert(EvenementsMonde.declencher(sim, "dragon"), "The dragon again")
+	for p in sim.characters.filter(func(q: VendettaCharacter) -> bool: return q.fief_id == 1).slice(0, 4):
+		p.set_vivant(false)
+	EvenementsMonde.actualiser(sim)
+	_assert(annonces[-1] == "dragon_pille", "The attackers leave once half the village has fallen")
+
+	# the merchant
+	_assert(EvenementsMonde.declencher(sim, "marchand"), "A merchant comes")
+	var ici: int = int(sim.evenement["fief"])
+	_assert(sim.characters[sim.nopersos[0]].fief_id == ici and chef.alive and not chef.is_attackable(), "He comes to the player's castle, nobody can hurt him")
+	_assert(sim.world.constructible(int(chef.x), int(chef.y), 8, 8), "He stands on dry ground")
+	var p1: VendettaCharacter = sim.characters[sim.nopersos[0]]
+	p1.set_ressource(2, 10.0)
+	var or_avant: float = p1.get_argent()
+	sim.fiefs[ici].vendre(2, 10.0, p1)
+	_assert(is_equal_approx(p1.get_argent() - or_avant, 10.0 * float(VB.res(2)["sell_price"]) * EvenementsMonde.MARCHAND_VENTE), "The castle pays more")
+	p1.set_argent(1000.0)
+	sim.fiefs[ici].acheter(2, 10.0, p1)
+	var paye: float = 1000.0 - p1.get_argent()
+	_assert(paye > 0.0 and paye < 10.0 * float(VB.res(2)["sell_price"]) * 2.0, "The castle asks less")
+	_assert(paye > 10.0 * float(VB.res(2)["sell_price"]) * EvenementsMonde.MARCHAND_VENTE, "Buying to sell again makes no money")
+	sim.duree_partie = int(sim.evenement["fin"])
+	EvenementsMonde.actualiser(sim)
+	_assert(EvenementsMonde.coef_vente(sim, ici) == 1.0 and not chef.alive, "He leaves, the prices too")
+
+	# the gold rush
+	var n_res: int = sim.resources.size()
+	_assert(EvenementsMonde.declencher(sim, "or") and sim.resources.size() == n_res + EvenementsMonde.GISEMENTS, "New gold deposits")
+	client.appliquer(bytes_to_var(var_to_bytes(hote.delta())))
+	_assert(client.sim.resources.size() == sim.resources.size(), "The clients see the deposits")
+	VB.sim = sim
+	victime.is_ai = false
+	victime.target_resource_id = n_res + 1
+	victime.action = VendettaCharacter.ACTION_GATHER
+	_assert(EvenementsMonde.coef_recolte(sim, victime, 23) == EvenementsMonde.COEF_OR, "They are worked faster")
+	sim.duree_partie = int(sim.evenement["fin"])
+	EvenementsMonde.actualiser(sim)
+	_assert(sim.resources.size() == n_res and victime.action == 0 and victime.target_resource_id < n_res, "The deposits go, their miners stop")
+
+	# the harvest
+	_assert(EvenementsMonde.declencher(sim, "recolte"), "A good harvest")
+	_assert(EvenementsMonde.coef_recolte(sim, victime, 1) == 2.0 and EvenementsMonde.coef_recolte(sim, victime, 2) == 1.0, "Crops yield more, wood does not")
+	sim.duree_partie = int(sim.evenement["fin"])
+	EvenementsMonde.actualiser(sim)
+	for _i in range(200):
+		_assert(EvenementsMonde._tirer(sim) != "recolte", "Never the same event twice in a row")
+
+	# the hidden fief is no kingdom
+	sim.victoire = [false]
+	for p in sim.characters:
+		if p.fief_id == 1 and p.alive:
+			p.set_vivant(false)
+	sim.castles[1].set_vie(0.0)
+	sim._victoire_defaite(0)
+	_assert(sim.victoire[0], "The events do not prevent the victory")
 	for k in avant:
 		GameConfig.set(k, avant[k])
 	VB.sim = vb_avant
