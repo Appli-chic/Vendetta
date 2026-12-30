@@ -48,6 +48,8 @@ var vitesses_epoque: Array[String] = []
 var vitesse_epoque: int = 0
 var choix_repaires: Array[String] = []   # not in VB: monster lairs
 var repaires: int = 2
+var choix_intelligence: Array[String] = []   # not in VB: Strategie
+var intelligence: int = 1
 var difficultes: Array[Dictionary] = []  # {nom, bonus_xp, coef_vie_chateaux}
 var difficulte: int = 0
 var largeur: Vector3i = Vector3i(128, 1024, 256)     # (min, max, valeur)
@@ -191,6 +193,10 @@ func charger() -> void:
 	for i in range(Repaires.QUANTITES.size()):
 		choix_repaires.append(_ini_langue.get_str("Monde", "Repaires%dNom" % (i + 1), str(Repaires.QUANTITES[i])))
 	repaires = clampi(_ini.get_int("Monde", "RepairesChoisis", 3) - 1, 0, choix_repaires.size() - 1)
+	choix_intelligence.clear()
+	for i in range(Strategie.NIVEAUX):
+		choix_intelligence.append(_ini_langue.get_str("Monde", "Intelligence%dNom" % (i + 1), str(i)))
+	intelligence = clampi(_ini.get_int("Monde", "IntelligenceChoisie", 2) - 1, 0, Strategie.NIVEAUX - 1)
 	vitesse_epoque = clampi(_ini.get_int("Monde", "VitesseEpoqueChoisie", 1) - 1, 0, maxi(0, vitesses_epoque.size() - 1))
 	difficultes.clear()
 	for i in range(_ini.get_int("Monde", "NombreDifficultes", 0)):
@@ -309,6 +315,7 @@ func enregistrer() -> void:
 	w.call("Monde", "RessourcesDepartsChoisie", ressource_depart + 1)
 	w.call("Monde", "VitesseEpoqueChoisie", vitesse_epoque + 1)
 	w.call("Monde", "RepairesChoisis", repaires + 1)
+	w.call("Monde", "IntelligenceChoisie", intelligence + 1)
 	w.call("Monde", "VersionTailles", 2)   # see _agrandir_anciens_reglages
 	w.call("Monde", "ValLargeur", largeur.z)
 	w.call("Monde", "ValHauteur", hauteur.z)
@@ -643,6 +650,7 @@ func remplir_config(cfg: Node) -> void:
 			cfg.age_speed_idx = vitesse_epoque
 			cfg.difficulty = difficulte
 			cfg.repaires = repaires if type_partie == NOUVEAU_MONDE else 0
+			cfg.intelligence = intelligence
 			cfg.bonus_xp = int(difficultes[difficulte]["bonus_xp"]) if not difficultes.is_empty() else 0
 			cfg.castle_hp_coef = float(difficultes[difficulte]["coef_vie_chateaux"]) if not difficultes.is_empty() else 1.0
 			cfg.resurrection_lives = int(resurrections_nombre[resurrection_nombre]["valeur"]) if not resurrections_nombre.is_empty() else -1

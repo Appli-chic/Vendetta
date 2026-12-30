@@ -22,6 +22,7 @@ static func load_file(res_path: String) -> VendettaIni:
 
 
 const DOSSIER_DONNEES: String = "res://data/donnees/"
+static var _sauvegardes: Node = null   # SaveManager
 
 
 ## Lays the options window values (SaveManager.options_ini) over the file,
@@ -29,12 +30,15 @@ const DOSSIER_DONNEES: String = "res://data/donnees/"
 func _appliquer_options(res_path: String) -> void:
 	if not res_path.begins_with(DOSSIER_DONNEES):
 		return
-	var arbre := Engine.get_main_loop() as SceneTree
-	if arbre == null:
+	# a thread may not look for nodes (the worlds load in one): the main thread,
+	# which reads the game data first, has found it
+	if _sauvegardes == null and OS.get_thread_caller_id() == OS.get_main_thread_id():
+		var arbre := Engine.get_main_loop() as SceneTree
+		if arbre != null:
+			_sauvegardes = arbre.root.get_node_or_null("SaveManager")
+	if _sauvegardes == null:
 		return
-	var sm: Node = arbre.root.get_node_or_null("SaveManager")
-	if sm == null:
-		return
+	var sm: Node = _sauvegardes
 	var o: Dictionary = (sm.get("options_ini") as Dictionary).get(res_path.substr(DOSSIER_DONNEES.length()), {})
 	for section in o.keys():
 		for cle in o[section].keys():

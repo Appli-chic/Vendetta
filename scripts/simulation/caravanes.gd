@@ -268,6 +268,9 @@ static func _tirer_depart(S: GameSimulation) -> bool:
 		return not en_route(S).any(func(c: Fief) -> bool: return int(c.convoi["de"]) == f.id))
 	var des_joueurs: Array = libres.filter(func(f: Fief) -> bool:
 		return S.characters.any(func(p: VendettaCharacter) -> bool: return p.joueur > 0 and p.fief_id == f.id))
+	var commercantes: Array = libres.filter(func(f: Fief) -> bool: return str(f.cerveau.get("but", "")) == Strategie.COMMERCER)
+	if not commercantes.is_empty():
+		libres = commercantes   # those who want to trade first
 	var de: Fief = _au_hasard(des_joueurs if not des_joueurs.is_empty() and VB.rnd() < PART_JOUEUR else libres)
 	if de == null:
 		return false
@@ -456,7 +459,7 @@ static func ia_membre(S: GameSimulation, p: VendettaCharacter) -> bool:
 ## The strongest of those who can leave their work, rather near `place`
 static func _volontaires(S: GameSimulation, f: Fief, part: float, mini_gens: int, maxi_gens: int, place: Vector2) -> Array:
 	var l: Array = S.characters.filter(func(p: VendettaCharacter) -> bool:
-		return p.fief_id == f.id and Raids._peut_partir(p) and p.get_vie() > p.get_max_vie() * 0.7 and not f.raid_membres.has(p.id) and not _engages.has(p.id))
+		return p.fief_id == f.id and Raids._peut_partir(p) and p.get_vie() > p.get_max_vie() * 0.7 and not f.raid_membres.has(p.id) and not _engages.has(p.id) and not Strategie.membre(S, p))
 	if l.size() < 4:
 		return []
 	var forces: Dictionary = {}
@@ -474,7 +477,7 @@ static func _poster_pillards(S: GameSimulation, f: Fief) -> void:
 	@warning_ignore("integer_division")
 	var points: int = f.convoi_route.size() / 2
 	for x in EvenementsMonde._villages(S):
-		if x.team_id == f.team_id or x.raid_cible >= 0:
+		if x.team_id == f.team_id or x.raid_cible >= 0 or Strategie.en_guerre(x) or Strategie.treve(S, x.id, int(f.convoi["de"])):
 			continue
 		var centre: Vector2 = Repaires._centre(S.castles[x.id])
 		var avant := Vector2(f.convoi_route[0], f.convoi_route[1])
@@ -866,6 +869,7 @@ static func tuer(S: GameSimulation, att: VendettaCharacter, def: VendettaCharact
 		return
 	if att != null and att.fief_id >= 0 and not S.fiefs[att.fief_id].repaire and S.fiefs[att.fief_id].team_id != f.team_id:
 		_recompenser(S, f, att.fief_id, "caravane_prise")
+		Strategie.en_vouloir(S, S.fiefs[int(f.convoi["de"])], att.fief_id, 1.0)
 	var it: int = S.tresor_creer(int(def.x + def.width / 2.0) - S.AFF_TRESOR_W / 2, int(def.y + def.height) - S.AFF_TRESOR_H)
 	S.treasures[it].set_ressource(f.convoi["r"], float(f.convoi["n"]))
 	S.treasures[it].set_argent(float(f.convoi["or"]))

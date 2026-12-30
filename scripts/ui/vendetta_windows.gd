@@ -59,6 +59,7 @@ const RES_SCROLL_DOWN_RECT := Rect2(294.0, 336.0, 12.0, 16.0)
 
 const BLD_EMPEROR_RECT := Rect2(258.0, 7.0, 24.0, 24.0)
 const BLD_PRIMES_RECT := Rect2(176.0, 7.0, 78.0, 24.0)       # castle: opens the bounty board
+const BLD_NATION_RECT := Rect2(94.0, 7.0, 78.0, 24.0)        # castle: what the nation wants (FenetreNation)
 const PRIME_Y: float = 46.0
 const PRIME_H: float = 104.0
 const BLD_REPAS_RECT := Rect2(18.0, 320.0, 138.0, 32.0)      # inn
@@ -125,6 +126,7 @@ var scroll_res: int = 0
 var scroll_castle_res: int = 0
 var scroll_craft: int = 0
 var primes_ouvertes: bool = false   # the castle window shows the bounty board
+var nation_ouverte: bool = false    # ... or the page of the nation
 var _craft_batiment: int = 0   # the building scroll_craft belongs to (instance id)
 var scroll_skills: int = 0
 var scroll_constructions: int = 0
@@ -818,10 +820,21 @@ func _click_win_building(lp: Vector2, btn: int, ctrl: bool, shift: bool, p: Vend
 				if gauche or droit:
 					ij.bouton_empereur()
 				return
+			if FenetreNation.possible(sim, p):
+				if BLD_NATION_RECT.has_point(lp):
+					if gauche:
+						nation_ouverte = not nation_ouverte
+						primes_ouvertes = false
+					return
+				if nation_ouverte and lp.y >= 38.0:
+					if gauche:
+						FenetreNation.clic(self, lp, p)
+					return
 			if _a_des_primes(p):
 				if BLD_PRIMES_RECT.has_point(lp):
 					if gauche:
 						primes_ouvertes = not primes_ouvertes
+						nation_ouverte = false
 					return
 				if primes_ouvertes and lp.y >= 38.0:
 					for k in range(sim.fiefs[p.fief_id].primes.size()):
@@ -1426,6 +1439,13 @@ func _hover_win_building(lp: Vector2, p: VendettaCharacter) -> String:
 					GameDB.tr_fen("BoutonDevenirEmpereurSuffixe", " (Entrée)"),
 					prefix, pr, GameDB.tr_ui("EtiquetteArgent", "argent"),
 				]
+			if FenetreNation.possible(sim, p):
+				if BLD_NATION_RECT.has_point(lp):
+					_bld_hover_part = "nation"
+					return "Your nation: its aim, its enemies, its council" if GameDB.lang_idx == 1 else "Votre nation : son but, ses ennemis, son conseil"
+				if nation_ouverte and lp.y >= 38.0:
+					FenetreNation.survol(self, lp, p)
+					return ""
 			if _a_des_primes(p):
 				if BLD_PRIMES_RECT.has_point(lp):
 					_bld_hover_part = "primes"
@@ -2011,7 +2031,9 @@ func _draw_win_building(canvas: CanvasItem, font: Font, wp: Vector2, p: Vendetta
 	var bd: Dictionary = GameDB.buildings[h.building_type] if h != null and h.building_type >= 0 and h.building_type < GameDB.buildings.size() else {}
 	var title: String = GameDB.tr_iface("TitreFenetreAchat", "Acheter") if is_trade else str(bd.get("name", ""))
 	if primes_ouvertes and _a_des_primes(p):
-		title = "Bounty board" if en else "Tableau de primes"
+		title = "Bounties" if en else "Primes"
+	elif nation_ouverte and FenetreNation.possible(sim, p):
+		title = "Nation"
 	var is_live_drag: bool = _live_drag_win_idx == 0
 
 	# 1. Outer dark-slate & gold frame with soft drop shadow
@@ -2022,7 +2044,7 @@ func _draw_win_building(canvas: CanvasItem, font: Font, wp: Vector2, p: Vendetta
 	var header_bg: Color = Color(0.10, 0.11, 0.17, 0.92) if (is_live_drag or _bld_hover_part == "header") else Color(0.06, 0.07, 0.11, 0.85)
 	_boite(canvas, Rect2(wp + Vector2(1.0, 1.0), Vector2(WIN_W - 2.0, 37.0)), header_bg, Color.TRANSPARENT, 5)
 	canvas.draw_line(wp + Vector2(8.0, 38.0), wp + Vector2(WIN_W - 8.0, 38.0), Color(ThemeFactory.COL_GOLD_DIM, 0.55), 1.0)
-	var title_max_w: float = (158.0 if _a_des_primes(p) else 238.0) if in_castle else (178.0 if (h != null and not h.built) else 264.0)
+	var title_max_w: float = (78.0 if FenetreNation.possible(sim, p) else 158.0 if _a_des_primes(p) else 238.0) if in_castle else (178.0 if (h != null and not h.built) else 264.0)
 	_texte_ombre(canvas, font, wp + Vector2(12.0, 24.0), title, HORIZONTAL_ALIGNMENT_LEFT, title_max_w, 13, ThemeFactory.COL_GOLD)
 	_draw_modern_close_btn(canvas, Rect2(wp + _btn_close_pos(0), Vector2(24.0, 24.0)), _bld_hover_part == "close")
 
@@ -2039,6 +2061,13 @@ func _draw_win_building(canvas: CanvasItem, font: Font, wp: Vector2, p: Vendetta
 			if _tex_action != null:
 				canvas.draw_texture_rect_region(_tex_action, Rect2(emp_r.position + Vector2(3.0, 3.0), Vector2(18.0, 18.0)), Rect2(10.0 * 24.0, 0.0 if (can_emp or f.emperor_id >= 0) else 24.0, 24.0, 24.0))
 
+			if FenetreNation.possible(sim, p):
+				_bouton(canvas, font, Rect2(wp + BLD_NATION_RECT.position, BLD_NATION_RECT.size), "Nation", FenetreNation.question(sim, p) or nation_ouverte, _bld_hover_part == "nation")
+				if nation_ouverte:
+					if _a_des_primes(p):
+						_bouton(canvas, font, Rect2(wp + BLD_PRIMES_RECT.position, BLD_PRIMES_RECT.size), "Bounties" if en else "Primes", false, _bld_hover_part == "primes")
+					FenetreNation.dessiner(self, canvas, font, wp, p)
+					return
 			if _a_des_primes(p):
 				var pretes: bool = f.primes.any(func(b: Dictionary) -> bool: return Primes.gagnee(p, b))
 				_bouton(canvas, font, Rect2(wp + BLD_PRIMES_RECT.position, BLD_PRIMES_RECT.size), "Bounties" if en else "Primes",

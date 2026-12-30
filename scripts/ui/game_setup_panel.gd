@@ -831,7 +831,11 @@ func _construire_cadre_fiefs() -> void:
 		if not _maj:
 			param.definir_equilibre(b)
 			_rafraichir())
-	_cadre_fiefs.add_child(_chk_equilibre)
+	var g3 := HBoxContainer.new()   # one row again
+	g3.add_theme_constant_override("separation", 24)
+	g3.add_child(_chk_equilibre)
+	_cadre_fiefs.add_child(g3)
+	_combo(g3, "intelligence", _t("EtiquetteMondeIntelligence", "Intelligence de l'IA :"), func(i: int) -> void: param.intelligence = i)
 	var entete := HBoxContainer.new()
 	_cadre_fiefs.add_child(entete)
 	for d in [["EtiquetteFiefsNumero", 30], ["EtiquetteFiefsNombreVillageois", 190], ["EtiquetteFiefsPeuples", 140], ["EtiquetteFiefsEquipes", 60]]:
@@ -1043,6 +1047,7 @@ func _rafraichir() -> void:
 	_remplir_combo(_combos["ressources_depart"], param.ressources_depart, param.ressource_depart)
 	_remplir_combo(_combos["vitesse_epoque"], param.vitesses_epoque, param.vitesse_epoque)
 	_remplir_combo(_combos["repaires"], param.choix_repaires, param.repaires)
+	_remplir_combo(_combos["intelligence"], param.choix_intelligence, param.intelligence)
 	_remplir_combo(_combos["difficulte"], param.difficultes, param.difficulte)
 	_remplir_combo(_combos["resurrection_nombre"], param.resurrections_nombre, param.resurrection_nombre)
 	_remplir_combo(_combos["resurrection_vitesse"], param.resurrections_vitesse, param.resurrection_vitesse)

@@ -39,6 +39,7 @@ var raid_effectif: int = 0           # how many left home
 var raid_x: int = 0                  # meeting point
 var raid_y: int = 0
 var raid_fin: int = 0                # duree_partie at which the phase ends
+var cerveau: Dictionary = {}         # not in VB: what this nation wants and remembers (Strategie)
 
 
 ## Init
@@ -262,7 +263,7 @@ func to_dict() -> Dictionary:
 		"repaire_chef": repaire_chef, "repaire_vaincu": repaire_vaincu, "repaire_retour": repaire_retour,
 		"raid_cible": raid_cible, "raid_phase": raid_phase, "raid_membres": raid_membres.duplicate(),
 		"raid_effectif": raid_effectif, "raid_x": raid_x, "raid_y": raid_y, "raid_fin": raid_fin, "primes": primes.duplicate(true),
-		"convoi": convoi.duplicate(true), "convoi_route": convoi_route.duplicate(),
+		"cerveau": cerveau.duplicate(true), "convoi": convoi.duplicate(true), "convoi_route": convoi_route.duplicate(),
 	}
 
 
@@ -300,6 +301,7 @@ func from_dict(d: Dictionary) -> void:
 	raid_fin = int(d.get("raid_fin", 0))
 	primes = Primes.lire(d.get("primes", []))
 	convoi = Caravanes.lire(d.get("convoi", {}))
+	cerveau = Strategie.lire(d.get("cerveau", {}))
 	convoi_route.clear()
 	for v in d.get("convoi_route", []):
 		convoi_route.append(int(v))

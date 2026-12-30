@@ -35,7 +35,7 @@ static func actualiser(S: GameSimulation) -> void:
 			continue
 		if f.raid_cible >= 0:
 			_suivre(S, f)
-		elif S.duree_partie > DEBUT * S.speed_hz and VB.rnd() < secondes / INTERVALLE:
+		elif S.duree_partie > DEBUT * S.speed_hz and not Strategie.en_guerre(f) and VB.rnd() < secondes / INTERVALLE:
 			envisager(S, f, exp((VB.rnd() * 2.0 - 1.0) * log(ERREUR_JUGEMENT)))
 
 
@@ -47,7 +47,7 @@ static func envisager(S: GameSimulation, f: Fief, jugement: float) -> bool:
 		return false
 	var dispo: Array[VendettaCharacter] = []
 	for p in S.characters:
-		if p.fief_id == f.id and _peut_partir(p):
+		if p.fief_id == f.id and _peut_partir(p) and not Strategie.membre(S, p):
 			dispo.append(p)
 	dispo.sort_custom(func(a: VendettaCharacter, b: VendettaCharacter) -> bool:
 		var fa: float = force([a])

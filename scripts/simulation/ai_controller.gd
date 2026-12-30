@@ -284,7 +284,7 @@ func comportement_ia_persos(i: int, simple: bool = false) -> void:
 		ia_equiper(i)
 		if p.get_ia_berserk() > 0:
 			pass
-		elif Raids.ia_membre(S, p) or Caravanes.ia_membre(S, p):
+		elif Tactique.ia(S, p) or Raids.ia_membre(S, p) or Caravanes.ia_membre(S, p) or Strategie.ia_membre(S, p):
 			pass
 		elif p.choose_ai or p.ia_par_defaut() != "":
 			if not Nuit.ia(S, p) and not Chasse.ia(S, p):
@@ -478,7 +478,7 @@ func ia_agressif(i: int) -> void:
 		var res: Array
 		if r < 0.05:
 			res = _ia_attaquer_chateau(i)
-			if res[0]:
+			if res[0] and Tactique.niveau(_S(), p) == 0:   # else a matter for expeditions
 				p.attaquer_chateau(res[1])
 		elif r < 0.1:
 			if p.is_summon:
@@ -490,11 +490,11 @@ func ia_agressif(i: int) -> void:
 			ia_deplacement_aleatoire(i)
 		elif r < 0.4:
 			res = _ia_attaquer_maison(i)
-			if res[0]:
+			if res[0] and Tactique.ose(_S(), p, Vector2(_h(res[1]).x, _h(res[1]).y)):
 				p.attaquer_maison(res[1])
 		else:
 			res = _ia_attaquer_perso(i)
-			if res[0]:
+			if res[0] and Tactique.ose(_S(), p, Vector2(_p(res[1]).x, _p(res[1]).y)):
 				p.attaquer_perso(res[1])
 
 
@@ -733,7 +733,7 @@ func _ia_attaquer_maison(n: int) -> Array:
 				distance_maison_ennemi[n] = VB.clng(DISTANCE_ADVERSAIRE_MIN)
 		var k: int = indice_maison_ennemi[n]
 		var h: VendettaBuilding = _h(k)
-		if distance_maison_ennemi[n] > _dist(me.x, me.y, h.x, h.y) and _p(k).team_id != me.team_id and h.is_visible():
+		if distance_maison_ennemi[n] > _dist(me.x, me.y, h.x, h.y) and _p(k).team_id != me.team_id and h.is_visible() and not Repaires.ignore(S, me, _p(k).fief_id):
 			return [true, k]
 		indice_maison_ennemi[n] += 1
 	return [false, -1]
@@ -1960,6 +1960,11 @@ func _ia2_etapes(i: int) -> void:
 					batiment_a_construire[i] = choisir_batiment(i, p.fief_id)
 				return
 			4:
+				ia_agressif(i)
+				ia_agressif(i)
+				ia_agressif(i)
+				return
+			5, 6 when Tactique.niveau(S, p) > 0:   # wars are for the whole nation (Strategie): it stands guard
 				ia_agressif(i)
 				ia_agressif(i)
 				ia_agressif(i)

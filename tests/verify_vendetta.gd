@@ -32,6 +32,8 @@ func _run_all() -> void:
 	_test_chasse()
 	_test_auberge()
 	_test_caravanes()
+	_test_tactique()
+	_test_strategie()
 	_test_nuit()
 	_test_saisons()
 	_test_mode_auto()
@@ -2718,7 +2720,9 @@ func _test_repaires() -> void:
 		_assert(sim.world.constructible(c.x, c.y, c.width, c.height), "%s stands on buildable ground" % f.name)
 		_assert(not Repaires._sur_route(sim.world, c.x, c.y, c.width, c.height), "%s is not on a road" % f.name)
 		for i in range(2):
-			_assert(Vector2(c.x, c.y).distance_to(Vector2(sim.castles[i].x, sim.castles[i].y)) >= 700.0, "%s is away from the kingdoms" % f.name)
+			# on an island, water keeps it apart: it may be nearer (Iles.place_repaire)
+			var mini_: float = 700.0 * 0.7 - 60.0 if Iles.sur(sim.world, Repaires._centre(c)) else 700.0
+			_assert(Vector2(c.x, c.y).distance_to(Vector2(sim.castles[i].x, sim.castles[i].y)) >= mini_, "%s is away from the kingdoms" % f.name)
 		_assert(f.repaire_chef >= 0 and sim.characters[f.repaire_chef].fief_id == f.id, "%s has its boss" % f.name)
 	print("  ", l.map(func(f: Fief) -> String: return "%s, %s" % [f.name, sim.characters[f.repaire_chef].name]))
 	_assert(GameDB.names_m.size() > 10 and GameDB.names_f.size() > 10, "The lists of names are read (%d, %d)" % [GameDB.names_m.size(), GameDB.names_f.size()])
@@ -6023,6 +6027,191 @@ func _test_scenes_instantiation() -> void:
 		gw_inst.queue_free()
 		VendettaAudio.stop_music()
 		await get_tree().create_timer(0.1).timeout
+
+
+## People of the kingdom f that can be put anywhere, in good health
+func _soldats_essai(sim: GameSimulation, f: int, n: int, v: Vector2) -> Array:
+	var l: Array = sim.characters.filter(func(p: VendettaCharacter) -> bool: return p.fief_id == f and not p.is_summon and p.joueur == 0).slice(0, n)
+	for k in range(l.size()):
+		l[k].is_ai = true
+		l[k].in_own_house = false
+		l[k].in_own_castle = false
+		l[k].set_visible(true)
+		l[k].x = v.x + k * 12.0
+		l[k].y = v.y
+		l[k].dir_x = int(l[k].x)
+		l[k].dir_y = int(l[k].y)
+		l[k].action = 0
+		l[k].hp = l[k].get_max_vie()
+	return l
+
+
+func _test_tactique() -> void:
+	print("[5a16] The computer's people fight with their heads...")
+	var essai: Array = _monde_essai()
+	var sim: GameSimulation = essai[0]
+	for f in sim.fiefs:
+		if not f.repaire:
+			Strategie.preparer(sim, f)
+	_assert(Strategie.niveau(sim, sim.fiefs[0]) == 1, "Nations think, unless told otherwise")
+	for p in sim.characters:   # nobody else about
+		p.x = -9000.0 - p.id * 700.0
+		p.y = -9000.0
+	var centre: Vector2 = Repaires._centre(sim.castles[1]) + Vector2(260.0, 60.0)
+	var bons: Array = _soldats_essai(sim, 1, 1, centre)
+	var forts: Array = _soldats_essai(sim, 0, 5, centre + Vector2(60.0, 0.0))
+	var seul: VendettaCharacter = bons[0]
+	for q: VendettaCharacter in forts:
+		q.attaquer_perso(seul.id)
+	seul.attaquer_perso(forts[0].id)
+	Tactique._observer(sim)
+	_assert(Tactique.rapport(sim, seul, centre) < Tactique.PERDU and Tactique.rapport(sim, forts[0], centre) > 2.0, "One against five: they know who is stronger")
+	Tactique.actualiser(sim)
+	_assert(not Tactique.fuit(sim, seul), "Untouched, it stands")
+	seul.hp = seul.get_max_vie() * 0.5
+	Tactique.actualiser(sim)
+	_assert(Tactique.fuit(sim, seul) and seul.action in [101, 202, 1], "Wounded and alone, it runs home (action %d)" % seul.action)
+	_assert(Tactique.ia(sim, seul), "...and does not go back to work")
+	_assert(not Tactique.ose(sim, seul, centre), "...nor picks another fight")
+	sim.duree_partie += int(Tactique.DUREE_FUITE * sim.speed_hz) + 1
+	seul.arreter()
+	for q: VendettaCharacter in forts:
+		q.arreter()
+	Tactique.actualiser(sim)
+	_assert(not Tactique.fuit(sim, seul), "It gets over it")
+	# together on the wounded one
+	var proies: Array = _soldats_essai(sim, 1, 2, centre)
+	proies[1].x = proies[0].x
+	proies[1].y = proies[0].y + 10.0
+	for q: VendettaCharacter in forts:
+		q.x = centre.x + 60.0
+		q.y = centre.y
+		q.hp = q.get_max_vie()
+		q.attaquer_perso(proies[0].id)
+	for q: VendettaCharacter in proies:
+		q.max_hp = 400
+		q.ajuster_bonus()
+		q.hp = q.get_max_vie()
+		q.attaquer_perso(forts[0].id)
+	proies[1].hp = 20.0
+	proies[1].defense = 0.0
+	Tactique._observer(sim)
+	Tactique._combattre(sim, forts[1])
+	_assert(forts[1].target_char_id == proies[1].id, "They finish off the wounded first")
+	# the neighbours help
+	for p in sim.characters:
+		p.action = 0
+		p.x = -9000.0 - p.id * 700.0
+	var gens: Array = _soldats_essai(sim, 0, 6, Repaires._centre(sim.castles[0]) + Vector2(300.0, 0.0))
+	var intrus: VendettaCharacter = _soldats_essai(sim, 1, 1, Vector2(gens[0].x + 40.0, gens[0].y))[0]
+	intrus.attaquer_perso(gens[0].id)
+	Tactique.actualiser(sim)
+	var aides: Array = gens.filter(func(p: VendettaCharacter) -> bool: return p.action == 300 and p.target_char_id == intrus.id)
+	_assert(aides.size() >= 1 and Raids.force(aides) >= Raids.force([intrus]), "Somebody attacked: the neighbours come (%d)" % aides.size())
+	for p: VendettaCharacter in gens:
+		p.arreter()
+		p.action = 0
+	sim.fiefs[0].cerveau["niv"] = 0
+	Tactique.actualiser(sim)
+	_assert(gens.all(func(p: VendettaCharacter) -> bool: return p.action == 0), "With the classic AI nothing changes")
+	_fin_monde_essai(essai[1])
+
+
+func _test_strategie() -> void:
+	print("[5a17] What the nations want...")
+	var essai: Array = _monde_essai()
+	var sim: GameSimulation = essai[0]
+	var a: Fief = sim.fiefs[0]
+	var b: Fief = sim.fiefs[1]
+	Strategie.preparer(sim, a)
+	Strategie.preparer(sim, b)
+	_assert(Strategie.CARACTERES.has(a.cerveau["car"]) and int(a.cerveau["cd"]) >= Strategie._ticks(sim, Strategie.DEBUT_GUERRE), "A character, and peace at first")
+	# grudges and truces
+	Strategie.en_vouloir(sim, a, 1, 2.0)
+	_assert(is_equal_approx(Strategie.rancune(a, 1), 2.0) and Strategie.rancune(b, 0) == 0.0, "It remembers who wronged it")
+	Strategie.conclure(sim, a, b)
+	_assert(Strategie.treve(sim, 0, 1) and Strategie.treve(sim, 1, 0) and Strategie.rancune(a, 1) < 2.0, "A truce, on both sides")
+	var pa: VendettaCharacter = _soldats_essai(sim, 0, 1, Repaires._centre(sim.castles[1]))[0]
+	_assert(Repaires.ignore(sim, pa, 1), "Nobody looks for a fight during a truce")
+	_assert(Strategie.choisir_cible(sim, a).is_empty(), "...and no war either")
+	var copie := Fief.new()
+	copie.from_dict(JSON.parse_string(JSON.stringify(a.to_dict())))
+	_assert(JSON.stringify(copie.cerveau) == JSON.stringify(a.cerveau) and copie.cerveau["tr"]["1"] is int, "Saved with the fief")
+	copie.from_dict({"id": 0})
+	_assert(copie.cerveau.is_empty() and Strategie.niveau(sim, copie) == 1, "An older save loads")
+	var heros: VendettaCharacter = sim.characters[sim.nopersos[0]]
+	heros.is_ai = false
+	heros.action = 301
+	Strategie._griefs(sim, b, [heros])
+	_assert(not Strategie.treve(sim, 0, 1) and Strategie.rancune(b, 0) >= 2.0, "A player who attacks breaks it")
+	heros.action = 0
+	# an expedition
+	for p in sim.characters:
+		if p.fief_id == 0 and p != heros:
+			p.is_ai = true
+			p.alive = true
+			p.hp = p.get_max_vie()
+			p.action = 0
+	_assert(Strategie.partir(sim, a, b, Strategie.PILLER) or a.cerveau["mem"].is_empty(), "Too few people for a small part of them")
+	Strategie._finir(sim, a)
+	_assert(Strategie.partir(sim, a, b, Strategie.CONQUERIR), "An expedition leaves")
+	var c: Dictionary = a.cerveau
+	_assert(c["mem"].size() >= Strategie.MEMBRES_MIN and not c["mem"].has(heros.id) and Strategie.en_guerre(a), "...without the player (%d people)" % c["mem"].size())
+	var soldat: VendettaCharacter = sim.characters[c["mem"][0]]
+	_assert(Strategie.ia_membre(sim, soldat) and Raids._peut_partir(soldat) and Caravanes._volontaires(sim, a, 1.0, 1, 99, Vector2.ZERO).all(func(i: int) -> bool: return not c["mem"].has(i)), "They serve nobody else meanwhile")
+	Strategie.mener(sim)
+	_assert(soldat.action == 1, "They walk to the meeting point")
+	for etape in range(80):
+		for i: int in c["mem"]:
+			var v: Vector2 = Strategie._point(c)
+			sim.characters[i].x = v.x
+			sim.characters[i].y = v.y
+		Strategie._suivre(sim, a)
+		if int(c["ph"]) == 2:
+			break
+	_assert(int(c["ph"]) == 2, "Together all along the road, up to the assault")
+	Strategie.mener(sim)
+	_assert(c["mem"].any(func(i: int) -> bool: return sim.characters[i].is_in_combat()), "They attack")
+	b.gold = 100.0
+	a.gold = 0.0
+	sim.castles[1].set_vie(0.0)
+	Strategie._suivre(sim, a)
+	_assert(is_equal_approx(a.gold, 50.0) and is_equal_approx(b.gold, 50.0) and int(c["ph"]) == 3, "The castle falls: half of its gold changes hands, none is made")
+	Strategie._finir(sim, a)
+	_assert(not Strategie.en_guerre(a) and not Strategie.membre(sim, soldat), "Then everybody goes back to work")
+	sim.castles[1].set_vie(500.0)
+	# a human emperor
+	a.emperor_id = heros.id
+	heros.in_own_castle = true
+	c["prop"] = 1
+	c["pg"] = Strategie.CONQUERIR
+	c["dem"] = 1
+	_assert(FenetreNation.possible(sim, heros) and FenetreNation.question(sim, heros), "The castle asks the emperor")
+	sim.cmd_perso_conseil(heros.id, true)
+	sim.lire_commandes()
+	_assert(Strategie.treve(sim, 0, 1) and int(c["dem"]) < 0, "They accept the truce")
+	sim.cmd_perso_conseil(heros.id, false)
+	sim.lire_commandes()
+	_assert(int(c["prop"]) < 0 and not Strategie.en_guerre(a), "...and refuse the war")
+	_assert(not Strategie.repondre(sim, soldat, true), "Nobody else answers for them")
+	for cle in Strategie.TEXTES:
+		_assert(EvenementsMonde.textes({"cle": cle, "nom": "Zork"})[1].contains("Zork"), "The announcement %s names the nation" % cle)
+	# trades
+	a.emperor_id = -1
+	for r in range(GameDB.resources.size()):
+		a.set_ressource(r, 0.0)
+	c["cdm"] = 0
+	Strategie._lire_metiers()
+	var gens: Array = Strategie._des_villageois(sim, a)
+	for p: VendettaCharacter in gens:
+		p.ai_file = "Bucheron.ia"
+	Strategie._repartir_metiers(sim, a)
+	var nouveaux: Array = gens.filter(func(p: VendettaCharacter) -> bool: return p.ai_file != "Bucheron.ia")
+	_assert(nouveaux.size() == 1 and nouveaux[0].ai_file in Strategie.NOURRICIERS and nouveaux[0].ai_number >= 0, "Nothing to eat: one villager changes trade")
+	Strategie._repartir_metiers(sim, a)
+	_assert(gens.filter(func(p: VendettaCharacter) -> bool: return p.ai_file != "Bucheron.ia").size() == 1, "...one at a time")
+	_assert(not gens.has(heros), "Never the player's hero")
+	_fin_monde_essai(essai[1])
 
 
 func wr_comp_test(gw: Node) -> AppearanceComposer:

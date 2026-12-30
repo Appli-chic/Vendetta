@@ -413,6 +413,8 @@ static func _ronde(S: GameSimulation, c: VendettaBuilding, p: VendettaCharacter)
 static func ignore(S: GameSimulation, p: VendettaCharacter, fief_cible: int) -> bool:
 	if p.is_ai and p.is_summon and fief_cible >= 0 and fief_cible < S.fiefs.size() and (S.fiefs[fief_cible].ile >= 0 or S.fiefs[fief_cible].animaux >= 0):
 		return not Iles.combattant(S, p)   # a computer mage's creatures neither
+	if p.is_ai and fief_cible >= 0 and Strategie.treve(S, p.fief_id, fief_cible):
+		return true
 	return p.is_ai and not p.is_summon and fief_cible >= 0 and fief_cible < S.fiefs.size() \
 		and S.fiefs[fief_cible].repaire and (not S.fiefs[fief_cible].horde or EvenementsMonde.en_cours(S) == EvenementsMonde.KRAKEN)
 

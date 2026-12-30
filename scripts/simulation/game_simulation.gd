@@ -147,6 +147,7 @@ const C_PRIME: int = 93
 const C_MARCHE_VENDRE: int = 94
 const C_MARCHE_ACHETER: int = 95
 const C_MARCHE_OBJET: int = 96
+const C_CONSEIL: int = 97
 
 # ------------------------------------------------------------ static configuration
 static var _cfg_loaded: bool = false
@@ -274,6 +275,7 @@ var rule_pathfinding: int:
 
 ## Not in VB: the world events' state (EvenementsMonde), {}: none in this game
 var evenement: Dictionary = {}
+var tactique: Dictionary = {}     # Tactique: the fights of the moment, never saved
 ## Traps lying on the ground (Sorts), of every side
 var pieges: Array = []
 ## Meteors and stars on their way down (Sorts)
@@ -822,6 +824,7 @@ func _executer_commande(i: int) -> bool:
 		C_MARCHE_VENDRE: MarcheNeutre.vendre(self, p, _n(v1))
 		C_MARCHE_ACHETER: MarcheNeutre.acheter(self, p, _n(v1), _f(v2))
 		C_MARCHE_OBJET: MarcheNeutre.acheter_objet(self, p, _n(v1))
+		C_CONSEIL: Strategie.repondre(self, p, bool(v1))
 	return true
 
 
@@ -841,6 +844,7 @@ func cmd_perso_prendre_cuir(i: int, maison: int, q: float) -> void: ajouter_comm
 func cmd_perso_marche_vendre(i: int, ressource: int) -> void: ajouter_commande(C_MARCHE_VENDRE, i, ressource)
 func cmd_perso_marche_acheter(i: int, ressource: int, quantite: float) -> void: ajouter_commande(C_MARCHE_ACHETER, i, ressource, quantite)
 func cmd_perso_marche_objet(i: int, place: int) -> void: ajouter_commande(C_MARCHE_OBJET, i, place)
+func cmd_perso_conseil(i: int, oui: bool) -> void: ajouter_commande(C_CONSEIL, i, oui)
 func cmd_perso_encaisser_prime(i: int, place: int) -> void: ajouter_commande(C_PRIME, i, place)
 func cmd_perso_aller_donner(i: int, cible: int) -> void: ajouter_commande(C_ALLER_DONNER, i, cible)
 func cmd_perso_aller_vendre(i: int, fief: int, marche: bool) -> void: ajouter_commande(C_ALLER_VENDRE, i, fief, marche)
@@ -976,6 +980,9 @@ func step_tick() -> void:
 		actions_tresors()
 		Repaires.actualiser(self)
 		Raids.actualiser(self)
+		Tactique.actualiser(self)
+		Strategie.actualiser(self)
+		Strategie.mener(self)
 		EvenementsMonde.actualiser(self)
 		Saisons.actualiser(self)
 	capacities.gestion_utilisation_speciale()
@@ -1837,6 +1844,7 @@ func setup_custom_world(cfg: Node) -> void:
 	_moteur_init()
 	Repaires.preparer(self)
 	EvenementsMonde.preparer(self)
+	evenement["ia"] = clampi(int(_cfg(cfg, "intelligence", 1)), 0, Strategie.NIVEAUX - 1)
 	Iles.deposer_tresors(self)
 	evenement["peche"] = 1
 
