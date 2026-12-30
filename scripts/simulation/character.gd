@@ -1187,7 +1187,7 @@ func _recuperer(k: int, gain_key: String) -> void:
 ## Deplacement1
 func deplacement1(perso_cible: VendettaCharacter, maison_cible: VendettaBuilding, chateau_cible: VendettaBuilding) -> void:
 	calculer_vitalite()
-	if is_in_combat() or action == 205:
+	if action == 205 or (action >= 300 and action < 400):
 		match action:
 			205:
 				if (perso_cible.is_visible() or perso_cible.in_own_house) and perso_cible.is_alive():
@@ -1247,13 +1247,13 @@ func _overlap_range(ox: float, oy: float, ow: float, oh: float, pa: float) -> bo
 
 ## Deplacement2
 func deplacement2(perso_cible: VendettaCharacter, maison_cible: VendettaBuilding, chateau_cible: VendettaBuilding) -> void:
-	var S = VB.sim
-	var pa: float = get_portee_attaque()
-	var in_range: bool = (action == 205 and _overlap_range(perso_cible.x, perso_cible.y, perso_cible.width, perso_cible.height, 0.0)) \
+	var S: GameSimulation = VB.sim
+	var pa: float = bonus_attack_range
+	var in_range: bool = action >= 205 and ((action == 205 and _overlap_range(perso_cible.x, perso_cible.y, perso_cible.width, perso_cible.height, 0.0)) \
 		or (action == 300 and _overlap_range(perso_cible.x, perso_cible.y, perso_cible.width, perso_cible.height, pa)) \
 		or (action == 301 and _overlap_range(maison_cible.x, maison_cible.y, maison_cible.width, maison_cible.height, pa)) \
 		or (action == 302 and _overlap_range(chateau_cible.x, chateau_cible.y, chateau_cible.width, chateau_cible.height, pa)) \
-		or action == 303
+		or action == 303)
 	if in_range:
 		if action == 205 and Faune.est(S, perso_cible):   # (not in VB) meat for a wolf
 			Faune.apprivoiser(S, self, perso_cible)
@@ -1364,8 +1364,8 @@ func deplacement3(maison_cible: VendettaBuilding) -> void:
 		calculer_longueur_pas()
 		var de_x: float = x
 		var de_y: float = y
-		var avance: bool = marcher3()
-		if Mer.est_kraken(VB.sim, self):
+		var avance: bool = moving and marcher3()
+		if fief_id >= 0 and fief_id < VB.sim.fiefs.size() and VB.sim.fiefs[fief_id].horde and Mer.est_kraken(VB.sim, self):
 			Mer.retenir(VB.sim, self, de_x, de_y)
 		if avance:
 			if is_projectile:
@@ -1381,13 +1381,10 @@ func deplacement3(maison_cible: VendettaBuilding) -> void:
 		else:
 			if is_projectile and is_alive():
 				set_vivant(false)
-			if get_volant():
-				facing = 3
-			else:
-				facing = 0
+			facing = 3 if bonus_flying else 0
 			dir_x = int(x)
 			dir_y = int(y)
-			decelerer()
+			step_len_tmp = 0   # decelerer
 			if action % 2 == 1 and action < 100:
 				action -= 1
 			if action == 100:
@@ -1409,9 +1406,11 @@ func changer_pas() -> void:
 
 ## Travailler
 func travailler(ressource_cible: ResourceNode, maison_cible: VendettaBuilding, chateau_cible: VendettaBuilding, fief: Fief) -> void:
-	var S = VB.sim
-	var own_castle: VendettaBuilding = _castle(fief_id)
-	if is_alive():
+	var S: GameSimulation = VB.sim
+	if moving:
+		return   # everything below is for who stands
+	var own_castle: VendettaBuilding = S.castles[fief_id] if fief_id >= 0 and fief_id < S.castles.size() else null
+	if hp > 0.0:
 		if not moving:
 			match action:
 				0:
@@ -1601,7 +1600,7 @@ func marcher3() -> bool:
 ## for thousands of steps in one tick: the loops work on locals and packed
 ## arrays, with the arithmetic (and so the paths) of the VB code
 func calculer_chemin() -> void:
-	var S = VB.sim
+	var S: GameSimulation = VB.sim
 	var W: WorldMap = S.world
 	var cx := PackedInt32Array()  # CheminX / CheminY
 	var cy := PackedInt32Array()
@@ -1627,6 +1626,13 @@ func calculer_chemin() -> void:
 		var temp_x: int = 0
 		var temp_y: int = 0
 		var temp_pi: int = -1    # direction of the previous step
+		W.preparer_vitesses()
+		var coefs: PackedFloat64Array = W.coefs
+		var colonnes: PackedInt32Array = W.colonnes
+		var rangees: PackedInt32Array = W.rangees
+		var l: int = colonnes.size()
+		var h: int = rangees.size()
+		var etapes: int = 0
 		while (absi(temp_x - but_x) > pas or absi(temp_y - but_y) > pas) and cx.size() < nb_max:
 			var dx: int = ici_x - but_x
 			var dy: int = ici_y - but_y
@@ -1638,7 +1644,8 @@ func calculer_chemin() -> void:
 				var vy: int = ici_y + dirs_y[i]
 				dx = vx - but_x
 				dy = vy - but_y
-				var coef: float = W.coef_vitesse_simple(vx, vy + decal_y)
+				var vb: int = vy + decal_y
+				var coef: float = coefs[colonnes[vx] + rangees[vb]] if vx >= 0 and vb >= 0 and vx < l and vb < h else W.coef_vitesse_simple(vx, vb)
 				if lac > 0 and coef < Barques.COEF and W.barques().lac_ici(vx, vy + decal_y) == lac:
 					coef = Barques.COEF
 				var tv: float = pas / coef + (sqrt(float(dx * dx + dy * dy)) - l1)
@@ -1662,7 +1669,8 @@ func calculer_chemin() -> void:
 					temp_pi = temp_ri
 			ici_x = temp_x
 			ici_y = temp_y
-			S.etapes_chemin_restantes -= 1
+			etapes += 1
+		S.etapes_chemin_restantes -= etapes
 	else:
 		path_complete = true
 	if cx.is_empty():
@@ -1693,6 +1701,12 @@ func _chemin_supprimer_etapes_superflues(W: WorldMap, cx: PackedInt32Array, cy: 
 	var decal_y: int = height - W.tile_h
 	var pas: int = base_step
 	var l2: int = pas * pas
+	W.preparer_vitesses()
+	var coefs: PackedFloat64Array = W.coefs
+	var colonnes: PackedInt32Array = W.colonnes
+	var rangees: PackedInt32Array = W.rangees
+	var lm: int = colonnes.size()
+	var hm: int = rangees.size()
 	var upper: int = cx.size() - 1  # evaluated once, like a VB For
 	var i: int = 2
 	while i <= upper:
@@ -1720,7 +1734,8 @@ func _chemin_supprimer_etapes_superflues(W: WorldMap, cx: PackedInt32Array, cy: 
 					tx += 1
 				if ry > 0.5 or (ry == 0.5 and ty & 1):
 					ty += 1
-				if W.coef_vitesse_simple(tx, ty + decal_y) != t1:
+				var tb: int = ty + decal_y
+				if (coefs[colonnes[tx] + rangees[tb]] if tx >= 0 and tb >= 0 and tx < lm and tb < hm else W.coef_vitesse_simple(tx, tb)) != t1:
 					supprimer = false
 					break
 			# No progress (LongueurPas 0: a unit that cannot walk): every further
@@ -1920,7 +1935,10 @@ func _arr_f(a, i: int) -> float:
 
 ## RecuperationRapide (every tick)
 func recuperation_rapide() -> void:
-	if is_alive():
+	if attack >= bonus_max_attack and defense >= bonus_max_defense and attack_cooldown <= 0:
+		if hp > 0.0:
+			en_recharge = false   # rested: nearly everybody, every tick
+	elif is_alive():
 		var nourri: float = Peche.coef_recharge(VB.sim, self) if nourri_fin > 0 else 1.0
 		if get_attaque() < get_max_attaque():
 			set_attaque(get_attaque() + VitesseRecuperationAttaque * nourri * vitality * bonus_max_attack / maxf(1.0, max_attack))
@@ -3221,13 +3239,15 @@ func get_ia_berserk() -> int:
 func calculer_vitalite() -> void:
 	if is_alive():
 		vitality = bonus_vitality
-		for r in [hp / get_max_vie(), energy / get_max_energie(), morale / get_max_moral()]:
-			if r < 0.1:
-				vitality -= 0.45
-			elif r < 0.25:
-				vitality -= 0.25
-			elif r < 0.5:
-				vitality -= 0.125
+		var r: float = hp / bonus_max_hp
+		if r < 0.5:
+			vitality -= 0.45 if r < 0.1 else (0.25 if r < 0.25 else 0.125)
+		r = energy / bonus_max_energy
+		if r < 0.5:
+			vitality -= 0.45 if r < 0.1 else (0.25 if r < 0.25 else 0.125)
+		r = morale / bonus_max_morale
+		if r < 0.5:
+			vitality -= 0.45 if r < 0.1 else (0.25 if r < 0.25 else 0.125)
 		if vitality < 0.1:
 			vitality = 0.1
 	else:
@@ -3263,7 +3283,7 @@ func set_duree_immobilisation(v: float) -> void:
 
 ## (not in VB) The lake where this character goes by boat, 0: none
 func _lac_barque() -> int:
-	var S = VB.sim
+	var S: GameSimulation = VB.sim
 	if id < 0 or id >= S.houses.size() or not Peche.est_pecherie(S.houses[id].building_type):
 		return 0   # nearly everybody
 	return S.world.barques().lac_de(S, self)
@@ -3271,19 +3291,21 @@ func _lac_barque() -> int:
 
 ## Calculer_Longueur_Pas
 func calculer_longueur_pas() -> void:
-	if is_alive():
-		step_len = VB.vint(bonus_move * vitality)
-		if not get_volant():
-			var W: WorldMap = VB.sim.world
+	if hp > 0.0:
+		step_len = floori(bonus_move * vitality)
+		if not bonus_flying:
+			var S: GameSimulation = VB.sim
+			var W: WorldMap = S.world
 			var coef: float = 0.0
-			var lac: int = _lac_barque()
+			# a fisherman's boat: nearly nobody, not worth a call for the others
+			var lac: int = _lac_barque() if id >= 0 and id < S.houses.size() and S.houses[id].building_type == S.type_pecherie else 0
 			if lac > 0 and W.barques().lac_ici(int(x), int(y) + height - W.tile_h) == lac:
 				coef = Barques.COEF   # and stays dry
-			elif Mer.est_kraken(VB.sim, self):
+			elif fief_id >= 0 and fief_id < S.fiefs.size() and S.fiefs[fief_id].horde and Mer.est_kraken(S, self):
 				coef = Mer.VITESSE
 			else:
 				coef = W.coef_vitesse(self, int(x), int(y) + height - W.tile_h)
-			step_len = VB.vint(step_len * coef)
+			step_len = floori(step_len * coef)
 		if step_len < 1 and bonus_move != 0:
 			step_len = 1
 		elif step_len > max_step_len:
@@ -3310,7 +3332,7 @@ func set_visible(v: bool) -> void:
 
 
 func is_attackable() -> bool:
-	return is_alive() and is_visible() and not unattackable
+	return hp > 0.0 and not (in_own_house or in_other_house or in_own_castle or in_other_castle or unattackable)
 
 
 func is_alive() -> bool:
@@ -4301,6 +4323,210 @@ func from_dict(d: Dictionary) -> void:
 	var keep_hp: float = hp
 	actualiser_bonus()
 	hp = keep_hp
+
+
+# ================================================================= network
+# What the host sends of a character is its to_dict, but building the 180 keys of
+# everybody each tick only to find what moved is slow: the same fields are read
+# here as plain arrays, compared in one go with those of the previous tick, and
+# only what differs is written out. _test_reseau checks that no key is missing.
+const _CLES_VIVES: Array[String] = [
+	"x", "y", "dir_x", "dir_y", "facing", "moving", "walk_step", "step_len_tmp", "action", "hp", "energy", "magic",
+	"morale", "attack", "defense", "hp_regen_pool", "energy_regen_pool", "magic_regen_pool", "morale_regen_pool",
+	"attack_cooldown", "stun_ticks", "craft_progress", "gold", "target_house_id", "target_char_id",
+	"target_resource_id", "target_treasure_id", "target_castle_id", "in_own_house", "in_other_house", "in_own_castle",
+	"in_other_castle", "current_resource", "current_service", "resurrection_timer", "xp_hp", "xp_lvl_hp", "xp_next_hp",
+	"xp_energy", "xp_lvl_energy", "xp_next_energy", "xp_magic", "xp_lvl_magic", "xp_next_magic", "xp_morale",
+	"xp_lvl_morale", "xp_next_morale", "xp_attack", "xp_lvl_attack", "xp_next_attack", "xp_defense", "xp_lvl_defense",
+	"xp_next_defense",
+]
+
+
+func _valeurs_vives() -> Array:
+	return [
+		x, y, dir_x, dir_y, facing, moving, walk_step, step_len_tmp, action, hp, energy, magic, morale, attack, defense,
+		hp_regen_pool, energy_regen_pool, magic_regen_pool, morale_regen_pool, attack_cooldown, stun_ticks, craft_progress,
+		gold, target_house_id, target_char_id, target_resource_id, target_treasure_id, target_castle_id, in_own_house,
+		in_other_house, in_own_castle, in_other_castle, current_resource, current_service, resurrection_timer, xp_hp,
+		xp_lvl_hp, xp_next_hp, xp_energy, xp_lvl_energy, xp_next_energy, xp_magic, xp_lvl_magic, xp_next_magic, xp_morale,
+		xp_lvl_morale, xp_next_morale, xp_attack, xp_lvl_attack, xp_next_attack, xp_defense, xp_lvl_defense,
+		xp_next_defense,
+	]
+
+
+const _CLES_STABLES: Array[String] = [
+	"id", "spawn_gen", "fief_id", "team_id", "joueur", "is_player", "control_player", "is_ai", "choose_ai", "ai_file",
+	"master_id", "incommandable", "master_offset_x", "master_offset_y", "emperor", "soldiers_count", "craft_idx",
+	"nourri_fin", "repas_fin", "compagnon", "force_sort", "entrave_fin", "envol_debut", "envol_fin", "attitude",
+	"formation", "resurrection_lives", "resurrection_speed", "is_projectile", "projectile_target_type",
+	"target_ground_x", "target_ground_y", "projectiles_in_flight", "kamikaze", "trample", "unattackable",
+	"auto_service", "equip_level", "berserk", "ai_pacific", "ai_reckless", "ai_protector", "ai_egoist", "ai_eat",
+	"speech_enabled", "gain_experience", "base_step", "name", "race_idx", "female", "race_sprite_file",
+	"appearance_idx", "choose_appearance", "appearance_chosen", "max_hp", "max_energy", "max_magic", "max_morale",
+	"max_attack", "max_defense", "lvl_hp", "lvl_energy", "lvl_magic", "lvl_morale", "lvl_attack", "lvl_defense",
+	"kills_chars", "kills_buildings", "kills_castles", "deaths",
+]
+
+
+func _valeurs_stables() -> Array:
+	return [
+		id, spawn_gen, fief_id, team_id, joueur, is_player, control_player, is_ai, choose_ai, ai_file, master_id,
+		incommandable, master_offset_x, master_offset_y, emperor, soldiers_count, craft_idx, nourri_fin, repas_fin,
+		compagnon, force_sort, entrave_fin, envol_debut, envol_fin, attitude, formation, resurrection_lives,
+		resurrection_speed, is_projectile, projectile_target_type, target_ground_x, target_ground_y, projectiles_in_flight,
+		kamikaze, trample, unattackable, auto_service, equip_level, berserk, ai_pacific, ai_reckless, ai_protector,
+		ai_egoist, ai_eat, speech_enabled, gain_experience, base_step, name, race_idx, female, race_sprite_file,
+		appearance_idx, choose_appearance, appearance_chosen, max_hp, max_energy, max_magic, max_morale, max_attack,
+		max_defense, lvl_hp, lvl_energy, lvl_magic, lvl_morale, lvl_attack, lvl_defense, kills_chars, kills_buildings,
+		kills_castles, deaths,
+	]
+
+
+# held by reference: the copy to compare with is made when one changes
+const _CLES_LISTES: Array[String] = [
+	"special_skills", "lvl_special_skills", "xp_special_skills", "xp_lvl_special_skills", "xp_next_special_skills",
+	"max_resources_arr", "resource_skills", "xp_resource_skills", "xp_lvl_resource_skills", "xp_next_resource_skills",
+	"service_skills", "lvl_service_skills", "xp_service_skills", "xp_lvl_service_skills", "xp_next_service_skills",
+	"object_skills", "lvl_object_skills", "xp_object_skills", "xp_lvl_object_skills", "xp_next_object_skills",
+	"resources", "appearance_files", "inventory", "obj_hotkeys", "bestiary", "auto_restore", "auto_restore_thresholds",
+	"temp_effects", "cooldowns", "equipped", "equipped_count",
+]
+
+
+func _valeurs_listes() -> Array:
+	return [
+		special_skills, lvl_special_skills, xp_special_skills, xp_lvl_special_skills, xp_next_special_skills,
+		max_resources_arr, resource_skills, xp_resource_skills, xp_lvl_resource_skills, xp_next_resource_skills,
+		service_skills, lvl_service_skills, xp_service_skills, xp_lvl_service_skills, xp_next_service_skills, object_skills,
+		lvl_object_skills, xp_object_skills, xp_lvl_object_skills, xp_next_object_skills, resources, appearance_files,
+		inventory, obj_hotkeys, bestiary, auto_restore, auto_restore_thresholds, temp_effects, cooldowns, equipped,
+		equipped_count,
+	]
+
+
+# seen by the players, but not part of a save: what the cursor holds, the words said
+const _CLES_RESEAU: Array[String] = [
+	"selected_gold", "selected_obj_idx", "selected_res_flag", "speech_text", "selected_resources", "step_len",
+]
+
+
+func _valeurs_reseau() -> Array:
+	return [
+		selected_gold, selected_obj_idx, selected_res_flag, speech_text, selected_resources, step_len,
+	]
+
+
+## What a new `etat` holds, for `changements`
+func etat_reseau() -> Array:
+	return [_valeurs_vives(), _valeurs_stables(), _valeurs_listes().duplicate(true), _valeurs_reseau().duplicate(true)]
+
+
+func vu_reseau() -> Dictionary:
+	var d: Dictionary = {}
+	var v: Array = _valeurs_reseau()
+	for i in range(v.size()):
+		d[_CLES_RESEAU[i]] = v[i].duplicate() if v[i] is Dictionary else v[i]
+	return d
+
+
+## The keys of to_dict (and of _CLES_RESEAU) that changed since `etat`, which is brought up to date
+func changements(etat: Array) -> Dictionary:
+	var ch: Dictionary = {}
+	var v: Array = _valeurs_vives()
+	if v != etat[0]:
+		_differences(etat[0], v, _CLES_VIVES, ch)
+		etat[0] = v
+	v = _valeurs_stables()
+	if v != etat[1]:
+		_differences(etat[1], v, _CLES_STABLES, ch)
+		etat[1] = v
+	v = _valeurs_reseau()
+	if v != etat[3]:
+		v = v.duplicate(true)
+		_differences(etat[3], v, _CLES_RESEAU, ch)
+		etat[3] = v
+	v = _valeurs_listes()
+	if v != etat[2]:
+		var avant: Array = etat[2]
+		for i in range(v.size()):
+			if v[i] != avant[i]:
+				var cle: String = _CLES_LISTES[i]
+				if typeof(v[i]) >= TYPE_PACKED_BYTE_ARRAY:
+					avant[i] = v[i].duplicate()
+					ch[cle] = Array(v[i])
+				else:
+					avant[i] = v[i].duplicate(true)
+					if cle.begins_with("equipped"):
+						ch["equipped"] = _eq_list()
+					else:
+						ch[cle] = v[i].duplicate(true)
+	return ch
+
+
+static func _differences(avant: Array, apres: Array, cles: Array[String], ch: Dictionary) -> void:
+	for i in range(apres.size()):
+		if apres[i] != avant[i]:
+			ch[cles[i]] = apres[i]
+
+
+## Client: these can be written as they are, nothing else follows from them.
+## The others (race, equipment, skills, effects...) go through from_dict
+const _CLES_SIMPLES: Dictionary = {
+	"x": true, "y": true, "dir_x": true, "dir_y": true, "facing": true, "moving": true, "walk_step": true,
+	"step_len_tmp": true, "action": true, "hp": true, "energy": true, "magic": true, "morale": true, "attack": true,
+	"defense": true, "hp_regen_pool": true, "energy_regen_pool": true, "magic_regen_pool": true,
+	"morale_regen_pool": true, "attack_cooldown": true, "stun_ticks": true, "craft_progress": true, "gold": true,
+	"target_house_id": true, "target_char_id": true, "target_resource_id": true, "target_treasure_id": true,
+	"target_castle_id": true, "in_own_house": true, "in_other_house": true, "in_own_castle": true,
+	"in_other_castle": true, "current_resource": true, "current_service": true, "resurrection_timer": true,
+	"xp_hp": true, "xp_lvl_hp": true, "xp_next_hp": true, "xp_energy": true, "xp_lvl_energy": true,
+	"xp_next_energy": true, "xp_magic": true, "xp_lvl_magic": true, "xp_next_magic": true, "xp_morale": true,
+	"xp_lvl_morale": true, "xp_next_morale": true, "xp_attack": true, "xp_lvl_attack": true, "xp_next_attack": true,
+	"xp_defense": true, "xp_lvl_defense": true, "xp_next_defense": true, "compagnon": true, "nourri_fin": true,
+	"repas_fin": true, "projectiles_in_flight": true, "auto_service": true, "attitude": true, "formation": true,
+	"force_sort": true, "entrave_fin": true, "soldiers_count": true, "kills_chars": true, "kills_buildings": true,
+	"kills_castles": true, "deaths": true, "is_player": true, "control_player": true, "target_ground_x": true,
+	"target_ground_y": true,
+	"selected_gold": true, "selected_obj_idx": true, "selected_res_flag": true, "speech_text": true,
+	"selected_resources": true, "step_len": true, "resources": true, "inventory": true,
+	"xp_special_skills": true, "xp_resource_skills": true, "xp_service_skills": true, "xp_object_skills": true,
+}
+
+
+## Client: writes `ch`, the keys the host sent, into this replica; `d`: all its keys, `ch` included
+func appliquer_changements(ch: Dictionary, d: Dictionary) -> void:
+	if _CLES_SIMPLES.has_all(ch.keys()):
+		for k: String in ch:
+			match k:
+				"speech_text", "selected_resources": pass
+				"resources": _cp_f(ch[k], resources)
+				"xp_special_skills": _cp_f(ch[k], xp_special_skills)
+				"xp_resource_skills": _cp_f(ch[k], xp_resource_skills)
+				"xp_service_skills": _cp_f(ch[k], xp_service_skills)
+				"xp_object_skills": _cp_f(ch[k], xp_object_skills)
+				"inventory":
+					var inv: Array = ch[k]
+					for i in range(mini(inventory.size(), inv.size())):
+						inventory[i] = (inv[i] as Dictionary).duplicate()
+				_: set(k, ch[k])
+	else:
+		var parole: String = speech_text
+		var quand: float = speech_time
+		from_dict(d)
+		actualiser_bonus()
+		speech_text = parole
+		speech_time = quand
+		selected_gold = float(d.get("selected_gold", 0.0))
+		selected_obj_idx = int(d.get("selected_obj_idx", -1))
+		selected_res_flag = bool(d.get("selected_res_flag", false))
+		step_len = int(d.get("step_len", 0))
+		ch = ch.merged({"selected_resources": d.get("selected_resources", {})})
+	if ch.has("selected_resources"):
+		selected_resources = (ch["selected_resources"] as Dictionary).duplicate()
+	if ch.has("speech_text"):
+		speech_text = str(ch["speech_text"])
+		speech_time = Time.get_ticks_msec() / 1000.0
+	calculer_vitalite()
 
 
 # ================================================================= ModSavPerso (hero files)

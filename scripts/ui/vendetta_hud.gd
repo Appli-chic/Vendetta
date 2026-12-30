@@ -1667,7 +1667,7 @@ var _boites: Dictionary = {}
 
 ## A rounded box (StyleBoxFlat), reused per colour set
 func _boite(r: Rect2, fond: Color, bord: Color, rayon: int, bord_w: int = 1) -> void:
-	var cle: String = "%s|%s|%d|%d" % [fond.to_html(), bord.to_html(), rayon, bord_w]
+	var cle := Vector4i(fond.to_rgba32(), bord.to_rgba32(), rayon, bord_w)
 	var sb: StyleBoxFlat = _boites.get(cle)
 	if sb == null:
 		sb = StyleBoxFlat.new()

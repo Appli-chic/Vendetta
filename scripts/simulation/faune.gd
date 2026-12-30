@@ -119,11 +119,16 @@ static func actualiser(S: GameSimulation) -> void:
 		return
 	if hardes.size() < nombre(S.world) and S.duree_partie % EvenementsMonde._ticks(S, 1.0) < 10:   # an older save, or no room at first
 		_creer_harde(S, ORDRE[hardes.size() % ORDRE.size()])
+	var entamees: Dictionary = {}   # the fiefs which have lost somebody, in one reading
+	for p in S.characters:
+		if p.hp <= 0.0 and not p.is_summon:
+			entamees[p.fief_id] = true
 	for f in hardes:
-		var membres: Array[VendettaCharacter] = Repaires._membres(S, f)
-		if membres.all(func(p: VendettaCharacter) -> bool: return p.alive):
+		if not entamees.has(f.id):
 			f.repaire_retour = 0
-		elif f.repaire_retour == 0:
+			continue
+		var membres: Array[VendettaCharacter] = Repaires._membres(S, f)
+		if f.repaire_retour == 0:
 			f.repaire_retour = S.duree_partie + EvenementsMonde._ticks(S, RETOUR)
 		elif S.duree_partie >= f.repaire_retour:
 			var v := Vector2(S.castles[f.id].x, S.castles[f.id].y)
@@ -283,7 +288,7 @@ static func ia(S: GameSimulation, p: VendettaCharacter) -> void:
 ## Somebody too near, or who is hunting it
 static func _menace(S: GameSimulation, p: VendettaCharacter, moi: Vector2) -> VendettaCharacter:
 	for q in S.characters:
-		if q.team_id == p.team_id or not q.is_attackable() or q.is_projectile or Repaires._monstre(S, q):
+		if q.team_id == p.team_id or absf(q.x - moi.x) > 2.0 * ALERTE or absf(q.y - moi.y) > 2.0 * ALERTE or not q.is_attackable() or q.is_projectile or Repaires._monstre(S, q):
 			continue
 		var d: float = moi.distance_to(_pied(q))
 		if d < (Chasse.APPROCHE if d < ALERTE and Chasse.chasseur(S, q) else ALERTE) and ((q.action == 300 and q.target_char_id == p.id) or (d < PEUR and Iles.combattant(S, q))):

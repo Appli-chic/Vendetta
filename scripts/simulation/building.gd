@@ -433,3 +433,51 @@ func from_dict(d: Dictionary) -> void:
 	var hi: Array = d.get("house_inventory", [])
 	for i in range(mini(house_inventory.size(), hi.size())):
 		house_inventory[i] = int(hi[i]["obj_idx"]) if hi[i] is Dictionary else int(hi[i])
+
+
+# ================================================================= network
+# As VendettaCharacter.changements: the fields of to_dict, compared in one go
+const _CLES_RESEAU: Array[String] = [
+	"id", "numero", "is_castle", "fief_id", "building_type", "x", "y", "width", "height", "entry_x", "entry_y", "hp",
+	"max_hp", "hp_regen_pool", "built", "under_construction", "stock", "max_stock", "gold", "can_shoot", "anim_frame",
+	"eteinte", "par_ia", "stock_cuir",
+	"crafted_object_stock", "house_inventory",
+]
+
+
+func _valeurs_reseau() -> Array:
+	return [
+		id, numero, is_castle, fief_id, building_type, x, y, width, height, entry_x, entry_y, hp, max_hp, hp_regen_pool,
+		built, under_construction, stock, max_stock, gold, can_shoot, anim_frame, eteinte, par_ia, stock_cuir,
+		crafted_object_stock, house_inventory,
+	]
+
+
+func etat_reseau() -> Array:
+	return _valeurs_reseau().duplicate(true)
+
+
+## The keys of to_dict that changed since `etat`, which is brought up to date
+func changements(etat: Array) -> Dictionary:
+	var ch: Dictionary = {}
+	var v: Array = _valeurs_reseau()
+	if v != etat:
+		for i in range(v.size()):
+			if v[i] != etat[i]:
+				etat[i] = v[i].duplicate() if v[i] is Array else v[i]
+				ch[_CLES_RESEAU[i]] = v[i].duplicate() if v[i] is Array else v[i]
+	return ch
+
+
+## Client: nothing else follows from these
+const _CLES_SIMPLES: Dictionary = {
+	"anim_frame": true, "stock": true, "gold": true, "hp": true, "hp_regen_pool": true, "eteinte": true, "stock_cuir": true,
+}
+
+
+func appliquer_changements(ch: Dictionary, d: Dictionary) -> void:
+	if _CLES_SIMPLES.has_all(ch.keys()):
+		for k: String in ch:
+			set(k, ch[k])
+	else:
+		from_dict(d)

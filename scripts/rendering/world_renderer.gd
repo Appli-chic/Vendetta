@@ -786,7 +786,11 @@ func _persos_a_dessiner(view_rect: Rect2) -> Array[Dictionary]:
 	# Afficher_Persos: the dead are drawn (as ghosts) only for the local
 	# player with AfficherFantomes, or for its fief with AfficherFantomesPNJ
 	var fief_joueur: int = sim.characters[sim.no_perso].fief_id if sim.no_perso >= 0 and sim.no_perso < sim.characters.size() else -1
+	# drawn at most SAUT_MAX from where they are (position_affichee)
+	var large: Rect2 = view_rect.grow(SAUT_MAX + 16.0)
 	for c in sim.characters:
+		if c.x > large.end.x or c.y > large.end.y or c.x + c.width < large.position.x or c.y + c.height < large.position.y:
+			continue
 		if c.is_projectile:
 			if c.alive:
 				var ppos: Vector2 = position_affichee(c)

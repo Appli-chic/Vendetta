@@ -20,6 +20,43 @@ var iles: Array[Dictionary] = []     # Iles (not in VB)
 var _barques: Barques = null         # what follows from the shape of the waters
 
 
+# The speeds of the cells, spread out for the walkers and the path search, which
+# read them thousands of times per tick. They follow from terrain_type
+var coefs: PackedFloat64Array = PackedFloat64Array()   # coef_speed, by cell
+var colonnes: PackedInt32Array = PackedInt32Array()    # x in px -> its column, CLng(x / tile_w)
+var rangees: PackedInt32Array = PackedInt32Array()     # y in px -> CLng(y / tile_h) * width
+var _a_effet: PackedByteArray = PackedByteArray()      # 1: this ground does something to who walks there
+var _coefs_de: PackedInt32Array = PackedInt32Array()   # the terrain_type they were made from
+
+
+## Once per tick: the tables again if the terrain has changed
+func preparer_vitesses() -> void:
+	if colonnes.size() == width * tile_w and rangees.size() == height * tile_h and _coefs_de == terrain_type:
+		return
+	_coefs_de = terrain_type.duplicate()
+	colonnes.resize(width * tile_w)
+	for px in range(colonnes.size()):
+		colonnes[px] = VB.clng(px / float(tile_w))
+	rangees.resize(height * tile_h)
+	for py in range(rangees.size()):
+		rangees[py] = VB.clng(py / float(tile_h)) * width
+	var par_type: PackedFloat64Array = PackedFloat64Array()
+	var effets: PackedByteArray = PackedByteArray()
+	for td: Dictionary in GameDB.terrains:
+		par_type.append(float(td.get("coef_speed", 0.0)))
+		effets.append(1 if int(td.get("effect", -1)) > -1 else 0)
+	var n: int = maxi(terrain_type.size(), (height + 1) * width + 1)
+	coefs.resize(n)
+	coefs.fill(1.0)   # outside, and the first and last cells
+	_a_effet.resize(n)
+	_a_effet.fill(0)
+	for t in range(1, terrain_type.size() - 1):
+		var c: int = terrain_type[t]
+		var connu: bool = c >= 0 and c < par_type.size()
+		coefs[t] = par_type[c] if connu else 0.0
+		_a_effet[t] = effets[c] if connu else 0
+
+
 func init_size(w: int, h: int, preset_idx: int = 0) -> void:
 	_barques = null
 	iles.clear()
@@ -652,9 +689,23 @@ func is_buildable(px: float, py: float, w: int, h: int) -> bool:
 
 
 ## CoefVitesse (applies the terrain effect as a temporary effect)
-func coef_vitesse(perso, px: int, py: int) -> float:
-	var t: int = terrain_index(px, py)
-	if _valid(t):
+func coef_vitesse(perso: VendettaCharacter, px: int, py: int) -> float:
+	if px >= 0 and py >= 0 and px < colonnes.size() and py < rangees.size():
+		var i: int = colonnes[px] + rangees[py]
+		if _a_effet[i] == 0:
+			return coefs[i]
+	var fx: float = px / float(tile_w)
+	var fy: float = py / float(tile_h)
+	var tx: int = floori(fx)
+	var ty: int = floori(fy)
+	var rx: float = fx - tx
+	var ry: float = fy - ty
+	if rx > 0.5 or (rx == 0.5 and tx & 1):
+		tx += 1
+	if ry > 0.5 or (ry == 0.5 and ty & 1):
+		ty += 1
+	var t: int = tx + ty * width
+	if t > 0 and t < terrain_type.size() - 1:
 		var td: Dictionary = _terr(t)
 		var coef: float = float(td.get("coef_speed", 0.0))
 		var eff: int = int(td.get("effect", -1))

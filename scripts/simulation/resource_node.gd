@@ -62,3 +62,30 @@ func to_dict() -> Dictionary:
 func from_dict(d: Dictionary) -> void:
 	init_node(int(d.get("id", 0)), int(d.get("appearance", 0)), int(d.get("x", 0)), int(d.get("y", 0)))
 	qty = float(d.get("qty", max_qty))
+
+
+# ================================================================= network
+func etat_reseau() -> Array:
+	return [id, appearance, x, y, qty]
+
+
+## The keys of to_dict that changed since `etat`, which is brought up to date
+func changements(etat: Array) -> Dictionary:
+	var ch: Dictionary = {}
+	if qty == etat[4] and x == etat[2] and y == etat[3] and appearance == etat[1] and id == etat[0]:
+		return ch
+	var d: Dictionary = to_dict()
+	var i: int = 0
+	for k in d:
+		if d[k] != etat[i]:
+			ch[k] = d[k]
+			etat[i] = d[k]
+		i += 1
+	return ch
+
+
+func appliquer_changements(ch: Dictionary, d: Dictionary) -> void:
+	if ch.size() == 1 and ch.has("qty"):
+		qty = float(ch["qty"])
+	else:
+		from_dict(d)

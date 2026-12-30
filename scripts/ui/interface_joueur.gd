@@ -651,6 +651,7 @@ func bouton_commerce_global(k: int, clic_droit: bool) -> void:
 						else:
 							if sel > p.get_ressource(j) - 20.0:
 								p.selected_resources.erase(j)
+								_ordre_client(GameSimulation.C_DEPOSER_RESSOURCE, j, p.get_ressource(j) + sel)
 								sim.cmd_perso_prendre_ressource(p.id, j, float(VB.vint(p.get_ressource(j) - 20.0)))
 							else:
 								sim.cmd_perso_prendre_ressource(p.id, j, float(VB.vint(p.get_ressource(j) - 20.0 - sel)))
@@ -977,9 +978,9 @@ func touche_sur_objet(i: int, key: int) -> int:
 	if oi < 0:
 		return key
 	if key == t0 + nombre_touches_objets:
-		p.obj_hotkeys[oi] = -1
+		_raccourci(p, oi, -1)
 	else:
-		p.obj_hotkeys[oi] = key - 1 + decalage_raccourcis * nombre_touches_objets
+		_raccourci(p, oi, key - 1 + decalage_raccourcis * nombre_touches_objets)
 	return 0
 
 
@@ -1089,6 +1090,18 @@ func bouton_changer_attitude(attitude: int) -> void:
 
 
 # ================================================================ hotkeys bar
+## A setting of the hero: written at once, and on a friend's computer also
+## ordered to the host, whose world would otherwise undo it
+func _ordre_client(ordre: int, v1: Variant, v2: Variant) -> void:
+	if sim.mode_reseau == GameSimulation.RESEAU_CLIENT:
+		sim.ajouter_commande(ordre, _p().id, v1, v2)
+
+
+func _raccourci(p: VendettaCharacter, objet: int, touche: int) -> void:
+	p.obj_hotkeys[objet] = touche
+	_ordre_client(GameSimulation.C_RACCOURCI_OBJET, objet, touche)
+
+
 ## BoutonsRaccourciObjets: right clears, left equips or assigns the cursor object
 func bouton_raccourci(i: int, clic_gauche: bool, clic_droit: bool) -> void:
 	var p: VendettaCharacter = _p()
@@ -1096,12 +1109,12 @@ func bouton_raccourci(i: int, clic_gauche: bool, clic_droit: bool) -> void:
 	if clic_droit:
 		for k in p.obj_hotkeys.keys():
 			if int(p.obj_hotkeys[k]) == n:
-				p.obj_hotkeys[k] = 0
+				_raccourci(p, k, 0)
 	elif clic_gauche:
 		if p.selected_obj_idx == -1:
 			raccourcis_objets_equiper(n)
 		else:
-			p.obj_hotkeys[p.selected_obj_idx] = n
+			_raccourci(p, p.selected_obj_idx, n)
 			sim.cmd_perso_objet_deselectionne(p.id)
 
 
@@ -1158,6 +1171,7 @@ func bouton_barre_statut(i: int, clic_gauche: bool, clic_droit: bool) -> void:
 	var p: VendettaCharacter = _p()
 	if clic_droit:
 		p.auto_restore[i] = not p.auto_restore[i]
+		_ordre_client(GameSimulation.C_RECUPERATION_AUTO, i, p.auto_restore[i])
 	elif clic_gauche and p.alive:
 		var actuel: Array[float] = [p.hp, p.energy, p.magic, p.morale]
 		var maxi_: Array[float] = [p.get_max_vie(), p.get_max_energie(), p.get_max_magie(), p.get_max_moral()]
@@ -1172,6 +1186,7 @@ func molette_barre_statut(i: int, crans: int) -> void:
 	var v: float = p.auto_restore_thresholds[i] + crans * 0.025
 	v = snappedf(v, 0.01)
 	p.auto_restore_thresholds[i] = clampf(v, 0.0, 1.0)
+	_ordre_client(GameSimulation.C_RECUPERATION_AUTO, i, p.auto_restore_thresholds[i])
 
 
 # ================================================================ army (FrmMoteur2D)
@@ -1677,7 +1692,7 @@ func ctrl_touche_objet(key: int) -> void:
 	var p: VendettaCharacter = _p()
 	for i in range(p.equipped.size()):
 		if p._eq_actif(i):
-			p.obj_hotkeys[p.equipped[i]] = key - 1 + decalage_raccourcis * nombre_touches_objets
+			_raccourci(p, p.equipped[i], key - 1 + decalage_raccourcis * nombre_touches_objets)
 
 
 func _touche_action(p: VendettaCharacter, ctrl: bool) -> void:

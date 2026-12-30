@@ -385,11 +385,12 @@ static func ia_garde(S: GameSimulation, p: VendettaCharacter) -> void:
 	var cible: int = -1
 	var distance: float = Nuit.vue(S, p, RAYON_GARDE)
 	for q in S.characters:
-		if q.team_id != p.team_id and q.is_attackable() and not _monstre(S, q) and (not ile or Iles.intrus(S, S.fiefs[p.fief_id], q)):
-			var d: float = centre.distance_to(Vector2(q.x, q.y))
-			if d < distance:
-				distance = d
-				cible = q.id
+		if q.team_id == p.team_id:
+			continue
+		var d: float = centre.distance_to(Vector2(q.x, q.y))
+		if d < distance and q.is_attackable() and not _monstre(S, q) and (not ile or Iles.intrus(S, S.fiefs[p.fief_id], q)):
+			distance = d
+			cible = q.id
 	if cible >= 0:
 		p.attaquer_perso(cible)
 	elif p.is_inactif() and VB.rnd() < CHANCE_RONDE:

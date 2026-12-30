@@ -615,6 +615,42 @@ func _test_reseau() -> void:
 	cs.cmd_perso_service_auto(heros_client, true)
 	echange.call()
 	_assert(hs.characters[heros_client].auto_service and cs.get_player().auto_service, "The automatic service is an order")
+	# the settings of a friend's hero, what they hold and what they say
+	var h_ami: VendettaCharacter = hs.characters[heros_client]
+	ij._raccourci(cs.get_player(), 4, 7)
+	ij.bouton_barre_statut(1, false, true)
+	ij.molette_barre_statut(2, -4)
+	h_ami.selected_gold = 3.0
+	h_ami.selected_resources = {1: 2.0}
+	h_ami.speech_text = "Bonjour"
+	h_ami.speech_time = Time.get_ticks_msec() / 1000.0
+	var auto1: bool = not h_ami.auto_restore[1]
+	echange.call()
+	h_ami.base_step += 1   # one of the keys which rebuild the whole character
+	echange.call()
+	h_ami.base_step -= 1
+	echange.call()
+	_assert(int(h_ami.obj_hotkeys.get(4, 0)) == 7 and int(cs.get_player().obj_hotkeys.get(4, 0)) == 7, "A friend's hotkeys last")
+	_assert(h_ami.auto_restore[1] == auto1 and cs.get_player().auto_restore[1] == auto1 and h_ami.auto_restore[2]
+		and is_equal_approx(h_ami.auto_restore_thresholds[2], cs.get_player().auto_restore_thresholds[2]), "...and their automatic recovery")
+	_assert(cs.get_player().selected_gold == 3.0 and cs.get_player().selected_resources == {1: 2.0}, "A friend sees what their cursor holds")
+	_assert(cs.get_player().speech_text == "Bonjour", "...and reads what is said")
+	h_ami.selected_gold = 0.0
+	h_ami.selected_resources.clear()
+	h_ami.speech_text = ""
+	# the fast comparison knows every key of a save, with its value
+	for paire in [[hs.characters[0], [["_CLES_VIVES", "_valeurs_vives"], ["_CLES_STABLES", "_valeurs_stables"], ["_CLES_LISTES", "_valeurs_listes"]]],
+			[hs.houses[0], [["_CLES_RESEAU", "_valeurs_reseau"]]]]:
+		var vus: Dictionary = {}
+		for groupe in paire[1]:
+			var cles: Array = paire[0].get_script().get_script_constant_map()[groupe[0]]
+			var valeurs: Array = paire[0].call(groupe[1])
+			_assert(cles.size() == valeurs.size(), "%s: a value for each key" % groupe[0])
+			for i in range(mini(cles.size(), valeurs.size())):
+				vus[cles[i]] = true
+				_assert(str(valeurs[i]) == str(paire[0].get(cles[i])), "%s is read at its place" % cles[i])
+		for cle in paire[0].to_dict():
+			_assert(vus.has(cle), "The network looks at %s" % cle)
 	hs.temp_en_cours = 3
 	echange.call()
 	_assert(cs.temp_en_cours == 3, "The client has the host's part of the day")

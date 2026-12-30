@@ -689,7 +689,7 @@ func _ia_lancer_projectile(numero_ia: int) -> void:
 
 # ================================================================ incremental searches
 func _ia_attaquer_perso(n: int) -> Array:
-	var S = _S()
+	var S: GameSimulation = _S()
 	var lb: int = S.characters.size() - 1
 	var me: VendettaCharacter = _p(n)
 	for _i in range(nombre_recherche_par_tour + 1):
@@ -698,8 +698,8 @@ func _ia_attaquer_perso(n: int) -> Array:
 			distance_adversaire[n] = VB.clng(distance_adversaire[n] + DISTANCE_PALIER_RECHERCHE_PERSO)
 			if distance_adversaire[n] > Nuit.vue(S, me, DISTANCE_ADVERSAIRE_MAX):
 				distance_adversaire[n] = VB.clng(DISTANCE_ADVERSAIRE_MIN)
-		var t: VendettaCharacter = _p(indice_adversaire[n])
-		if distance_adversaire[n] > _dist(me.x, me.y, t.x, t.y) and t.team_id != me.team_id and t.is_attackable() and not Repaires.ignore(S, me, t.fief_id):
+		var t: VendettaCharacter = S.characters[indice_adversaire[n]]
+		if t.team_id != me.team_id and t.is_attackable() and distance_adversaire[n] > _dist(me.x, me.y, t.x, t.y) and not Repaires.ignore(S, me, t.fief_id):
 			return [true, indice_adversaire[n]]
 		indice_adversaire[n] += 1
 	return [false, -1]
@@ -1303,7 +1303,8 @@ func ia_trouver_tresor(i: int) -> void:
 
 ## Trouver_Maison_Proche: result index in _x (VB ByRef X); -1 when not found.
 func trouver_maison_proche(perso: VendettaCharacter, n: int, type_ressource: int, type_besoin: int, type_service: int) -> bool:
-	var S = _S()
+	var S: GameSimulation = _S()
+	var mon_fief: int = _p(n).fief_id
 	var out: bool = false
 	_x = -1
 	var ub: int = S.houses.size() - 1
@@ -1313,11 +1314,13 @@ func trouver_maison_proche(perso: VendettaCharacter, n: int, type_ressource: int
 			distance_maison[n] = VB.clng(distance_maison[n] + DISTANCE_PALIER_RECHERCHE_MAISON)
 			indice_maison[n] = 0
 		var k: int = indice_maison[n]
-		var h: VendettaBuilding = _h(k)
+		var h: VendettaBuilding = S.houses[k]
 		var dm: int = distance_maison[n]
 		var near: bool = absi(perso.x - h.x) < dm and absi(perso.y - h.y) < dm
-		var same_fief: bool = _p(k).fief_id == _p(n).fief_id
-		if type_service > 0:
+		var same_fief: bool = S.characters[k].fief_id == mon_fief
+		if not out and not (same_fief and near):
+			pass   # every case below asks for both
+		elif type_service > 0:
 			out = h.service_type == type_service and h.built and h.get_stock() >= 1 and same_fief and near
 		elif type_besoin == 5:
 			out = h.is_factory and h.built and h.get_stock() >= 1 and same_fief and near
@@ -1400,7 +1403,7 @@ func trouver_emplacement_maison(numero_joueur: int, type_maison: int) -> Array:
 			y = VB.clng(VB.rnd() * tw)
 		elif y > _monde_px_h() - bh:
 			y = VB.clng(_monde_px_h() - bh - VB.rnd() * th)
-		if obstacle(numero_joueur, x, y, bw, bh) == 0:
+		if S.world.constructible(x, y, bw, bh) and obstacle(numero_joueur, x, y, bw, bh) == 0:
 			distance_obstacle[nf] = _c(nf).width
 			return [true, x, y]
 	return [false, x, y]
@@ -1606,12 +1609,25 @@ func ia_vente_surplus_objets(i: int) -> void:
 
 # ================================================================ obstacles
 ## Obstacle (indices are 0-based for treasures and decors in this port)
+const MARGE_OBSTACLE: int = 64   # more than RepairesMZ.TAILLE_CHEF
+
 func obstacle(numero_joueur: int, x: int, y: int, largeur: int = 0, hauteur: int = 0, memoriser: bool = false) -> int:
-	var S = _S()
+	var S: GameSimulation = _S()
 	var res: int = 0
-	var pne: int = _p(numero_joueur).team_id
+	var pne: int = S.characters[numero_joueur].team_id
+	# Read for everybody and everything, hundreds of times when a house looks
+	# for its place: what is clearly elsewhere is left without a call. The
+	# margin covers the picture of a boss, larger than its body, and
+	# est_superpose, which takes widths for heights
+	var cote: int = maxi(largeur, hauteur)
+	var gauche: int = x - MARGE_OBSTACLE
+	var droite: int = x + largeur + MARGE_OBSTACLE
+	var haut: int = y - MARGE_OBSTACLE
+	var bas: int = y + cote + MARGE_OBSTACLE
 	for i in range(S.characters.size()):
-		var q: VendettaCharacter = _p(i)
+		var q: VendettaCharacter = S.characters[i]
+		if q.team_id == pne or q.x > droite or q.y > bas or q.x + q.width < gauche or q.y + q.height < haut:
+			continue
 		if est_superpose(x, y, q.x, q.y, largeur, hauteur, q.width, q.height) or Repaires.touche_chef(S, q, x, y, largeur, hauteur):
 			if q.team_id != pne and q.is_attackable():
 				if i != numero_joueur:
@@ -1629,7 +1645,9 @@ func obstacle(numero_joueur: int, x: int, y: int, largeur: int = 0, hauteur: int
 				break
 	if res == 0:
 		for i in range(S.castles.size()):
-			var c: VendettaBuilding = _c(i)
+			var c: VendettaBuilding = S.castles[i]
+			if c.x > droite or c.y > bas or c.x + c.width < gauche or c.y + maxi(c.width, c.height) < haut:
+				continue
 			if est_superpose(x, y, c.x, c.y, largeur, hauteur, c.width, c.height) and c.is_visible():
 				if _f(i).team_id == pne:
 					if i == _p(numero_joueur).fief_id:
@@ -1645,7 +1663,9 @@ func obstacle(numero_joueur: int, x: int, y: int, largeur: int = 0, hauteur: int
 				break
 	if res == 0:
 		for i in range(S.houses.size()):
-			var h: VendettaBuilding = _h(i)
+			var h: VendettaBuilding = S.houses[i]
+			if h.x > droite or h.y > bas or h.x + h.width < gauche or h.y + maxi(h.width, h.height) < haut:
+				continue
 			if h.is_visible() and est_superpose(x, y, h.x, h.y, largeur, hauteur, h.width, h.height):
 				if i == numero_joueur:
 					res = 5 if (h.built and h.get_vie() == h.max_hp) else 4
@@ -1657,6 +1677,8 @@ func obstacle(numero_joueur: int, x: int, y: int, largeur: int = 0, hauteur: int
 	if res == 0:
 		for i in range(S.resources.size()):
 			var r: ResourceNode = S.resources[i]
+			if r.x > droite or r.y > bas or r.x + AFF_RES_W < gauche or r.y + AFF_RES_H < haut:
+				continue
 			if est_superpose(x, y, r.x, r.y, largeur, hauteur, AFF_RES_W, AFF_RES_H):
 				res = 1
 				if memoriser:
@@ -1665,6 +1687,8 @@ func obstacle(numero_joueur: int, x: int, y: int, largeur: int = 0, hauteur: int
 	if res == 0:
 		for i in range(S.decors.size()):
 			var dc: Decor = S.decors[i]
+			if dc.x > droite or dc.y > bas or dc.x + dc.width < gauche or dc.y + maxi(dc.width, dc.height) < haut:
+				continue
 			if est_superpose(x, y, dc.x, dc.y, largeur, hauteur, dc.width, dc.height):
 				res = 16
 				if memoriser:

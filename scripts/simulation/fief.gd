@@ -97,6 +97,8 @@ func _age_coef() -> float:
 
 ## Transaction_Ressources
 func transaction_ressources() -> void:
+	if resources.count(0.0) == resources.size():
+		return   # lairs, herds, markets: nothing to swap
 	var imin: int = 0
 	var imax: int = 0
 	for i in range(resources.size()):

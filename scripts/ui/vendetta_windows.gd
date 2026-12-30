@@ -2906,7 +2906,7 @@ func _draw_win_skills(canvas: CanvasItem, font: Font, wp: Vector2, _p: VendettaC
 
 
 func _boite(canvas: CanvasItem, r: Rect2, fond: Color, bord: Color, rayon: int, bord_w: int = 1) -> void:
-	var cle: String = "%s|%s|%d|%d" % [fond.to_html(), bord.to_html(), rayon, bord_w]
+	var cle := Vector4i(fond.to_rgba32(), bord.to_rgba32(), rayon, bord_w)
 	var sb: StyleBoxFlat = _boites.get(cle)
 	if sb == null:
 		sb = StyleBoxFlat.new()
@@ -3353,12 +3353,21 @@ func _draw_win_map(canvas: CanvasItem, font: Font, wp: Vector2, p: VendettaChara
 		canvas.draw_rect(abs_mr, Color(0.22, 0.36, 0.22), true)
 	canvas.draw_rect(abs_mr.grow(1.0), Color(ThemeFactory.COL_GOLD_DIM, 0.55), false, 1.0)
 
+	# _map_world_to_rect written out: a call for each thing of the map was half of the drawing
+	var pw: float = float(maxi(1, sim.world.pixel_w))
+	var ph: float = float(maxi(1, sim.world.pixel_h))
+	var ox: float = vn.position.x
+	var oy: float = vn.position.y
+	var ech_x: float = vn.size.x
+	var ech_y: float = vn.size.y
+	var large_x: float = abs_mr.size.x
+	var large_y: float = abs_mr.size.y
 	# Layer 1: Resources (toggleable + sub-filter)
 	if map_show_resources:
 		for rn in sim.resources:
 			if rn.qty <= 0.0: continue
 			if map_res_filter >= 0 and rn.resource_type != map_res_filter: continue
-			var rpos: Vector2 = _map_world_to_rect(float(rn.x), float(rn.y), abs_mr)
+			var rpos: Vector2 = abs_mr.position + Vector2((rn.x / pw - ox) / ech_x * large_x, (rn.y / ph - oy) / ech_y * large_y)
 			if not abs_mr.has_point(rpos): continue
 			var rcol: Color = _map_resource_color(rn.resource_type)
 			if rn.appearance == Peche.BANC:
@@ -3372,7 +3381,7 @@ func _draw_win_map(canvas: CanvasItem, font: Font, wp: Vector2, p: VendettaChara
 	# Layer 2: Buildings / houses
 	for h in sim.houses:
 		if not h.is_visible(): continue
-		var hpos: Vector2 = _map_world_to_rect(float(h.x) + float(h.width) * 0.5, float(h.y) + float(h.height) * 0.5, abs_mr)
+		var hpos: Vector2 = abs_mr.position + Vector2(((h.x + h.width * 0.5) / pw - ox) / ech_x * large_x, ((h.y + h.height * 0.5) / ph - oy) / ech_y * large_y)
 		if not abs_mr.has_point(hpos): continue
 		if h.owner_id == p.id:
 			canvas.draw_rect(Rect2(hpos - Vector2(3.5, 3.5), Vector2(7.0, 7.0)), Color(0.96, 0.82, 0.30), true)
@@ -3430,9 +3439,9 @@ func _draw_win_map(canvas: CanvasItem, font: Font, wp: Vector2, p: VendettaChara
 	var ping_phase: float = fmod(t_s * 1.4, 1.0)
 	var army_sel: bool = ij != null and ij.armee_selectionnee
 	for c in sim.characters:
-		if c.id == p.id or not _map_shows_char(c) or Faune.est(sim, c) or Caravanes.est(sim, c): continue
-		var ppos: Vector2 = _map_world_to_rect(c.x, c.y, abs_mr)
+		var ppos: Vector2 = abs_mr.position + Vector2((c.x / pw - ox) / ech_x * large_x, (c.y / ph - oy) / ech_y * large_y)
 		if not abs_mr.has_point(ppos): continue
+		if c.id == p.id or not _map_shows_char(c) or Faune.est(sim, c) or Caravanes.est(sim, c): continue
 		if c.is_in_combat():
 			canvas.draw_arc(ppos, 3.0 + ping_phase * 5.0, 0.0, TAU, 14, Color(1.0, 0.22, 0.18, (1.0 - ping_phase) * 0.85), 1.3, true)
 		if army_sel and ij.soldats_selectionnes.has(c.id):

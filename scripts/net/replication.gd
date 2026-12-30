@@ -12,6 +12,10 @@ extends RefCounted
 ## characters that read them)
 const LISTES: Array[String] = ["fiefs", "castles", "houses", "characters", "resources", "treasures", "decors"]
 
+## The long ones: their entities find by themselves what changed (changements)
+## and write it (appliquer_changements); the short ones compare their to_dict
+const RAPIDES: Array[String] = ["castles", "houses", "characters", "resources"]
+
 ## Simulation fields the clients mirror (not the per-player ones: no_perso,
 ## nopersos, victoire, interfaces stay local)
 const SCALAIRES: Array[String] = ["duree_partie", "temp_vitesse", "heures", "minutes", "temp_en_cours", "chrono", "chrono_label",
@@ -56,8 +60,8 @@ static func _diff(ancien: Dictionary, nouveau: Dictionary) -> Dictionary:
 class Hote:
 	extends RefCounted
 	var sim: GameSimulation
-	var _derniers: Dictionary = {}     # liste -> Array[Dictionary]: what the clients hold
-	var _monde: Dictionary = {}
+	var _derniers: Dictionary = {}     # liste -> Array: what the clients hold (to_dict, or etat_reseau for RAPIDES)
+	var _terrain: Array = []           # what the clients hold of the map
 	var _scal: Dictionary = {}
 
 	func _init(p_sim: GameSimulation) -> void:
@@ -76,14 +80,40 @@ class Hote:
 		var d: Dictionary = sim.to_save_dict()
 		for nom in LISTES:
 			var l: Array = []
-			for e in d[nom]:
-				l.append((e as Dictionary).duplicate(true))
+			if RAPIDES.has(nom):
+				for o in sim.get(nom):
+					l.append(o.etat_reseau())
+			else:
+				for e in d[nom]:
+					l.append((e as Dictionary).duplicate(true))
 			_derniers[nom] = l
-		_monde = (d["world"] as Dictionary).duplicate(true)
+		# what is seen of the characters without being saved
+		d["reseau"] = sim.characters.map(func(c: VendettaCharacter) -> Dictionary: return c.vu_reseau())
+		_terrain = _etat_terrain().duplicate(true)
 		_scal = Replication._scalaires(sim)
 		d["scalaires"] = _scal.duplicate(true)
 		sim.evenements_reseau.clear()
 		return d
+
+	func _etat_terrain() -> Array:
+		var W: WorldMap = sim.world
+		return [W.terrain_type, W.terrain_appearance, W.iles, W.width, W.height, W.world_preset_idx]
+
+	## The entities of a long list, by themselves
+	func _changements(objets: Array, etats: Array, mod: Dictionary, nouveaux: Dictionary) -> void:
+		if etats.size() > objets.size():
+			etats.resize(objets.size())
+		for i in range(objets.size()):
+			if i >= etats.size():
+				var d: Dictionary = objets[i].to_dict()
+				if objets[i] is VendettaCharacter:
+					d.merge((objets[i] as VendettaCharacter).vu_reseau())
+				nouveaux[i] = d.duplicate(true)
+				etats.append(objets[i].etat_reseau())
+			else:
+				var ch: Dictionary = objets[i].changements(etats[i])
+				if not ch.is_empty():
+					mod[i] = ch
 
 	## What changed since the last complet() / delta()
 	func delta() -> Dictionary:
@@ -93,27 +123,32 @@ class Hote:
 		for nom in LISTES:
 			var objets: Array = sim.get(nom)
 			var avant: Array = _derniers.get(nom, [])
-			var apres: Array = []
+			var n_avant: int = avant.size()
 			var mod: Dictionary = {}
 			var nouveaux: Dictionary = {}
-			for i in range(objets.size()):
-				var d: Dictionary = objets[i].to_dict()
-				apres.append(d)
-				if i >= avant.size():
-					nouveaux[i] = d.duplicate(true)
-				else:
-					var ch: Dictionary = Replication._diff(avant[i], d)
-					if not ch.is_empty():
-						mod[i] = ch.duplicate(true)
-			if not mod.is_empty() or not nouveaux.is_empty() or objets.size() != avant.size():
+			if RAPIDES.has(nom):
+				_changements(objets, avant, mod, nouveaux)
+				_derniers[nom] = avant
+			else:
+				var apres: Array = []
+				for i in range(objets.size()):
+					var d: Dictionary = objets[i].to_dict()
+					apres.append(d)
+					if i >= n_avant:
+						nouveaux[i] = d.duplicate(true)
+					else:
+						var ch: Dictionary = Replication._diff(avant[i], d)
+						if not ch.is_empty():
+							mod[i] = ch.duplicate(true)
+				_derniers[nom] = apres
+			if not mod.is_empty() or not nouveaux.is_empty() or objets.size() != n_avant:
 				listes[nom] = {"n": objets.size(), "m": mod, "f": nouveaux}
-			_derniers[nom] = apres
 		if not listes.is_empty():
 			out["l"] = listes
-		var monde: Dictionary = sim.world.to_dict()
-		if monde != _monde:
-			out["w"] = monde.duplicate(true)
-			_monde = monde
+		var terrain: Array = _etat_terrain()
+		if terrain != _terrain:
+			out["w"] = sim.world.to_dict()
+			_terrain = terrain.duplicate(true)
 		var scal: Dictionary = Replication._scalaires(sim)
 		var sch: Dictionary = Replication._diff(_scal, scal)
 		if not sch.is_empty():
@@ -149,6 +184,9 @@ class Client:
 		# from_save_dict hands the friends' heroes to the AI: here they are played
 		for i in range(sim.characters.size()):
 			sim.characters[i].is_ai = bool(d["characters"][i].get("is_ai", true))
+			var vu: Dictionary = d["reseau"][i] if i < d.get("reseau", []).size() else {}
+			(_complets["characters"][i] as Dictionary).merge(vu, true)
+			sim.characters[i].appliquer_changements(vu, _complets["characters"][i])
 		_appliquer_scalaires(d.get("scalaires", {}))
 		no_perso = heros
 		_definir_joueur()
@@ -206,18 +244,20 @@ class Client:
 				elif nom == "houses":
 					sim.effets_maisons.append(VisualEffect.new())
 			complets[i] = d
-			objets[i].from_dict(d)
-			if nom == "characters":
-				(objets[i] as VendettaCharacter).actualiser_bonus()
+			if nom != "characters":
+				objets[i].from_dict(d)
+			else:
+				(objets[i] as VendettaCharacter).appliquer_changements(d, d)
 		for k in mod:
 			var i: int = int(k)
 			if i < 0 or i >= objets.size():
 				continue
 			var d: Dictionary = complets[i]
 			d.merge(mod[k], true)
-			objets[i].from_dict(d)
-			if nom == "characters":
-				(objets[i] as VendettaCharacter).actualiser_bonus()
+			if RAPIDES.has(nom):
+				objets[i].appliquer_changements(mod[k], d)
+			else:
+				objets[i].from_dict(d)
 		_complets[nom] = complets
 
 	func _rejouer(ev: Array) -> void:

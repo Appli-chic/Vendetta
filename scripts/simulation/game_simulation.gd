@@ -150,6 +150,8 @@ const C_MARCHE_ACHETER: int = 95
 const C_MARCHE_OBJET: int = 96
 const C_CONSEIL: int = 97
 const C_SERVICE_AUTO: int = 98
+const C_RACCOURCI_OBJET: int = 99
+const C_RECUPERATION_AUTO: int = 100
 
 # ------------------------------------------------------------ static configuration
 static var _cfg_loaded: bool = false
@@ -293,6 +295,7 @@ var nopersos: Array[int] = [0]         # Nopersos()
 var nombre_joueurs: int = 1            # NombreJoueursMO
 var victoire: Array[bool] = [false]
 var defaite: Array[bool] = [false]
+var type_pecherie: int = int(GameDB.building_id_map.get(Peche.PECHERIE, -2))   # building type of the fishery, read again each tick
 var no_commentaire: int = -1           # NoMessage of Deplacer_Persos
 var age_speed_coef: float = 1.0        # Parametres.VitesseEpoque_Coef
 var difficulty: int = 0
@@ -838,6 +841,12 @@ func _executer_commande(i: int) -> bool:
 		C_MARCHE_OBJET: MarcheNeutre.acheter_objet(self, p, _n(v1))
 		C_CONSEIL: Strategie.repondre(self, p, bool(v1))
 		C_SERVICE_AUTO: p.auto_service = _b(v1)
+		C_RACCOURCI_OBJET: p.obj_hotkeys[_n(v1)] = _n(v2)
+		C_RECUPERATION_AUTO:   # v2: on / off, or the threshold
+			var barre: int = clampi(_n(v1), 0, 3)
+			p.auto_restore[barre] = v2 if v2 is bool else true
+			if not v2 is bool:
+				p.auto_restore_thresholds[barre] = clampf(_f(v2), 0.0, 1.0)
 	return true
 
 
@@ -1192,6 +1201,8 @@ var etapes_chemin_restantes: int = ETAPES_CHEMIN_ILLIMITEES
 ## Deplacer_Persos
 func deplacer_persos() -> void:
 	etapes_chemin_restantes = ETAPES_CHEMIN_PAR_TOUR
+	world.preparer_vitesses()
+	type_pecherie = int(GameDB.building_id_map.get(Peche.PECHERIE, -2))
 	var n: int = characters.size()
 	for i in range(n):
 		var p: VendettaCharacter = characters[i]
@@ -1199,16 +1210,21 @@ func deplacer_persos() -> void:
 		if p.envol_fin > duree_partie:
 			Sorts.en_l_air(self, p)
 			continue
-		if p.get_ia_berserk() > 0:
+		if p.bonus_berserk > 0:
 			if p.alive:
 				ai.ia_comportement_berserk(i)
 		p.recuperation_rapide()
-		var pc: VendettaCharacter = _at(characters, p.target_char_id)
-		var mh: VendettaBuilding = _at(houses, p.target_house_id)
-		var ch: VendettaBuilding = _at(castles, p.target_castle_id)
+		# _at, written out: this runs for everybody at every tick
+		var k: int = p.target_char_id
+		var pc: VendettaCharacter = characters[k] if k >= 0 and k < characters.size() else null
+		k = p.target_house_id
+		var mh: VendettaBuilding = houses[k] if k >= 0 and k < houses.size() else null
+		k = p.target_castle_id
+		var ch: VendettaBuilding = castles[k] if k >= 0 and k < castles.size() else null
 		p.deplacement1(pc, mh, ch)
 		p.deplacement2(pc, mh, ch)
-		p.travailler(_at(resources, p.target_resource_id), mh, ch, _at(fiefs, p.fief_id))
+		if not p.moving:
+			p.travailler(_at(resources, p.target_resource_id), mh, ch, _at(fiefs, p.fief_id))
 		if no_commentaire >= 0:
 			if VB.rnd() > 0.99 or i == no_perso:
 				p.set_commentaires(commentaire_message(no_commentaire, p))
@@ -1243,11 +1259,13 @@ func actualiser_effets_visuel() -> void:
 		while effets_maisons.size() <= i:
 			effets_maisons.append(VisualEffect.new())
 		var h: VendettaBuilding = houses[i]
-		if feu >= 0 and Saisons.brule(h):
+		if h.hp < h.max_hp and feu >= 0 and Saisons.brule(h):
 			effets_maisons[i].activer_effet(feu, h.x, h.y, h.width, h.height)
-		_etape_effet(effets_maisons[i])
+		if effets_maisons[i].active:
+			_etape_effet(effets_maisons[i])
 	for e in effets_persos:
-		_etape_effet(e)
+		if e.active:
+			_etape_effet(e)
 	for e in effects:
 		_etape_effet(e)
 	var k: int = effects.size() - 1
