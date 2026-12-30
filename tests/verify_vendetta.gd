@@ -28,6 +28,7 @@ func _run_all() -> void:
 	_test_raids()
 	_test_evenements_monde()
 	_test_mer()
+	_test_faune()
 	_test_nuit()
 	_test_saisons()
 	_test_mode_auto()
@@ -1005,6 +1006,116 @@ func _test_evenements_monde() -> void:
 
 
 ## The night: stronger undead, shorter sight, villagers at home or in the tavern
+func _test_faune() -> void:
+	print("[5a12] Wild animals...")
+	var vb_avant = VB.sim
+	var avant: Dictionary = {}
+	for k in ["world_width", "world_height", "resource_count", "use_premade_map", "repaires", "fief_configs", "world_preset_idx"]:
+		avant[k] = GameConfig.get(k)
+	GameConfig.use_premade_map = false
+	GameConfig.world_width = 192
+	GameConfig.world_height = 192
+	GameConfig.resource_count = 40
+	GameConfig.repaires = 1
+	GameConfig.world_preset_idx = 1
+	var royaumes: Array[Dictionary] = [
+		{"people_idx": 0, "team_id": 1, "citizens": 6, "name": "A"},
+		{"people_idx": 0, "team_id": 2, "citizens": 6, "name": "B"},
+	]
+	GameConfig.fief_configs = royaumes
+	var sim := GameSimulation.new()
+	sim.setup_custom_world(GameConfig)
+	VB.sim = sim
+	var W: WorldMap = sim.world
+	Faune.actualiser(sim)
+	var hardes: Array = sim.fiefs.filter(func(f: Fief) -> bool: return f.animaux >= 0)
+	_assert(hardes.size() >= 5 and hardes.size() <= Faune.nombre(W), "Herds on the plains (%d)" % hardes.size())
+	Faune.actualiser(sim)
+	_assert(sim.fiefs.filter(func(f: Fief) -> bool: return f.animaux >= 0).size() == hardes.size() and sim.castles.size() == sim.fiefs.size() and sim.houses.size() == sim.characters.size(), "Once, and the lists stay aligned")
+	for f: Fief in hardes:
+		var l: Array = Repaires._membres(sim, f)
+		_assert(l.size() == int(Faune.ESPECES[f.animaux]["nombre"]) and l.all(func(p: VendettaCharacter) -> bool: return p.alive and p.is_visible() and W.barques().lac_en(Faune._pied(p)) == 0), "%s: alive, on dry land" % f.name)
+	var harde := func(espece: int) -> Array:
+		for f: Fief in hardes:
+			if f.animaux == espece:
+				return Repaires._membres(sim, f)
+		return []
+	var heros: VendettaCharacter = sim.characters[sim.nopersos[0]]
+	heros.set_visible(true)
+	heros.in_own_castle = false
+	heros.is_ai = false
+	var pres := func(p: VendettaCharacter, q: VendettaCharacter, d: float) -> void:
+		p.x = q.x + d
+		p.y = q.y
+		p.dir_x = p.x
+		p.dir_y = p.y
+	var villageois: VendettaCharacter = sim.characters.filter(func(p: VendettaCharacter) -> bool: return p.fief_id == 0 and p.is_ai and p.choose_ai and p.joueur == 0)[0]
+	var chez_lui := Vector2(villageois.x, villageois.y)
+
+	# those who flee
+	var cerf: VendettaCharacter = harde.call(Faune.CERF)[0]
+	cerf.action = 0
+	pres.call(villageois, cerf, 30.0)
+	_assert(Faune._menace(sim, cerf, Faune._pied(cerf)) == null, "A villager passing by frightens nobody")
+	villageois.x = chez_lui.x
+	villageois.y = chez_lui.y
+	pres.call(heros, cerf, 40.0)
+	Faune.ia(sim, cerf)
+	_assert(cerf.action == 1 and Vector2(cerf.dir_x, cerf.dir_y).distance_to(Vector2(heros.x, heros.y)) > 60.0, "A deer runs away from the hero")
+	cerf.attaquer_perso(heros.id)
+	Faune.ia(sim, cerf)
+	_assert(cerf.action == 1, "...even wounded")
+
+	# those who attack
+	var loups: Array = harde.call(Faune.LOUP)
+	var loup: VendettaCharacter = loups[0]
+	loup.action = 0
+	pres.call(villageois, loup, 60.0)
+	pres.call(heros, loup, 400.0)
+	Faune.ia(sim, loup)
+	_assert(loup.action != 300 and Repaires.ignore(sim, villageois, loup.fief_id), "Wolves and villagers leave each other alone")
+	villageois.x = chez_lui.x
+	villageois.y = chez_lui.y
+	pres.call(heros, loup, 70.0)
+	Faune.ia(sim, loup)
+	_assert(loup.action == 300 and loup.target_char_id == heros.id, "A wolf attacks the hero")
+	loup.x += Faune.POURSUITE * 2.0 if loup.x < 1500 else -Faune.POURSUITE * 2.0
+	Faune.ia(sim, loup)
+	_assert(loup.action == 1, "...and gives up far from its den")
+
+	# the hunt
+	heros.resources[Faune.VIANDE] = 0.0
+	heros.resources[Faune.CUIR] = 0.0
+	pres.call(heros, cerf, 10.0)
+	var n: int = sim.treasures.size()
+	cerf.set_vie(0.0)
+	sim.combat.perso_tuer_perso(heros, cerf)
+	_assert(heros.get_ressource(Faune.VIANDE) == 3.0 and heros.get_ressource(Faune.CUIR) == 1.0 and sim.treasures.size() == n and not cerf.is_visible(), "A deer gives meat and leather")
+	var autre: VendettaCharacter = harde.call(Faune.CERF)[1]
+	pres.call(heros, autre, 300.0)
+	autre.set_vie(0.0)
+	sim.combat.perso_tuer_perso(heros, autre)
+	_assert(sim.treasures.size() == n + 1 and sim.treasures[n].get_ressource(Faune.VIANDE) == 3.0, "Killed from afar, it lies on the ground")
+
+	# saves, and the herd comes back
+	var copie := GameSimulation.new()
+	_assert(copie.from_save_dict(JSON.parse_string(JSON.stringify(sim.to_save_dict())), false) and copie.fiefs[cerf.fief_id].animaux == Faune.CERF, "A save keeps them")
+	VB.sim = sim
+	Faune.actualiser(sim)
+	_assert(not cerf.alive and sim.fiefs[cerf.fief_id].repaire_retour > sim.duree_partie, "Not back before long")
+	heros.x = sim.castles[0].x
+	heros.y = sim.castles[0].y
+	sim.duree_partie = sim.fiefs[cerf.fief_id].repaire_retour
+	for _i in range(20):
+		if not cerf.alive:
+			sim.duree_partie = sim.fiefs[cerf.fief_id].repaire_retour
+			Faune.actualiser(sim)
+	_assert(cerf.alive and autre.alive and cerf.is_visible() and cerf.name == sim.fiefs[cerf.fief_id].name, "Then another herd comes")
+	for k in avant:
+		GameConfig.set(k, avant[k])
+	VB.sim = vb_avant
+
+
 func _test_nuit() -> void:
 	print("[5a6] The night...")
 	var vb_avant = VB.sim

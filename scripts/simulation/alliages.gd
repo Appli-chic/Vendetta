@@ -153,6 +153,7 @@ static func creer() -> void:
 			o["create_obj"] = o["id"]   # an effect that lasts is the object itself
 		GameDB.objects.append(o)
 	Sorts.creer()
+	Faune.creer()
 
 
 static func _ameliorer(o: Dictionary, l: Dictionary) -> void:

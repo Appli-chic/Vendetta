@@ -271,6 +271,8 @@ func comportement_ia_persos(i: int, simple: bool = false) -> void:
 	if not p.is_summon and p.fief_id >= 0 and p.fief_id < S.fiefs.size() and S.fiefs[p.fief_id].repaire:
 		if S.fiefs[p.fief_id].horde:
 			EvenementsMonde.ia(S, p)
+		elif S.fiefs[p.fief_id].animaux >= 0:
+			Faune.ia(S, p)
 		else:
 			Repaires.ia_garde(S, p)
 		return

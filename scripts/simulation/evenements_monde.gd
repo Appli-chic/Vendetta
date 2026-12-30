@@ -161,6 +161,7 @@ static func actualiser(S: GameSimulation) -> void:
 	if S.evenement.is_empty():
 		return
 	Iles.actualiser(S)
+	Faune.actualiser(S)
 	var type: String = en_cours(S)
 	if type == "":
 		if S.duree_partie >= int(S.evenement["prochain"]) and not (_kraken_attendu(S) and declencher(S, KRAKEN)) and not declencher(S, _tirer(S)):

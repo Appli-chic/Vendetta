@@ -1,0 +1,30 @@
+class_name FauneRendu
+extends RefCounted
+## Draws the wild animals (Faune): our own sheet, laid out like the characters of
+## RPG Maker MZ. One species after the other, 3 steps each, a row per direction.
+
+const IMAGE: String = "res://assets/images/Decors/Faune.png"
+const COTE: float = 48.0
+const TAILLES: Array[float] = [30.0, 42.0, 38.0, 38.0, 46.0]   # world px of a frame, per species
+const RANGEES: Array[int] = [3, 2, 0, 1]   # up, right, down, left -> row
+
+static var _tex: Texture2D = null
+
+
+## False: not an animal, or no sheet
+static func dessiner(ci: CanvasItem, S: GameSimulation, c: VendettaCharacter, pos: Vector2, alpha: float, eau: int, teinte: Color) -> bool:
+	if not Faune.est(S, c):
+		return false
+	if _tex == null and ResourceLoader.exists(IMAGE):
+		_tex = load(IMAGE)
+	if _tex == null:
+		return false
+	var espece: int = S.fiefs[c.fief_id].animaux
+	var t: float = TAILLES[espece]
+	var pas: int = 1 if c.walk_step == 3 or not c.moving else clampi(c.walk_step, 0, 2)
+	# standing still they keep looking somewhere, not all the same way
+	var rang: int = RANGEES[c.facing - 1] if c.facing > 0 and c.facing < 5 else 1 + c.id % 2
+	var haut: float = clampf(1.0 - eau / t, 0.0, 1.0)   # what is under the water is not drawn
+	ci.draw_texture_rect_region(_tex, Rect2(pos.x + c.width * 0.5 - t * 0.5, pos.y + c.height + 2.0 - t, t, t * haut),
+		Rect2((espece * 3 + pas) * COTE, rang * COTE, COTE, COTE * haut), Color(teinte.r, teinte.g, teinte.b, alpha))
+	return true

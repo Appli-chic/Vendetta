@@ -3212,7 +3212,7 @@ func _draw_win_map(canvas: CanvasItem, font: Font, wp: Vector2, p: VendettaChara
 	var ping_phase: float = fmod(t_s * 1.4, 1.0)
 	var army_sel: bool = ij != null and ij.armee_selectionnee
 	for c in sim.characters:
-		if c.id == p.id or not _map_shows_char(c): continue
+		if c.id == p.id or not _map_shows_char(c) or Faune.est(sim, c): continue
 		var ppos: Vector2 = _map_world_to_rect(c.x, c.y, abs_mr)
 		if not abs_mr.has_point(ppos): continue
 		if c.is_in_combat():

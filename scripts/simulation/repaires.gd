@@ -230,7 +230,7 @@ static func _preparer_membre(S: GameSimulation, f: Fief, p: VendettaCharacter) -
 ## Every 10 ticks, with the other slow actions
 static func actualiser(S: GameSimulation) -> void:
 	for f in S.fiefs:
-		if not f.repaire or f.horde or f.ile >= 0:
+		if not f.repaire or f.horde or f.ile >= 0 or f.animaux >= 0:
 			continue
 		if f.repaire_vaincu:
 			if S.duree_partie >= f.repaire_retour and not _revenir(S, f):
@@ -410,7 +410,7 @@ static func _ronde(S: GameSimulation, c: VendettaBuilding, p: VendettaCharacter)
 ## the player and every soldier under orders choose their targets freely.
 ## The attackers of a world event are everybody's enemies, but nobody swims to a kraken.
 static func ignore(S: GameSimulation, p: VendettaCharacter, fief_cible: int) -> bool:
-	if p.is_ai and p.is_summon and fief_cible >= 0 and fief_cible < S.fiefs.size() and S.fiefs[fief_cible].ile >= 0:
+	if p.is_ai and p.is_summon and fief_cible >= 0 and fief_cible < S.fiefs.size() and (S.fiefs[fief_cible].ile >= 0 or S.fiefs[fief_cible].animaux >= 0):
 		return not Iles.combattant(S, p)   # a computer mage's creatures neither
 	return p.is_ai and not p.is_summon and fief_cible >= 0 and fief_cible < S.fiefs.size() \
 		and S.fiefs[fief_cible].repaire and (not S.fiefs[fief_cible].horde or EvenementsMonde.en_cours(S) == EvenementsMonde.KRAKEN)

@@ -1284,7 +1284,9 @@ func _draw_character_entity(c: VendettaCharacter, player: VendettaCharacter, _fo
 	if c.is_summon and c.race_idx == int(Sorts.races.get("gardien", -1)):
 		teinte *= TEINTE_GARDIEN
 	var repaire: Fief = RepairesMZ.fief_de(sim, c)
-	if repaire == null:
+	if FauneRendu.dessiner(self, sim, c, pos, alpha, water_clip, teinte):
+		pass
+	elif repaire == null:
 		composer.draw_character(self, c, pos, alpha, water_clip, teinte, barque)
 	elif not RepairesMZ.dessiner(self, repaire, c, pos, alpha, water_clip, teinte):
 		composer.draw_character(self, c, pos, alpha, water_clip, teinte * RepairesMZ.TEINTE)

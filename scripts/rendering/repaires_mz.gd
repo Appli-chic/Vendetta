@@ -111,6 +111,8 @@ static func fief_de(sim: GameSimulation, c: VendettaCharacter) -> Fief:
 	if c.is_projectile or c.is_summon or c.fief_id < 0 or c.fief_id >= sim.fiefs.size():
 		return null
 	var f: Fief = sim.fiefs[c.fief_id]
+	if f.animaux >= 0:
+		return null   # Faune: see FauneRendu
 	if f.horde and not DESIGNS.has(f.people_idx):
 		return null   # the merchant of the world events: an ordinary person
 	return f if f.repaire else null
