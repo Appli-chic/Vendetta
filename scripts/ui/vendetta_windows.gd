@@ -514,11 +514,11 @@ func is_window_visible(win_idx: int) -> bool:
 		0:
 			var in_any: bool = p.in_own_house or p.in_other_house or p.in_own_castle or p.in_other_castle
 			var alive_or_temple: bool = p.alive or ((p.in_own_house or p.in_other_house) and _occupied_service(p) == 1)
-			return info_btn_on[0] and in_any and alive_or_temple
-		1: return info_btn_on[1] and p.alive
+			return info_btn_on[0] and (in_any and alive_or_temple or MarcheNeutre.ici(sim, p) != null)
+		1: return info_btn_on[1]   # (hidden from the dead in VB; now they may look, see _consulter)
 		2: return info_btn_on[2]
 		3: return info_btn_on[3]
-		4: return info_btn_on[4] and p.alive
+		4: return info_btn_on[4]
 		6: return info_btn_on[6]
 		7: return info_btn_on[8] and not sim.objectives.is_empty()
 		8: return info_btn_on[9]
@@ -772,6 +772,8 @@ func handle_mouse_button(mpos: Vector2, btn: int, pressed: bool, ctrl: bool, shi
 				win_pos[wi] = _clamp_win_pos(wi, DEFAULT_POS[wi])
 			return {"consumed": true, "action": ""}
 
+		if not p.alive and wi in [1, 4] and _consulter(wi, lp, btn, p):
+			return {"consumed": true, "action": ""}
 		match wi:
 			0: _click_win_building(lp, btn, ctrl, shift, p)
 			1: _click_win_resources(lp, btn, ctrl, p)
@@ -785,8 +787,27 @@ func handle_mouse_button(mpos: Vector2, btn: int, pressed: bool, ctrl: bool, shi
 	return {"consumed": false, "action": ""}
 
 
+var _au_marche: bool = false
+
+## The dead look at their things without touching them: only moving the window
+## and scrolling. False: the click goes on.
+func _consulter(wi: int, lp: Vector2, btn: int, _p: VendettaCharacter) -> bool:
+	if lp.y < 38.0 or (wi == 1 and (RES_SCROLL_UP_RECT.has_point(lp) or RES_SCROLL_DOWN_RECT.has_point(lp) or RES_SCROLL_TRACK_RECT.has_point(lp))):
+		return false
+	if btn == MOUSE_BUTTON_LEFT:
+		_live_drag_win_idx = wi
+		_live_drag_offset = lp
+	return true
+
+
 ## Window 0 (building / castle) buttons -> InterfaceJoueur (Interieur_Boutons)
 func _click_win_building(lp: Vector2, btn: int, ctrl: bool, shift: bool, p: VendettaCharacter) -> void:
+	var neutre: Fief = MarcheNeutre.ici(sim, p)
+	if neutre != null:
+		if btn == MOUSE_BUTTON_LEFT and not FenetreMarche.clic(self, neutre, lp, p):
+			_live_drag_win_idx = 0
+			_live_drag_offset = lp
+		return
 	var gauche: bool = btn == MOUSE_BUTTON_LEFT
 	var droit: bool = btn == MOUSE_BUTTON_RIGHT
 	var in_castle: bool = p.in_own_castle or p.in_other_castle
@@ -1381,6 +1402,9 @@ func update_hover(mpos: Vector2, alt: bool, shift: bool) -> String:
 
 
 func _hover_win_building(lp: Vector2, p: VendettaCharacter) -> String:
+	var neutre: Fief = MarcheNeutre.ici(sim, p)
+	if neutre != null:
+		return FenetreMarche.survol(self, neutre, lp, p)
 	var in_castle: bool = p.in_own_castle or p.in_other_castle
 	var h: VendettaBuilding = sim.get_house(p.id if p.in_own_house else p.target_house_id) if (p.in_own_house or p.in_other_house) else null
 	if in_castle or (h != null and h.is_market):
@@ -1878,6 +1902,12 @@ func draw_all(canvas: CanvasItem, font: Font) -> void:
 	if p == null:
 		return
 
+	# walking up to the stalls of a market opens its window; it can be closed
+	var au_marche: bool = MarcheNeutre.ici(sim, p) != null
+	if au_marche and not _au_marche and not info_btn_on[0]:
+		toggle_info_button(0)
+	_au_marche = au_marche
+
 	for wi in _visible_order():
 		_draw_window(canvas, font, wi, win_pos[wi], p)
 
@@ -1964,6 +1994,10 @@ func _draw_hp_bar(canvas: CanvasItem, r: Rect2, cur: float, max_v: float) -> voi
 
 
 func _draw_win_building(canvas: CanvasItem, font: Font, wp: Vector2, p: VendettaCharacter) -> void:
+	var neutre: Fief = MarcheNeutre.ici(sim, p)
+	if neutre != null:
+		FenetreMarche.dessiner(self, canvas, font, wp, neutre, p)
+		return
 	var en: bool = GameDB.lang_idx == 1
 	var in_castle: bool = p.in_own_castle or p.in_other_castle
 	var h: VendettaBuilding = sim.get_house(p.id if p.in_own_house else p.target_house_id) if (p.in_own_house or p.in_other_house) else null

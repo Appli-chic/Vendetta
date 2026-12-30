@@ -32,4 +32,8 @@ static func dessiner(ci: CanvasItem, S: GameSimulation, c: VendettaCharacter, po
 	var haut: float = clampf(1.0 - eau / t, 0.0, 1.0)   # what is under the water is not drawn
 	ci.draw_texture_rect_region(_tex, Rect2(pos.x + c.width * 0.5 - t * 0.5, pos.y + c.height + 2.0 - t, t, t * haut),
 		Rect2((espece * 3 + pas) * COTE, rang * COTE, COTE, COTE * haut), Color(teinte.r, teinte.g, teinte.b, alpha))
+	if mule and c.alive:   # the life of the caravan, always in sight
+		var b := Rect2(pos.x + c.width * 0.5 - 24.0, pos.y + c.height - t - 7.0, 48.0, 5.0)
+		ci.draw_rect(b.grow(1.0), Color(0.05, 0.04, 0.03, 0.9 * alpha))
+		ci.draw_rect(Rect2(b.position, Vector2(b.size.x * clampf(c.get_vie() / maxf(1.0, c.get_max_vie()), 0.0, 1.0), b.size.y)), Color(0.92, 0.70, 0.22, alpha))
 	return true

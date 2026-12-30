@@ -25,35 +25,54 @@ extends RefCounted
 ##   b        fief of the bandits (of the caravan, for bandits), -1: none
 ##   fin      duree_partie at which it gives up, whatever happens
 ##   x, y     where the goods were lost
+##   dem, off, obj, chg, fav   of the markets: see MarcheNeutre
 
 const MARCHANDS: String = "marchands"
 const BRIGANDS: String = "brigands"
 const MARCHE: String = "marche"
 
 # ---- The markets
-const VILLAGES_PAR_MARCHE: float = 3.0
-const MARCHES_MAX: int = 5
-const LOIN_CHATEAU: float = 900.0      # px, less on small maps
+const VILLAGES_PAR_MARCHE: float = 2.7
+const MARCHES_MAX: int = 6
+const ECART_VOISINS: float = 0.15      # x the difference between the two nearest castles
+const LOIN_CHATEAU: float = 1400.0     # px, less on small maps
 const RAYON_MARCHE: int = 72           # px of free ground
 const ARRIVEE: float = 70.0
-const CANDIDATS: int = 400
+const CANDIDATS: int = 900
 
 # ---- Villagers with the caravan, and those of the nation lying in wait
-const PART_ESCORTEURS: float = 0.05    # of those who can leave their work
-const ESCORTEURS_MAX: int = 3
-const CHANCE_PILLAGE: float = 0.55
-const PART_PILLARDS: float = 0.25      # at most
+const PART_ESCORTEURS: float = 0.15    # of those who can leave their work
+const ESCORTEURS_MIN: int = 3
+const ESCORTEURS_MAX: int = 8
+const CHANCE_PILLAGE: float = 0.85
+const PART_PILLARDS: float = 0.35      # at most
+const TROP_FAIBLES: float = 0.5        # they stay at home
 const AUDACE_MIN: float = 0.8          # x the strength of the caravan: how many come
-const AUDACE_MAX: float = 1.3
-const PILLARDS_MIN: int = 2
-const PILLARDS_MAX: int = 7
+const AUDACE_MAX: float = 1.6
+const PILLARDS_MIN: int = 3
+const PILLARDS_MAX: int = 14
 const PILLAGE_DE: float = 0.35         # of the way: where they may wait
 const PILLAGE_A: float = 0.85
 const DETOURS: float = 1.25            # x the straight line, for people who walk
-const PORTEE_NATION: float = 0.33      # x the diagonal: how far from home it plunders
-const VUE_PILLARDS: float = 380.0
+const PORTEE_NATION: float = 0.45      # x the diagonal: how far from home it plunders
+const VUE_PILLARDS: float = 300.0      # one of them sees it: they all charge
+const CHARGE: float = 900.0
 const PERTES_PILLARDS: float = 0.7     # they run away
-const DEPART_ATTENTE: int = 14         # s the merchant waits for the villagers
+const PREPARATION: int = 25            # s before it leaves, whatever happens: time to join it, or to go and wait for it
+const AVANCE: float = 900.0            # px walked in the meantime
+const DEPART_ATTENTE: int = 45         # s the merchant waits for the villagers
+const PRES_CONVOI: float = 150.0
+## Where they walk around the mule (px ahead, px aside): the guards first
+const PLACES: Array[Vector2] = [Vector2(78, 0), Vector2(-52, 0), Vector2(10, 52), Vector2(10, -52),
+	Vector2(56, 40), Vector2(56, -40), Vector2(-36, 40), Vector2(-36, -40)]
+
+# ---- The caravan itself: the mule and its load
+const VIE: float = 60.0                # (levels add to it)
+const VIE_PAR_AGE: float = 0.8
+
+# ---- For everybody in the nation which brings it to the market, or plunders it
+const RECOMPENSE: int = 100
+const RECOMPENSE_PAR_AGE: float = 0.35
 const DUREE_BUTIN: float = 0.5         # minutes to pick the goods up
 const PORTEURS: int = 2
 const CHARGE_PLEINE: float = 10.0      # of the goods: enough to go home with
@@ -89,8 +108,8 @@ const RAYON_DANGER: float = 260.0
 const RAYON_POURSUITE: float = 420.0
 
 # ---- Bandits
-const CHANCE_EMBUSCADE: float = 0.4    # when no nation lies in wait
-const EMBUSCADE_DEBUT: float = 8.0     # minutes: none before
+const CHANCE_EMBUSCADE: float = 0.35    # besides the nation lying in wait
+const EMBUSCADE_DEBUT: float = 5.0     # minutes: none before
 const PEUPLE_BRIGANDS: int = 8         # in GameDB.peoples: drawn like those of the lairs
 const BRIGANDS_MIN: int = 2
 const BRIGANDS_MAX: int = MEMBRES
@@ -107,8 +126,11 @@ const PRIME_COMBAT: float = 1.6        # x, when bandits were beaten off
 ## Banners for the players concerned only ("fief" or "perso" of the announcement)
 const TEXTES: Dictionary = {
 	"embuscade": [["Embuscade !", "On attaque la caravane : %s"], ["Ambush!", "The caravan is under attack: %s"]],
+	"caravane_depart": [["Votre caravane se prépare", "Escortez-la jusqu'au marché : %s"], ["Your caravan is getting ready", "Escort it to the market: %s"]],
 	"pillage": [["Vos villageois tendent une embuscade", "Une caravane à piller : %s"], ["Your villagers lie in wait", "A caravan to plunder: %s"]],
-	"escorte": [["Escorte réussie", "La caravane est arrivée : +%s or"], ["Escort completed", "The caravan has arrived: +%s gold"]],
+	"escorte": [["Escorte réussie", "La caravane est arrivée : +%s or avec votre prime"], ["Escort completed", "The caravan has arrived: +%s gold with your bonus"]],
+	"caravane_arrivee": [["La caravane est arrivée !", "Votre nation fête l'événement : +%s or pour chacun"], ["The caravan has arrived!", "Your nation celebrates: +%s gold for everybody"]],
+	"caravane_prise": [["Caravane détruite !", "Votre nation fête sa prise : +%s or pour chacun"], ["Caravan destroyed!", "Your nation celebrates its catch: +%s gold for everybody"]],
 	"caravane_perdue": [["Caravane pillée", "Sa cargaison est restée sur la route : %s"], ["Caravan plundered", "Its goods were left on the road: %s"]],
 }
 
@@ -182,7 +204,34 @@ static func description(S: GameSimulation, p: VendettaCharacter) -> String:
 	var f: Fief = convoi(S, p)
 	if f == null or f.convoi["g"] != MARCHANDS:
 		return ""
-	return "%s\n%d %s" % [trajet(S, f), int(f.convoi["n"]), str(VB.res(f.convoi["r"]).get("name", ""))]
+	return ("%s\n%d %s\nReward for a whole nation: %d gold each" if GameDB.lang_idx == 1 else "%s\n%d %s\nRécompense pour toute une nation : %d or chacun") % [
+		trajet(S, f), int(f.convoi["n"]), str(VB.res(f.convoi["r"]).get("name", "")), recompense(S, f)]
+
+
+## 0 .. 1, of the mule and its load
+static func vie(S: GameSimulation, f: Fief) -> float:
+	var mule: VendettaCharacter = membre(S, f, MULE)
+	return clampf(mule.get_vie() / maxf(1.0, mule.get_max_vie()), 0.0, 1.0) if mule != null and mule.alive else 0.0
+
+
+## For each person of the nation
+static func recompense(S: GameSimulation, f: Fief) -> int:
+	return Primes._rond(RECOMPENSE * (1.0 + RECOMPENSE_PAR_AGE * S.fiefs[f.convoi["de"]].age))
+
+
+## Gold for everybody, and a feast: they are well fed and in good spirits
+static func _recompenser(S: GameSimulation, f: Fief, nation: int, cle: String) -> void:
+	var or_: int = recompense(S, f)
+	for p in S.characters:
+		if p.fief_id != nation or p.is_summon or p.is_projectile:
+			continue
+		var bonus: int = prime(S, f) if cle == "caravane_arrivee" and p.joueur > 0 and part_escorte(f, p) >= PART_ESCORTE else 0
+		p.set_argent(p.get_argent() + or_ + bonus)
+		if p.alive:
+			p.morale = p.get_max_moral()
+			Auberge.rassasier(S, p)
+		if p.joueur > 0:
+			S.evenement_annonce.emit({"cle": "escorte" if bonus > 0 else cle, "nom": str(or_ + bonus), "perso": p.id})
 
 
 # ================================================================ course
@@ -198,6 +247,7 @@ static func actualiser(S: GameSimulation) -> void:
 		elif f.convoi["g"] == BRIGANDS:
 			_mener_brigands(S, f)
 	_engages.clear()
+	MarcheNeutre.actualiser(S)
 	_rapporter(S)
 	for f in en_route(S):
 		for i: int in f.convoi["esc"] + f.convoi["pil"]:
@@ -224,18 +274,24 @@ static func _tirer_depart(S: GameSimulation) -> bool:
 	return partir(S, de)
 
 
-## What a village has most of -> [resource, how many], []: nothing to spare
-static func cargaison(de: Fief) -> Array:
+## What a village has most of, rather what that market looks for -> [resource, how many],
+## []: nothing to spare
+static func cargaison(de: Fief, marche: Fief = null) -> Array:
 	var choix: int = -1
 	var mieux: float = 0.0
 	for r in range(GameDB.resources.size()):
 		if Alliages.hors_echange(r) or de.get_ressource(r) < STOCK_MIN:
 			continue
-		var note: float = de.get_ressource(r) * sqrt(float(VB.res(r).get("sell_price", 0.0)))
+		var note: float = de.get_ressource(r) * sqrt(float(VB.res(r).get("sell_price", 0.0))) * _cours(marche, r)
 		if note > mieux:
 			mieux = note
 			choix = r
 	return [] if choix < 0 else [choix, mini(CHARGE_MAX, int(de.get_ressource(choix) * PART_STOCK))]
+
+
+## x the price
+static func _cours(marche: Fief, r: int) -> float:
+	return MarcheNeutre.DEMANDE if marche != null and marche.convoi["dem"].has(r) else 1.0
 
 
 ## False when there is nothing to sell, or no market by land
@@ -255,6 +311,7 @@ static func partir(S: GameSimulation, de: Fief) -> bool:
 			break
 	if vers == null:
 		return false
+	biens = cargaison(de, vers)
 	var f: Fief = _fief_libre(S, MARCHANDS)
 	var valeur: float = biens[1] * float(VB.res(biens[0])["sell_price"])
 	de.add_resource(biens[0], -biens[1])
@@ -264,15 +321,16 @@ static func partir(S: GameSimulation, de: Fief) -> bool:
 	f.convoi = lire({"g": MARCHANDS, "de": de.id, "vers": vers.id, "r": biens[0], "n": biens[1], "or": Primes._rond(valeur * BOURSE),
 		"fin": S.duree_partie + EvenementsMonde._ticks(S, DUREE_MAX)})
 	f.convoi_route = route
-	f.convoi["esc"] = _volontaires(S, de, PART_ESCORTEURS, 1, ESCORTEURS_MAX)
+	f.convoi["esc"] = _volontaires(S, de, PART_ESCORTEURS, ESCORTEURS_MIN, ESCORTEURS_MAX, ici)
 	_lever(S, f, de)
 	@warning_ignore("integer_division")
 	var points: int = route.size() / 2
 	if EvenementsMonde.minutes(S) >= EMBUSCADE_DEBUT:
 		if VB.rnd() < CHANCE_PILLAGE:
 			_poster_pillards(S, f)
-		if int(f.convoi["pf"]) < 0 and VB.rnd() < CHANCE_EMBUSCADE:
+		if VB.rnd() < CHANCE_EMBUSCADE:
 			f.convoi["emb"] = int(points * (0.35 + 0.3 * VB.rnd()))
+	S.evenement_annonce.emit({"cle": "caravane_depart", "nom": trajet(S, f), "fief": de.id})
 	S.emit_log(("A caravan sets off: %s (%d %s)" if GameDB.lang_idx == 1 else "Une caravane se met en route : %s (%d %s)") %
 		[trajet(S, f), biens[1], str(VB.res(biens[0]).get("name", ""))])
 	return true
@@ -291,30 +349,51 @@ static func preparer(S: GameSimulation) -> void:
 		_installer(S, v)
 
 
-## As far from the two or three nearest castles, near a road; x < 0: none
+## The first one in the middle of all the kingdoms, the next ones where the
+## villages have the longest way to a market; never at somebody's door. x < 0: none
 static func _place_marche(S: GameSimulation, villages: Array[Fief]) -> Vector2:
 	var W: WorldMap = S.world
 	var loin: float = minf(LOIN_CHATEAU, W.diagonal * 0.16)
-	var deja: Array[Fief] = marches(S)
-	var essais: Array = []   # [note, place, nearest castles]
+	var deja: Array = marches(S).map(func(m: Fief) -> Vector2: return lieu(S, m))
+	var centres: Array = villages.map(func(f: Fief) -> Vector2: return Repaires._centre(S.castles[f.id]))
+	var trajets: Array = centres.map(func(c: Vector2) -> float: return deja.reduce(func(d: float, m: Vector2) -> float: return minf(d, m.distance_to(c)), INF))
+	var milieu: Vector2 = centres.reduce(func(t: Vector2, c: Vector2) -> Vector2: return t + c, Vector2.ZERO) / centres.size()
+	var essais: Array = []   # [note, place, castles that would come here]: the ground is looked at afterwards
 	for _e in range(CANDIDATS):
 		var v := Vector2(160.0 + VB.rnd() * (W.width * W.tile_w - 320.0), 160.0 + VB.rnd() * (W.height * W.tile_h - 320.0))
-		if not EvenementsMonde._libre(S, v, RAYON_MARCHE) or Iles.sur(W, v, 64.0) or Repaires.distance_repaire(S, v.x, v.y) < loin * 0.7:
+		if deja.any(func(m: Vector2) -> bool: return m.distance_to(v) < W.diagonal * 0.18):
 			continue
-		if deja.any(func(m: Fief) -> bool: return lieu(S, m).distance_to(v) < W.diagonal * 0.25):
+		var proche: float = INF
+		var second: float = INF
+		var somme: float = 0.0
+		var clients: Array = []
+		for k in range(centres.size()):
+			var d: float = v.distance_to(centres[k])
+			if d < proche:
+				second = proche
+				proche = d
+			elif d < second:
+				second = d
+			somme += pow(minf(d, trajets[k]), 4.0)   # above all the longest ways
+			if d < trajets[k]:
+				clients.append(centres[k])
+		if proche < loin:
 			continue
-		var d: Array = villages.map(func(f: Fief) -> Array: return [v.distance_to(Repaires._centre(S.castles[f.id])), f.id])
-		d.sort()
-		if d[0][0] < loin or S.houses.any(func(h: VendettaBuilding) -> bool: return h.is_visible() and Repaires._centre(h).distance_to(v) < 200.0) \
-				or S.resources.any(func(n: ResourceNode) -> bool: return Vector2(n.x + 16.0, n.y + 16.0).distance_to(v) < RAYON_MARCHE + 24.0):
-			continue
-		d = d.slice(0, 3)
-		essais.append([d[-1][0] * 2.0 - d[0][0] + (0.0 if _route_pres(W, v) else W.diagonal * 0.1), v, d])
+		# a market of one village would be nobody else's business
+		essais.append([(v.distance_to(milieu) if deja.is_empty() else pow(somme / centres.size(), 0.25)) + (second - proche) * ECART_VOISINS, v, clients])
 	essais.sort_custom(func(a: Array, b: Array) -> bool: return a[0] < b[0])
-	for e: Array in essais.slice(0, 6):
-		if e[2].all(func(x: Array) -> bool: return not chemin(W, Repaires._centre(S.castles[x[1]]), e[1]).is_empty()):
-			return e[1]
+	@warning_ignore("integer_division")
+	for sur_la_route: bool in [true, false]:
+		for e: Array in essais.slice(0, CANDIDATS / 12 if sur_la_route else CANDIDATS):
+			if (not sur_la_route or _route_pres(W, e[1])) and _place_libre(S, e[1], loin) and e[2].all(func(c: Vector2) -> bool: return not chemin(W, c, e[1]).is_empty()):
+				return e[1]
 	return Vector2(-1, -1)
+
+
+static func _place_libre(S: GameSimulation, v: Vector2, loin: float) -> bool:
+	return EvenementsMonde._libre(S, v, RAYON_MARCHE) and not Iles.sur(S.world, v, 64.0) and Repaires.distance_repaire(S, v.x, v.y) >= loin * 0.7 \
+		and not S.houses.any(func(h: VendettaBuilding) -> bool: return h.is_visible() and Repaires._centre(h).distance_to(v) < 200.0) \
+		and not S.resources.any(func(n: ResourceNode) -> bool: return Vector2(n.x + 16.0, n.y + 16.0).distance_to(v) < RAYON_MARCHE + 24.0)
 
 
 static func _route_pres(W: WorldMap, v: Vector2) -> bool:
@@ -347,16 +426,16 @@ static func _installer(S: GameSimulation, v: Vector2) -> void:
 		p.set_visible(true)
 
 
-## By the part of the map it stands in
+## The first is the central one; the others by the part of the map they stand in
 static func _nom_marche(S: GameSimulation, v: Vector2) -> String:
 	var en: bool = GameDB.lang_idx == 1
+	if marches(S).size() <= 1:   # it is already counted
+		return "Central market" if en else "Marché central"
 	var c := Vector2(S.world.width * S.world.tile_w, S.world.height * S.world.tile_h) * 0.5
 	var d: Vector2 = (v - c) / c
-	var noms: Array = ["Central market", "North market", "South market", "West market", "East market"] if en \
-		else ["Marché central", "Marché du Nord", "Marché du Sud", "Marché de l'Ouest", "Marché de l'Est"]
-	var k: int = 0
-	if d.length() > 0.22:
-		k = (1 if d.y < 0.0 else 2) if absf(d.y) > absf(d.x) else (3 if d.x < 0.0 else 4)
+	var noms: Array = ["North market", "South market", "West market", "East market"] if en \
+		else ["Marché du Nord", "Marché du Sud", "Marché de l'Ouest", "Marché de l'Est"]
+	var k: int = (0 if d.y < 0.0 else 1) if absf(d.y) > absf(d.x) else (2 if d.x < 0.0 else 3)
 	var n: int = marches(S).filter(func(f: Fief) -> bool: return f.name.begins_with(noms[k])).size()
 	return noms[k] if n == 0 else "%s %d" % [noms[k], n + 1]
 
@@ -374,20 +453,20 @@ static func ia_membre(S: GameSimulation, p: VendettaCharacter) -> bool:
 	return true
 
 
-## The strongest of those who can leave their work
-static func _volontaires(S: GameSimulation, f: Fief, part: float, mini_gens: int, maxi_gens: int) -> Array:
+## The strongest of those who can leave their work, rather near `place`
+static func _volontaires(S: GameSimulation, f: Fief, part: float, mini_gens: int, maxi_gens: int, place: Vector2) -> Array:
 	var l: Array = S.characters.filter(func(p: VendettaCharacter) -> bool:
 		return p.fief_id == f.id and Raids._peut_partir(p) and p.get_vie() > p.get_max_vie() * 0.7 and not f.raid_membres.has(p.id) and not _engages.has(p.id))
 	if l.size() < 4:
 		return []
 	var forces: Dictionary = {}
 	for p: VendettaCharacter in l:
-		forces[p.id] = Raids.force([p])
+		forces[p.id] = Raids.force([p]) / (1.0 + _pied(p).distance_to(place) / 1500.0)
 	l.sort_custom(func(a: VendettaCharacter, b: VendettaCharacter) -> bool: return forces[a.id] > forces[b.id] or (forces[a.id] == forces[b.id] and a.id < b.id))
 	return l.slice(0, clampi(roundi(l.size() * part), mini_gens, maxi_gens)).map(func(p: VendettaCharacter) -> int: return p.id)
 
 
-## The nation, not led by a player, that can best reach the road before the caravan
+## The nation that can best reach the road before the caravan
 static func _poster_pillards(S: GameSimulation, f: Fief) -> void:
 	var choix: Fief = null
 	var point: int = 0
@@ -395,7 +474,7 @@ static func _poster_pillards(S: GameSimulation, f: Fief) -> void:
 	@warning_ignore("integer_division")
 	var points: int = f.convoi_route.size() / 2
 	for x in EvenementsMonde._villages(S):
-		if x.team_id == f.team_id or x.raid_cible >= 0 or (x.emperor_id >= 0 and S.characters[x.emperor_id].joueur > 0):
+		if x.team_id == f.team_id or x.raid_cible >= 0:
 			continue
 		var centre: Vector2 = Repaires._centre(S.castles[x.id])
 		var avant := Vector2(f.convoi_route[0], f.convoi_route[1])
@@ -406,7 +485,7 @@ static func _poster_pillards(S: GameSimulation, f: Fief) -> void:
 			avant = v
 			if i < points * PILLAGE_DE or i > points * PILLAGE_A:
 				continue
-			var m: float = chemin_fait * 4.0 / PAS_MARCHAND - v.distance_to(centre) * DETOURS
+			var m: float = chemin_fait * 4.0 / PAS_MARCHAND + AVANCE - v.distance_to(centre) * DETOURS
 			if m > marge and v.distance_to(centre) < S.world.diagonal * PORTEE_NATION:
 				marge = m
 				choix = x
@@ -416,9 +495,9 @@ static func _poster_pillards(S: GameSimulation, f: Fief) -> void:
 	# as many as it takes against those who guard it, or nobody
 	var gardes: float = Raids.force(S.characters.filter(func(p: VendettaCharacter) -> bool: return p.fief_id == f.id and p.alive) + f.convoi["esc"].map(func(i: int) -> VendettaCharacter: return S.characters[i]))
 	var voulue: float = gardes * (AUDACE_MIN + (AUDACE_MAX - AUDACE_MIN) * VB.rnd())
-	var gens: Array = _volontaires(S, choix, PART_PILLARDS, PILLARDS_MIN, PILLARDS_MAX)
+	var gens: Array = _volontaires(S, choix, PART_PILLARDS, PILLARDS_MIN, PILLARDS_MAX, Vector2(f.convoi_route[point * 2], f.convoi_route[point * 2 + 1]))
 	var force: Callable = func(n: int) -> float: return Raids.force(gens.slice(0, n).map(func(i: int) -> VendettaCharacter: return S.characters[i]))
-	if gens.size() < PILLARDS_MIN or force.call(gens.size()) < gardes * AUDACE_MIN:
+	if gens.size() < PILLARDS_MIN or force.call(gens.size()) < gardes * TROP_FAIBLES:
 		return
 	var nombre: int = PILLARDS_MIN
 	while nombre < gens.size() and force.call(nombre) < voulue:
@@ -444,7 +523,12 @@ static func _mener_pillards(S: GameSimulation, f: Fief, ici: Vector2) -> void:
 	var place := Vector2(f.convoi_route[int(c["pi"]) * 2], f.convoi_route[int(c["pi"]) * 2 + 1])
 	var butin: int = _butin(S, c) if perdue else -1
 	# nobody can carry it all: two at a time, while the others hold the guards off
+	var mule: VendettaCharacter = membre(S, f, MULE)
 	var porteurs: Array = c["pil"].filter(func(i: int) -> bool: return S.characters[i].get_ressource(c["r"]) < CHARGE_PLEINE).slice(0, PORTEURS) if perdue else []
+	if int(c["vu"]) == 0 and not perdue and c["pil"].any(func(i: int) -> bool: return _pied(S.characters[i]).distance_to(_pied(mule)) < VUE_PILLARDS):
+		c["vu"] = 1
+		S.evenement_annonce.emit({"cle": "embuscade", "nom": trajet(S, f), "fief": c["de"]})
+	var vue: float = CHARGE if int(c["vu"]) == 1 else 0.0
 	for i: int in c["pil"]:
 		var p: VendettaCharacter = S.characters[i]
 		if p.action == 300:
@@ -452,17 +536,16 @@ static func _mener_pillards(S: GameSimulation, f: Fief, ici: Vector2) -> void:
 			if t != null and t.is_attackable() and _pied(p).distance_to(_pied(t)) < RAYON_POURSUITE:
 				continue
 		var cible: VendettaCharacter = null
-		var distance: float = VUE_PILLARDS
+		var distance: float = vue
 		for q in S.characters:
 			if q.is_attackable() and (q.fief_id == f.id or c["esc"].has(q.id)):
 				var d: float = _pied(p).distance_to(_pied(q))
 				if d < distance:
 					distance = d
 					cible = q
+		if not perdue and i % 2 == 0 and mule.is_attackable() and _pied(p).distance_to(_pied(mule)) < vue:
+			cible = mule   # half of them go straight for the goods
 		if cible != null and not porteurs.has(i):
-			if int(c["vu"]) == 0:
-				c["vu"] = 1
-				S.evenement_annonce.emit({"cle": "embuscade", "nom": trajet(S, f), "fief": c["de"]})
 			p.attaquer_perso(cible.id)
 		elif perdue:
 			if butin >= 0 and porteurs.has(i) and p.action != 204:
@@ -632,6 +715,7 @@ static func _lever(S: GameSimulation, f: Fief, de: Fief) -> void:
 		p.changer_race_personnage_equipement()
 		p.resurrection_lives = 0
 		p.berserk = 0
+		p.unattackable = k == MARCHAND   # they are after the goods
 		if k >= 2:
 			for o: int in Auberge.TENUES[clampi(de.age, 0, Auberge.TENUES.size() - 1)]:
 				p.objet_equiper(o, false)
@@ -646,8 +730,10 @@ static func _lever(S: GameSimulation, f: Fief, de: Fief) -> void:
 	f.name = "Caravan" if en else "Caravane"
 	for k in range(nombre):
 		var p: VendettaCharacter = membre(S, f, k)
+		if k == MULE:
+			p.max_hp = roundi(VIE * (1.0 + VIE_PAR_AGE * de.age))
 		Auberge._en_forme(p)
-		p.name = ("Mule" if k == MULE else (("Merchant (%s)" if en else "Marchand (%s)") if k == MARCHAND else ("Caravan guard (%s)" if en else "Garde de caravane (%s)")) % Raids.nom(S, de))
+		p.name = (("Caravan (%s)" if en else "Caravane (%s)") if k == MULE else (("Merchant (%s)" if en else "Marchand (%s)") if k == MARCHAND else ("Caravan guard (%s)" if en else "Garde de caravane (%s)")) % Raids.nom(S, de))
 
 
 # ================================================================ on the way
@@ -675,9 +761,9 @@ static func _mener(S: GameSimulation, f: Fief) -> void:
 	for k in range(GARDES, MEMBRES):
 		var g: VendettaCharacter = membre(S, f, k)
 		if g.alive:
-			_garder(g, ennemis, mule if k % 2 == 1 else chef, ici, ECART)
-	for i: int in c["esc"]:
-		_garder(S.characters[i], ennemis, mule, ici, ECART * (1.2 + 0.5 * (i % 3)))
+			_garder(g, ennemis, _place_autour(S, f, chef, mule, k - GARDES))
+	for k in range(c["esc"].size()):
+		_garder(S.characters[c["esc"][k]], ennemis, _place_autour(S, f, chef, mule, MEMBRES - GARDES + k))
 	if perdue and (_butin(S, c) < 0 or (ennemis.is_empty() and c["pil"].is_empty())):
 		_dissoudre(S, f)
 		return
@@ -688,7 +774,7 @@ static func _mener(S: GameSimulation, f: Fief) -> void:
 		return
 	if _pied(mule).distance_to(ici) > ECART:
 		_suivre(mule, ici)
-	var attendus: bool = int(c["t"]) < DEPART_ATTENTE and c["esc"].any(func(i: int) -> bool: return _pied(S.characters[i]).distance_to(ici) > 120.0)
+	var attendus: bool = int(c["t"]) < PREPARATION or int(c["t"]) < DEPART_ATTENTE and c["esc"].any(func(i: int) -> bool: return _pied(S.characters[i]).distance_to(ici) > PRES_CONVOI)
 	if attendus or _pied(mule).distance_to(ici) > ECART * 4.0:
 		if chef.action != 0:
 			chef.arreter()
@@ -723,12 +809,12 @@ static func _ennemis(S: GameSimulation, f: Fief, ici: Vector2) -> Array[Vendetta
 		if q.team_id == f.team_id or not q.is_attackable() or q.is_projectile or _pied(q).distance_to(ici) > RAYON_DANGER:
 			continue
 		var cible: VendettaCharacter = S.get_character(q.target_char_id) if q.action == 300 else null
-		if q.fief_id == int(f.convoi["b"]) or f.convoi["pil"].has(q.id) or (cible != null and cible.fief_id == f.id):
+		if q.fief_id == int(f.convoi["b"]) or f.convoi["pil"].has(q.id) or (cible != null and (cible.fief_id == f.id or f.convoi["esc"].has(cible.id))):
 			l.append(q)
 	return l
 
 
-static func _garder(g: VendettaCharacter, ennemis: Array[VendettaCharacter], suivi: VendettaCharacter, ici: Vector2, ecart: float) -> void:
+static func _garder(g: VendettaCharacter, ennemis: Array[VendettaCharacter], place: Vector2) -> void:
 	var cible: VendettaCharacter = null
 	for q in ennemis:
 		if cible == null or _pied(g).distance_to(_pied(q)) < _pied(g).distance_to(_pied(cible)):
@@ -736,19 +822,27 @@ static func _garder(g: VendettaCharacter, ennemis: Array[VendettaCharacter], sui
 	if cible != null:
 		if g.action != 300 or not ennemis.any(func(q: VendettaCharacter) -> bool: return q.id == g.target_char_id):
 			g.attaquer_perso(cible.id)
-	elif _pied(g).distance_to(_pied(suivi)) > ecart or g.action == 300:
-		_suivre(g, _pied(suivi) if suivi.alive else ici)
+	elif _pied(g).distance_to(place) > 16.0 or g.action == 300:
+		_suivre(g, place)
+
+
+## Around the caravan, in the direction it goes
+static func _place_autour(S: GameSimulation, f: Fief, chef: VendettaCharacter, mule: VendettaCharacter, rang: int) -> Vector2:
+	var centre: Vector2 = _pied(mule)
+	var i: int = mini(int(f.convoi["i"]) * 2, f.convoi_route.size() - 2)
+	var sens: Vector2 = Vector2(f.convoi_route[i], f.convoi_route[i + 1]) - _pied(chef)
+	sens = sens.normalized() if sens.length() > 1.0 else Vector2.RIGHT
+	var p: Vector2 = PLACES[rang % PLACES.size()]
+	var v: Vector2 = centre + sens * p.x + sens.orthogonal() * p.y
+	return v if Faune._libre(S, v) else centre
 
 
 static func _arriver(S: GameSimulation, f: Fief) -> void:
 	var c: Dictionary = f.convoi
 	var de: Fief = S.fiefs[c["de"]]
-	de.gold += c["n"] * float(VB.res(c["r"])["sell_price"]) * MARGE
-	for p in S.characters:
-		if p.joueur > 0 and p.alive and concerne(f, p) and part_escorte(f, p) >= PART_ESCORTE:
-			var or_: int = prime(S, f)
-			p.set_argent(p.get_argent() + or_)
-			S.evenement_annonce.emit({"cle": "escorte", "nom": str(or_), "perso": p.id})
+	de.gold += c["n"] * float(VB.res(c["r"])["sell_price"]) * MARGE * _cours(S.fiefs[c["vers"]], c["r"])
+	S.fiefs[c["vers"]].convoi["fav"] = de.id
+	_recompenser(S, f, de.id, "caravane_arrivee")
 	S.emit_log(("The caravan has arrived: %s" if GameDB.lang_idx == 1 else "La caravane est arrivée : %s") % trajet(S, f))
 	_dissoudre(S, f)
 
@@ -764,12 +858,14 @@ static func _dissoudre(S: GameSimulation, f: Fief) -> void:
 
 ## Before the usual spoils of `def`. The merchant or the mule is dead: the goods
 ## and the purse lie on the ground, for whoever takes them
-static func tuer(S: GameSimulation, def: VendettaCharacter) -> void:
+static func tuer(S: GameSimulation, att: VendettaCharacter, def: VendettaCharacter) -> void:
 	if not est(S, def):
 		return
 	var f: Fief = S.fiefs[def.fief_id]
-	if def.id - f.repaire_chef >= GARDES or int(f.convoi["n"]) == 0:
+	if def.id - f.repaire_chef != MULE or int(f.convoi["n"]) == 0:
 		return
+	if att != null and att.fief_id >= 0 and not S.fiefs[att.fief_id].repaire and S.fiefs[att.fief_id].team_id != f.team_id:
+		_recompenser(S, f, att.fief_id, "caravane_prise")
 	var it: int = S.tresor_creer(int(def.x + def.width / 2.0) - S.AFF_TRESOR_W / 2, int(def.y + def.height) - S.AFF_TRESOR_H)
 	S.treasures[it].set_ressource(f.convoi["r"], float(f.convoi["n"]))
 	S.treasures[it].set_argent(float(f.convoi["or"]))
@@ -836,6 +932,9 @@ static func _mener_brigands(S: GameSimulation, b: Fief) -> void:
 			if d < distance and (a_elle or (d < RAYON_DANGER * 0.6 and not Repaires._monstre(S, q))):
 				distance = d
 				cible = q
+		var mule: VendettaCharacter = membre(S, proie, MULE)
+		if not fini and p.id % 2 == 0 and mule.is_attackable():
+			cible = mule
 		if cible != null:
 			p.attaquer_perso(cible.id)
 
@@ -845,9 +944,9 @@ static func lire(d: Dictionary) -> Dictionary:
 	if d.is_empty():
 		return {}
 	var out: Dictionary = {"g": str(d.get("g", "")), "e": {}}
-	for k: String in ["de", "vers", "r", "n", "or", "i", "t", "emb", "b", "fin", "pf", "pn", "pi", "vu", "x", "y"]:
-		out[k] = int(d.get(k, -1 if k in ["emb", "b", "pf"] else 0))
-	for k: String in ["esc", "pil"]:
+	for k: String in ["de", "vers", "r", "n", "or", "i", "t", "emb", "b", "fin", "pf", "pn", "pi", "vu", "x", "y", "chg", "fav"]:
+		out[k] = int(d.get(k, -1 if k in ["emb", "b", "pf", "fav"] else 0))
+	for k: String in ["esc", "pil", "dem", "off", "obj"]:
 		out[k] = d.get(k, []).map(func(v: Variant) -> int: return int(v))
 	for k in d.get("e", {}):
 		out["e"][str(k)] = int(d["e"][k])

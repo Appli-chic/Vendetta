@@ -366,26 +366,30 @@ func _draw_caravane(font: Font, y: float) -> void:
 		if not Caravanes.concerne(f, p):   # one to plunder, near here or waited for by this village
 			if f.team_id != p.team_id and (int(f.convoi["pf"]) == p.fief_id or distance < PRES_CARAVANE):
 				y = _etiquette_caravane(font, y, "%s %s · %d %s" % ["Enemy caravan" if en else "Caravane ennemie", Caravanes.trajet(sim, f),
-					int(f.convoi["n"]), str(VB.res(f.convoi["r"]).get("name", ""))], COL_MENACE)
+					int(f.convoi["n"]), str(VB.res(f.convoi["r"]).get("name", ""))] + (" · %d gold each if destroyed" if en else " · %d or chacun si détruite") % Caravanes.recompense(sim, f), COL_MENACE, Caravanes.vie(sim, f))
 			continue
 		var pres: bool = distance < Caravanes.RAYON_ESCORTE
 		var part: float = Caravanes.part_escorte(f, p)
 		var txt: String = "%s %s  %d %%" % ["Caravan" if en else "Caravane", Caravanes.trajet(sim, f), int(Caravanes.avancement(f) * 100.0)]
-		txt += (" · escort: %d gold" if en else " · escorte : %d or") % Caravanes.prime(sim, f)
+		txt += (" · %d gold each · escort: +%d" if en else " · %d or chacun · escorte : +%d") % [Caravanes.recompense(sim, f), Caravanes.prime(sim, f)]
 		if pres or part > 0.0:
 			txt += " (%d %%)" % int(part * 100.0)
-		y = _etiquette_caravane(font, y, txt, Color(0.55, 0.78, 0.40) if pres else ThemeFactory.COL_GOLD_DIM)
+		y = _etiquette_caravane(font, y, txt, Color(0.55, 0.78, 0.40) if pres else ThemeFactory.COL_GOLD_DIM, Caravanes.vie(sim, f))
 
 
 const PRES_CARAVANE: float = 1400.0   # px
 
 ## Returns where the next line goes
-func _etiquette_caravane(font: Font, y: float, txt: String, col: Color) -> float:
+func _etiquette_caravane(font: Font, y: float, txt: String, col: Color, vie: float) -> float:
 	var w: float = font.get_string_size(txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 11).x + 24.0
 	var r := Rect2(roundf((_vp_w() - w) * 0.5), y, w, 20.0)
 	_boite(r, Color(ThemeFactory.COL_PANEL, 0.86), Color(col, 0.85), 5)
 	_texte_ombre(font, r.position + Vector2(0.0, 14.0), txt, HORIZONTAL_ALIGNMENT_CENTER, w, 11, Color(1.0, 0.94, 0.72))
-	return y + 24.0
+	# the life of the caravan
+	var b := Rect2(r.position + Vector2(8.0, 18.0), Vector2(w - 16.0, 3.0))
+	draw_rect(b, Color(0.05, 0.05, 0.07, 0.9))
+	draw_rect(Rect2(b.position, Vector2(b.size.x * vie, 3.0)), Color(0.45, 0.80, 0.42) if vie > 0.5 else Color(0.92, 0.60, 0.22) if vie > 0.25 else Color(0.90, 0.28, 0.22))
+	return y + 26.0
 
 
 func show_end_banner() -> void:

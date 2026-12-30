@@ -144,6 +144,9 @@ const C_AUBERGE_MANGER: int = 90
 const C_AUBERGE_ENGAGER: int = 91
 const C_CHASSE_CUIR: int = 92
 const C_PRIME: int = 93
+const C_MARCHE_VENDRE: int = 94
+const C_MARCHE_ACHETER: int = 95
+const C_MARCHE_OBJET: int = 96
 
 # ------------------------------------------------------------ static configuration
 static var _cfg_loaded: bool = false
@@ -816,6 +819,9 @@ func _executer_commande(i: int) -> bool:
 				C_AUBERGE_ENGAGER: Auberge.engager(self, p, hb)
 				C_CHASSE_CUIR: Chasse.prendre_cuir(self, p, hb, _f(v2))
 		C_PRIME: Primes.encaisser(self, p, _n(v1))
+		C_MARCHE_VENDRE: MarcheNeutre.vendre(self, p, _n(v1))
+		C_MARCHE_ACHETER: MarcheNeutre.acheter(self, p, _n(v1), _f(v2))
+		C_MARCHE_OBJET: MarcheNeutre.acheter_objet(self, p, _n(v1))
 	return true
 
 
@@ -832,6 +838,9 @@ func cmd_perso_aller_tresor(i: int, cible: int) -> void: ajouter_commande(C_ALLE
 func cmd_perso_manger_auberge(i: int, maison: int) -> void: ajouter_commande(C_AUBERGE_MANGER, i, maison)
 func cmd_perso_engager(i: int, maison: int) -> void: ajouter_commande(C_AUBERGE_ENGAGER, i, maison)
 func cmd_perso_prendre_cuir(i: int, maison: int, q: float) -> void: ajouter_commande(C_CHASSE_CUIR, i, maison, q)
+func cmd_perso_marche_vendre(i: int, ressource: int) -> void: ajouter_commande(C_MARCHE_VENDRE, i, ressource)
+func cmd_perso_marche_acheter(i: int, ressource: int, quantite: float) -> void: ajouter_commande(C_MARCHE_ACHETER, i, ressource, quantite)
+func cmd_perso_marche_objet(i: int, place: int) -> void: ajouter_commande(C_MARCHE_OBJET, i, place)
 func cmd_perso_encaisser_prime(i: int, place: int) -> void: ajouter_commande(C_PRIME, i, place)
 func cmd_perso_aller_donner(i: int, cible: int) -> void: ajouter_commande(C_ALLER_DONNER, i, cible)
 func cmd_perso_aller_vendre(i: int, fief: int, marche: bool) -> void: ajouter_commande(C_ALLER_VENDRE, i, fief, marche)

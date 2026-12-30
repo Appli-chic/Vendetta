@@ -493,7 +493,8 @@ func info_bulle_terrain(curseur: int, cible: int, sur_interface: bool = false) -
 				t6 = nl + str(GameDB.fief_ages[f.age + 1].get("name", "")) + " : "
 				t6 += "%.2f %s" % [(d - f.age_timer) / maxf(d, 1.0) * 100.0, GameDB.tr_ui("EtiquettePourcent", "%")]
 			if p.action == 400:
-				t6 += nl + (GameDB.action_messages[17] if GameDB.action_messages.size() > 17 else "") \
+				# (17, "Destroy castle", in VB: its list starts at 1)
+				t6 += nl + (GameDB.action_messages[18] if GameDB.action_messages.size() > 18 else "") \
 					+ " : %d %s" % [VB.vint(100.0 - p.resurrection_timer), GameDB.tr_ui("EtiquettePourcent", "%")]
 			var nom_chateau: String = str(GameDB.peoples[f.people_idx].get("castle_name", f.name))
 			if p.resurrection_lives > -1 and not p.alive:

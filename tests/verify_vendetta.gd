@@ -1268,7 +1268,7 @@ func _test_caravanes() -> void:
 	var marche: Vector2 = Caravanes.lieu(sim, marches[0])
 	var d_a: float = marche.distance_to(Repaires._centre(sim.castles[0]))
 	var d_b: float = marche.distance_to(Repaires._centre(sim.castles[1]))
-	_assert(minf(d_a, d_b) > 400.0 and maxf(d_a, d_b) < minf(d_a, d_b) * 3.0, "...in none of them (%d and %d px)" % [d_a, d_b])
+	_assert(minf(d_a, d_b) > 400.0 and maxf(d_a, d_b) < minf(d_a, d_b) * 4.0, "...in none of them (%d and %d px)" % [d_a, d_b])
 	var traders: Array = Repaires._membres(sim, marches[0]).filter(func(p: VendettaCharacter) -> bool: return p.alive)
 	_assert(traders.size() == 2 and traders.all(func(p: VendettaCharacter) -> bool: return not p.is_attackable()), "Its traders are left alone")
 	_assert(Caravanes.cargaison(de).is_empty() and not Caravanes.partir(sim, de), "Nothing to sell: no caravan")
@@ -1284,7 +1284,7 @@ func _test_caravanes() -> void:
 	_assert(Caravanes.partir(sim, de), "A caravan leaves")
 	var c: Fief = Caravanes.en_route(sim)[0]
 	_assert(int(c.convoi["emb"]) == -1 and int(c.convoi["pf"]) == -1, "Nobody attacks in the first minutes")
-	_assert(c.convoi["esc"].size() >= 1 and c.convoi["esc"].all(func(i: int) -> bool: return sim.characters[i].fief_id == 0 and i != heros.id), "Villagers walk with it")
+	_assert(c.convoi["esc"].size() >= mini(2, Caravanes.ESCORTEURS_MIN) and c.convoi["esc"].all(func(i: int) -> bool: return sim.characters[i].fief_id == 0 and i != heros.id), "Villagers walk with it")
 	var n: int = c.convoi["n"]
 	_assert(n > 0 and de.get_ressource(Faune.VIANDE) == 60.0 - n and c.convoi["r"] == Faune.VIANDE, "Its goods come out of the castle")
 	var chef: VendettaCharacter = Caravanes.membre(sim, c, Caravanes.MARCHAND)
@@ -1307,6 +1307,12 @@ func _test_caravanes() -> void:
 	heros.unattackable = true
 	var or_avant: float = heros.gold
 	var prime: int = Caravanes.prime(sim, c)
+	var recompense: int = Caravanes.recompense(sim, c)
+	var bourses: Dictionary = {}
+	for p in sim.characters:
+		bourses[p.id] = p.gold
+	var ecarts: Array[float] = []   # of the villagers, from the mule, on the way
+	var debut: Vector2 = Caravanes._pied(chef)
 	var t: int = 0
 	while c.convoi["g"] == Caravanes.MARCHANDS and t < 9 * 60 * sim.speed_hz:
 		heros.set_visible(true)
@@ -1314,13 +1320,22 @@ func _test_caravanes() -> void:
 		heros.y = chef.y
 		sim.duree_partie += 10
 		t += 10
+		for p in sim.characters:
+			bourses[p.id] = p.gold   # they spend it on the way
 		sim.ai.comportement_ia()
 		for _k in range(10):
 			sim.deplacer_persos()
 		Caravanes.actualiser(sim)
+		if int(c.convoi["i"]) > 3 and c.convoi["g"] == Caravanes.MARCHANDS:
+			for i: int in c.convoi["esc"]:
+				ecarts.append(Caravanes._pied(sim.characters[i]).distance_to(Caravanes._pied(mule)))
+	ecarts.sort()
+	_assert(debut.distance_to(marche) > 400.0 and not ecarts.is_empty() and ecarts[int(ecarts.size() * 0.6)] < 160.0, "The villagers walk around the caravan (%d px)" % (ecarts[int(ecarts.size() * 0.6)] if not ecarts.is_empty() else -1))
 	_assert(de.gold > 0.0 and chef.x > 0.0 and Vector2(chef.x, chef.y).distance_to(marche) < 200.0, "It arrives at the market: gold for the castle (%d s)" % (t / sim.speed_hz))
-	_assert(heros.gold == or_avant + prime and annonces.size() == 1 and annonces[0]["cle"] == "escorte" and annonces[0]["perso"] == heros.id, "The escort is paid")
+	_assert(heros.gold == or_avant + prime + recompense and annonces.size() == 1 and annonces[0]["cle"] == "escorte" and annonces[0]["perso"] == heros.id, "The escort is paid")
 	_assert(Caravanes.en_route(sim).is_empty() and not chef.is_visible() and not mule.is_visible(), "Then nobody is left on the road")
+	_assert(sim.characters.filter(func(p: VendettaCharacter) -> bool: return p.fief_id == 0 and p != heros and p.gold < bourses[p.id] + recompense * 0.5).size() <= 1 \
+		and int(marches[0].convoi["fav"]) == 0, "Everybody in the village is rewarded, and the market favours them")
 	Caravanes.actualiser(sim)
 	_assert(Caravanes._engages.is_empty(), "The villagers go back to their trade")
 
@@ -1335,16 +1350,23 @@ func _test_caravanes() -> void:
 	heros.unattackable = false
 	n = c.convoi["n"]
 	var tresors: int = sim.treasures.size()
-	heros.attaquer_perso(chef.id)
+	_assert(not chef.is_attackable() and mule.is_attackable() and mule.get_max_vie() >= Caravanes.VIE and Caravanes.vie(sim, c) == 1.0, "The caravan has a life of its own")
+	heros.attaquer_perso(mule.id)
 	heros.x = chef.x
 	heros.y = chef.y
 	var contre: Array[VendettaCharacter] = Caravanes._ennemis(sim, c, Caravanes._pied(chef))
 	_assert(contre.size() == 1 and contre[0] == heros, "Its attacker is an enemy")
 	Caravanes._mener(sim, c)
 	_assert(Caravanes.membre(sim, c, 2).action == 300 and Caravanes.membre(sim, c, 2).target_char_id == heros.id and chef.action == 0, "The guards strike back, the merchant stops")
-	chef.set_vie(0.0)
-	Caravanes.tuer(sim, chef)
-	Caravanes.tuer(sim, mule)
+	mule.hp = mule.get_max_vie() * 0.5
+	_assert(is_equal_approx(Caravanes.vie(sim, c), 0.5), "Half destroyed")
+	var bourse: float = heros.gold
+	var voisin: VendettaCharacter = sim.characters.filter(func(p: VendettaCharacter) -> bool: return p.fief_id == 0 and p != heros and not p.is_summon)[0]
+	var bourse_v: float = voisin.gold
+	Caravanes.tuer(sim, heros, chef)
+	Caravanes.tuer(sim, heros, mule)
+	Caravanes.tuer(sim, heros, mule)
+	_assert(heros.gold == bourse + recompense and voisin.gold == bourse_v + recompense, "Everybody in the nation which destroys it is rewarded, once")
 	_assert(sim.treasures.size() == tresors + 1 and sim.treasures[-1].get_ressource(Faune.VIANDE) == float(n) and sim.treasures[-1].get_argent() > 0.0 and c.convoi["n"] == 0, "The goods and the purse lie there, once")
 	heros.arreter()
 	heros.set_visible(false)
@@ -1362,6 +1384,10 @@ func _test_caravanes() -> void:
 	sim.castles[1].x = c.convoi_route[c.convoi_route.size() / 4 * 2] - 40   # beside the road
 	sim.castles[1].y = c.convoi_route[c.convoi_route.size() / 4 * 2 + 1] - 200
 	annonces.clear()
+	for p in sim.characters:
+		if p.fief_id == 1:
+			p.max_attack = 0
+			p.actualiser_bonus()
 	Caravanes._poster_pillards(sim, c)
 	_assert(int(c.convoi["pf"]) == -1 and annonces.is_empty(), "A village too weak for its guards stays at home")
 	for p in sim.characters:
@@ -1418,9 +1444,61 @@ func _test_caravanes() -> void:
 			p.set_vivant(false)
 		Caravanes._mener_brigands(sim, b)
 		_assert(b.convoi["g"] == "", "Beaten off")
-	for a in ["embuscade", "escorte", "caravane_perdue", "pillage"]:
+	for a in ["embuscade", "escorte", "caravane_perdue", "pillage", "caravane_arrivee", "caravane_prise", "caravane_depart"]:
 		_assert(EvenementsMonde.textes({"cle": a, "nom": "X"})[1].contains("X"), "Words: " + a)
 	sim.evenement_annonce.disconnect(ecoute)
+
+	# ---- what a market is for
+	var m: Fief = marches[0]
+	MarcheNeutre._renouveler(sim, m)
+	_assert(m.convoi["dem"].size() == 3 and m.convoi["off"].size() == 3 and not m.convoi["dem"].any(func(r: int) -> bool: return m.convoi["off"].has(r)) \
+		and m.convoi["obj"].size() == 2 and m.convoi["obj"].all(func(o: int) -> bool: return Epiques.est(o)), "Goods wanted, goods on sale, two epic objects")
+	m.convoi["fav"] = -1
+	heros.set_vivant(true)
+	heros.set_visible(true)
+	heros.in_own_castle = false
+	heros.in_own_house = false
+	heros.arreter()
+	heros.x = sim.castles[0].x
+	heros.y = sim.castles[0].y
+	_assert(MarcheNeutre.ici(sim, heros) == null, "Nobody trades from afar")
+	heros.x = int(marche.x)
+	heros.y = int(marche.y)
+	_assert(MarcheNeutre.ici(sim, heros) == m, "At the market")
+	var voulu: int = m.convoi["dem"][0]
+	var pu: float = float(VB.res(voulu)["sell_price"])
+	heros.set_ressource(voulu, 5.0)
+	heros.gold = 0.0
+	MarcheNeutre.vendre(sim, heros, voulu)
+	_assert(heros.gold == VB.clng(5.0 * pu * 2.0) and heros.get_ressource(voulu) == 0.0, "What it wants is paid double")
+	var solde: int = m.convoi["off"][0]
+	heros.set_ressource(solde, 0.0)
+	heros.gold = 10000.0
+	MarcheNeutre.vendre(sim, heros, solde)
+	MarcheNeutre.acheter(sim, heros, voulu, 5.0)
+	_assert(heros.gold == 10000.0 and heros.get_ressource(voulu) == 0.0, "Nothing else is bought or sold")
+	MarcheNeutre.acheter(sim, heros, solde, 5.0)
+	_assert(heros.get_ressource(solde) == 5.0 and heros.gold == 10000 - VB.clng(5.0 * MarcheNeutre.prix_achat(m, solde, heros)), "The others are cheap")
+	_assert(MarcheNeutre.OFFRE * (1.0 - MarcheNeutre.FAVEUR) > 1.0, "...but never below what a castle pays")
+	var epique: int = m.convoi["obj"][0]
+	heros.gold = 0.0
+	MarcheNeutre.acheter_objet(sim, heros, 0)
+	_assert(m.convoi["obj"][0] == epique, "No gold, no object")
+	var cher: int = MarcheNeutre.prix_objet(m, epique, heros)
+	m.convoi["fav"] = heros.fief_id
+	_assert(MarcheNeutre.prix_objet(m, epique, heros) < cher and MarcheNeutre.prix_vente(m, voulu, heros) > pu * 2.0, "Better prices for the nation in favour")
+	heros.gold = 1000000.0
+	heros.objet_inventaire_vider_tout()
+	MarcheNeutre.acheter_objet(sim, heros, 0)
+	_assert(int(m.convoi["obj"][0]) == -1 and heros.inventory.any(func(x: Dictionary) -> bool: return int(x["obj_idx"]) == epique), "An epic object is bought")
+	var reste: float = heros.gold
+	MarcheNeutre.acheter_objet(sim, heros, 0)
+	_assert(heros.gold == reste, "...once")
+	copie.from_dict(JSON.parse_string(JSON.stringify(m.to_dict())))
+	_assert(copie.convoi == m.convoi, "The market is saved")
+	heros.hp = 1.0
+	MarcheNeutre.actualiser(sim)
+	_assert(heros.hp > 1.0, "One gets better there")
 	_fin_monde_essai(essai[1])
 
 
@@ -4222,6 +4300,20 @@ func _test_scenes_instantiation() -> void:
 		for bi in range(9):
 			vhud.windows.toggle_info_button(bi)
 		_assert(vhud.windows.win_pos.size() == 9, "VendettaWindows has 9 window positions")
+		# the dead look at their bag and resources, without touching them
+		var mort: VendettaCharacter = vhud.windows.sim.get_player()
+		var en_vie: bool = mort.alive
+		var ouverts: Array = vhud.windows.info_btn_on.duplicate()
+		mort.alive = false
+		for bi in [1, 4]:
+			if not vhud.windows.info_btn_on[bi]:
+				vhud.windows.toggle_info_button(bi)
+			_assert(vhud.windows.is_window_visible(bi), "The dead see window %d" % bi)
+			_assert(vhud.windows._consulter(bi, Vector2(60.0, 200.0), MOUSE_BUTTON_LEFT, mort) and not vhud.windows._consulter(bi, Vector2(60.0, 10.0), MOUSE_BUTTON_LEFT, mort), "...and cannot use it")
+			if vhud.windows.info_btn_on[bi] != ouverts[bi]:
+				vhud.windows.toggle_info_button(bi)
+		vhud.windows._live_drag_win_idx = -1
+		mort.alive = en_vie
 		vhud.open_radial_at(Vector2(512, 384), 0)
 		_assert(vhud.radial_open and vhud.radial_cat == 0, "Radial menu opened")
 		vhud.windows.open_confirmation(0)
