@@ -561,7 +561,7 @@ const TAILLES_GARDEES: int = 4      # sizes kept per stage
 const TACHES_MAX: int = 4           # sizes being made at once, on worker threads
 const ACCENTUATION: float = 0.5
 const EPAISSEUR_NEIGE: int = 5        # px of the drawings (3 to a world pixel)
-static var _a3_neige: Image           # Outside_A3 with snow on its roofs
+static var _feuilles_neige: Dictionary = {}   # the sheets with snow on the roofs and the greenery
 static var _taches: Array[_Mise] = []
 static var _image_relevee: int = -1  # frame the finished ones were last collected
 
@@ -637,11 +637,14 @@ static func _entree(nom: String, w: int, h: int, lignes: int, neige: bool = fals
 		return {}
 	var images: Array = []
 	var tailles: Array = []
-	var a3: Image = _feuilles["Outside_A3"]
+	var feuilles_ete: Dictionary = _feuilles
 	if neige:
-		if _a3_neige == null:
-			_a3_neige = NeigeBatiments.toits(a3)
-		_feuilles["Outside_A3"] = _a3_neige
+		if _feuilles_neige.is_empty():
+			_feuilles_neige = _feuilles.duplicate()
+			_feuilles_neige["Outside_A3"] = NeigeBatiments.toits(_feuilles["Outside_A3"])
+			for f in ["Outside_A2", "Outside_B"]:
+				_feuilles_neige[f] = NeigeBatiments.verdure(_feuilles[f])
+		_feuilles = _feuilles_neige
 	for i in range(lignes):
 		var img: Image = _dessiner(DESSINS[nom], i, lignes)
 		if neige:
@@ -651,7 +654,7 @@ static func _entree(nom: String, w: int, h: int, lignes: int, neige: bool = fals
 			img.resize(img.get_width(), ph, Image.INTERPOLATE_LANCZOS)
 		images.append(img)
 		tailles.append({})
-	_feuilles["Outside_A3"] = a3
+	_feuilles = feuilles_ete
 	_cache[cle] = {"images": images, "tailles": tailles}
 	return _cache[cle]
 

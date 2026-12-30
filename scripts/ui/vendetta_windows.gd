@@ -3002,7 +3002,7 @@ static func _map_resource_color(res_type: int) -> Color:
 		17: return Color(0.42, 0.86, 0.96) # Crystal
 		23: return Color(0.98, 0.84, 0.28) # Gold
 		25: return Color(0.95, 0.72, 0.18) # Sulfur
-		Peche.POISSON: return Color(0.40, 0.62, 0.95)
+		Peche.POISSON: return Color(1.0, 0.62, 0.50)  # Fish: salmon, a blue dot was lost on the water
 		_: return Color(0.78, 0.86, 0.64)
 
 
@@ -3036,6 +3036,15 @@ func _draw_map_header_btn(canvas: CanvasItem, r: Rect2, idx: int, hovered: bool,
 				canvas.draw_polyline(PackedVector2Array([c + Vector2(-6.5, -3.0), c + Vector2(-6.5, -6.5), c + Vector2(-3.0, -6.5)]), fg, 1.3, true)
 				canvas.draw_line(c + Vector2(2.0, 2.0), c + Vector2(6.5, 6.5), fg, 1.3, true)
 				canvas.draw_polyline(PackedVector2Array([c + Vector2(6.5, 3.0), c + Vector2(6.5, 6.5), c + Vector2(3.0, 6.5)]), fg, 1.3, true)
+
+
+## A small fish (its body and tail) for a school, readable on the water
+static func _dessiner_poisson_carte(canvas: CanvasItem, pos: Vector2, taille: float, col: Color) -> void:
+	for passe in [[taille * 1.0 + 0.45, Color(0.03, 0.05, 0.12, 0.95)], [taille, col]]:
+		var e: float = passe[0]
+		canvas.draw_colored_polygon(PackedVector2Array([pos + Vector2(-4.0, 0.0) * e, pos + Vector2(-1.5, -2.0) * e,
+			pos + Vector2(1.0, -1.6) * e, pos + Vector2(2.4, 0.0) * e, pos + Vector2(1.0, 1.6) * e, pos + Vector2(-1.5, 2.0) * e]), passe[1])
+		canvas.draw_colored_polygon(PackedVector2Array([pos + Vector2(1.6, 0.0) * e, pos + Vector2(4.4, -2.2) * e, pos + Vector2(4.4, 2.2) * e]), passe[1])
 
 
 func _draw_win_map(canvas: CanvasItem, font: Font, wp: Vector2, p: VendettaCharacter) -> void:
@@ -3122,7 +3131,9 @@ func _draw_win_map(canvas: CanvasItem, font: Font, wp: Vector2, p: VendettaChara
 			var rpos: Vector2 = _map_world_to_rect(float(rn.x), float(rn.y), abs_mr)
 			if not abs_mr.has_point(rpos): continue
 			var rcol: Color = _map_resource_color(rn.resource_type)
-			if map_res_filter >= 0:
+			if rn.appearance == Peche.BANC:
+				_dessiner_poisson_carte(canvas, rpos, 1.4 if map_res_filter >= 0 else 1.0, rcol)
+			elif map_res_filter >= 0:
 				canvas.draw_rect(Rect2(rpos - Vector2(3.0, 3.0), Vector2(6.0, 6.0)), Color(0.04, 0.04, 0.06, 0.90), true)
 				canvas.draw_rect(Rect2(rpos - Vector2(2.0, 2.0), Vector2(4.0, 4.0)), rcol, true)
 			else:
@@ -3308,8 +3319,14 @@ static func _constr_res_rect(i: int) -> Rect2:
 	return Rect2(13.0 + float(col) * CONSTR_RES_STEP, CONSTR_RES_GRID_Y + 2.0 + float(ligne) * (CONSTR_RES_CELL + 2.0), CONSTR_RES_CELL, CONSTR_RES_CELL)
 
 
+## Resources in the grid: all but the smoked fish, the last one (the fish's
+## cell already gives the fishing hut)
+static func _constr_res_nombre() -> int:
+	return mini(mini(GameDB.resources.size(), Peche.POISSON_FUME), CONSTR_RES_COLS * 2)
+
+
 static func _constr_res_sous(lp: Vector2) -> int:
-	for i in range(mini(GameDB.resources.size(), CONSTR_RES_COLS * 2)):
+	for i in range(_constr_res_nombre()):
 		if _constr_res_rect(i).has_point(lp):
 			return i
 	return -1
@@ -3672,7 +3689,7 @@ func _draw_win_constructions(canvas: CanvasItem, font: Font, wp: Vector2, p: Ven
 	# 3c. Resource grid (y = 99..149): a resource keeps the buildings that
 	# make it, transform it or make objects from it
 	_boite(canvas, Rect2(wp + Vector2(10.0, CONSTR_RES_GRID_Y), Vector2(300.0, 50.0)), Color(0.06, 0.07, 0.11, 0.78), Color(ThemeFactory.COL_GOLD_DIM, 0.35), 4)
-	for ri in range(mini(GameDB.resources.size(), CONSTR_RES_COLS * 2)):
+	for ri in range(_constr_res_nombre()):
 		var rr_rel: Rect2 = _constr_res_rect(ri)
 		var rr := Rect2(wp + rr_rel.position, rr_rel.size)
 		var r_on: bool = constructions_ressource == ri

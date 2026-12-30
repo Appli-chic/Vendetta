@@ -40,6 +40,22 @@ static func toits(a3: Image) -> Image:
 	return img
 
 
+## A sheet with its grass, hedges and leaves under the snow (yards of the
+## buildings). On the bytes: the sheets hold half a million pixels
+static func verdure(source: Image) -> Image:
+	var d: PackedByteArray = source.get_data()
+	var i: int = 0
+	var n: int = d.size()
+	while i < n:
+		var g: int = d[i + 1]
+		if d[i + 3] != 0 and g * 100 > d[i] * 103 and g * 100 > d[i + 2] * 125:
+			d[i] = int(d[i] * 0.3 + 166.0)
+			d[i + 1] = int(g * 0.3 + 171.0)
+			d[i + 2] = int(d[i + 2] * 0.3 + 178.0)
+		i += 4
+	return Image.create_from_data(source.get_width(), source.get_height(), false, Image.FORMAT_RGBA8, d)
+
+
 ## [whole, with columns missing], of exactly this size (Image's masks want it)
 static func _poudres(taille: Vector2i) -> Array:
 	if _cache_poudres.has(taille):

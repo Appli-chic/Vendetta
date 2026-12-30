@@ -654,6 +654,11 @@ func _executer_commande(i: int) -> bool:
 		C_CREER_MAISON_COORDONNEES:
 			if nxt.is_empty() or h_own == null:
 				return false
+			# (not in VB) checked again here, whoever sent the order: never on
+			# mountains, walls or water
+			var bd: Dictionary = VB.bat(_n(nxt["v1"]))
+			if not world.constructible(_n(v1), _n(v2), int(bd.get("width", 0)), int(bd.get("height", 0))):
+				return false
 			h_own.creer(_n(v1), _n(v2), _n(nxt["v1"]), idx)
 		C_RENTRER_MAISON: p.rentrer_maison(h_own, _b(v1))
 		C_DEFINIR_IA:

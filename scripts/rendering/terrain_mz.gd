@@ -262,6 +262,15 @@ static func materiau() -> ShaderMaterial:
 	return _materiau
 
 
+static var _materiau_plantes: ShaderMaterial
+
+static func materiau_plantes() -> ShaderMaterial:
+	if _materiau_plantes == null:
+		_materiau_plantes = ShaderMaterial.new()
+		_materiau_plantes.shader = load("res://scripts/rendering/plantes_mz.gdshader")
+	return _materiau_plantes
+
+
 func _nouvelle_couche(world: WorldMap, ts: TileSet) -> TileMapLayer:
 	var couche := TileMapLayer.new()
 	couche.tile_set = ts
@@ -339,6 +348,7 @@ func _creer_decors(world: WorldMap, vis: PackedInt32Array) -> Array[Node2D]:
 		for cx in range(0, w, CHUNK_DECOR):
 			var noeud := _Decors.new()
 			noeud.texture = _tex_decor
+			noeud.material = materiau_plantes()
 			noeud.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
 			for y in range(cy, mini(cy + CHUNK_DECOR, h)):
 				for x in range(cx, mini(cx + CHUNK_DECOR, w)):

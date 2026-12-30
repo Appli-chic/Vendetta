@@ -31,9 +31,12 @@ const TEXTES: Dictionary = {
 	"tresor_englouti": [["Un trésor englouti !", "Remonté dans ses filets par %s"], ["A sunken treasure!", "Pulled up by %s"]],
 }
 
-const RIVE_MAX: int = 4                # cells from the land to a school
-const CASES_PAR_BANC: int = 45         # shore cells for one school
-const ECART: float = 110.0             # px between two schools
+const RIVE_MAX: int = 7                # cells from the land to a school, at most
+const MARGE_RIVE: int = 4              # and at least (3 cells of water between), when the lake is wide enough
+const CASES_MIN: int = 6               # shore cells of the smallest pond with fish
+const CASES_PAR_BANC: int = 220        # shore cells for each school of a lake
+const BANCS_PAR_LAC: int = 3           # at most
+const ECART: float = 260.0             # px between two schools
 const PORTEE: float = 1100.0           # px from the castle: further, not worth the walk
 
 
@@ -126,21 +129,58 @@ static func placer(S: GameSimulation) -> void:
 	var cases: Array[Vector2i] = []
 	for cy in range(W.height - hc + 1):
 		for cx in range(W.width - lc + 1):
-			if d_terre[cy * W.width + cx] <= RIVE_MAX and _dans_eau(W, cx, cy, lc, hc):
+			if _au_large(d_terre, W, cx, cy, lc, hc) <= RIVE_MAX and _dans_eau(W, cx, cy, lc, hc):
 				cases.append(Vector2i(cx, cy))
-	var voulus: int = 0 if cases.is_empty() else ceili(float(cases.size()) / CASES_PAR_BANC)
 	var poses: Array[Vector2] = []
-	for _e in range(voulus * 12):
-		if poses.size() >= voulus:
-			break
-		var c: Vector2i = cases[mini(VB.vint(VB.rnd() * cases.size()), cases.size() - 1)]
-		var v := Vector2(c.x * W.tile_w, c.y * W.tile_h)
-		if poses.any(func(q: Vector2) -> bool: return q.distance_to(v) < ECART):
+	for lac: Array in _lacs(cases):
+		if lac.size() < CASES_MIN:
 			continue
-		poses.append(v)
-		var r := ResourceNode.new()
-		r.init_node(S.resources.size(), BANC, int(v.x), int(v.y))
-		S.resources.append(r)
+		var large: Array = lac.map(func(c: Vector2i) -> int: return _au_large(d_terre, W, c.x, c.y, lc, hc))
+		var marge: int = mini(MARGE_RIVE, large.max())   # the middle of a small pond
+		var voulus: int = clampi(roundi(float(lac.size()) / CASES_PAR_BANC), 1, BANCS_PAR_LAC)
+		lac = range(lac.size()).filter(func(k: int) -> bool: return large[k] >= marge).map(func(k: int) -> Vector2i: return lac[k])
+		for _e in range(voulus * 12):
+			if voulus <= 0:
+				break
+			var c: Vector2i = lac[mini(VB.vint(VB.rnd() * lac.size()), lac.size() - 1)]
+			var v := Vector2(c.x * W.tile_w, c.y * W.tile_h)
+			if poses.any(func(q: Vector2) -> bool: return q.distance_to(v) < ECART):
+				continue
+			poses.append(v)
+			voulus -= 1
+			var r := ResourceNode.new()
+			r.init_node(S.resources.size(), BANC, int(v.x), int(v.y))
+			S.resources.append(r)
+
+
+## `cases` (the water near the shores) split into lakes: cells that touch
+static func _lacs(cases: Array[Vector2i]) -> Array:
+	var restantes: Dictionary = {}
+	for c in cases:
+		restantes[c] = true
+	var lacs: Array = []
+	for c in cases:
+		if not restantes.erase(c):
+			continue
+		var lac: Array[Vector2i] = [c]
+		var k: int = 0
+		while k < lac.size():
+			for d: Vector2i in [Vector2i.LEFT, Vector2i.RIGHT, Vector2i.UP, Vector2i.DOWN]:
+				if restantes.erase(lac[k] + d):
+					lac.append(lac[k] + d)
+			k += 1
+		lacs.append(lac)
+	return lacs
+
+
+## Cells from the land (1: right against it) to the nearest side of a school
+static func _au_large(d_terre: PackedByteArray, W: WorldMap, cx: int, cy: int, lc: int, hc: int) -> int:
+	# the edge of the map counts as a shore
+	var d: int = mini(mini(cx, cy), mini(W.width - lc - cx, W.height - hc - cy)) + 1
+	for y in range(cy, cy + hc):
+		for x in range(cx, cx + lc):
+			d = mini(d, d_terre[y * W.width + x])
+	return d
 
 
 static func _dans_eau(W: WorldMap, cx: int, cy: int, lc: int, hc: int) -> bool:

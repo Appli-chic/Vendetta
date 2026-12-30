@@ -1120,6 +1120,9 @@ func _test_peche() -> void:
 	]
 	GameConfig.fief_configs = royaumes
 	var bt: int = int(GameDB.building_id_map.get(Peche.PECHERIE, -1))
+	_assert(VendettaWindows._constr_res_sous(VendettaWindows._constr_res_rect(Peche.POISSON).get_center()) == Peche.POISSON \
+		and VendettaWindows._constr_res_sous(VendettaWindows._constr_res_rect(Peche.POISSON_FUME).get_center()) == -1, "Build window: a fish filter, none for the smoked fish")
+	_assert(VendettaWindows.batiment_lie_a_ressource(GameDB.buildings[bt], Peche.POISSON), "The fish filter finds the hut")
 	_assert(GameDB.ai_player_list.has("Pecheur.ia"), "The fisherman is among the AIs offered to heroes and villagers")
 	_assert(bt == GameDB.buildings.size() - 1, "The fishing hut comes after the VB buildings")
 	_assert(int(GameDB.resources[Peche.POISSON]["terrain_res_type"]) == Peche.BANC and bool(GameDB.resources[Peche.POISSON]["harvestable"]), "Fish is caught in the schools")
@@ -1129,12 +1132,38 @@ func _test_peche() -> void:
 	VB.sim = sim
 	var bancs: Array = sim.resources.filter(func(r: ResourceNode) -> bool: return r.appearance == Peche.BANC)
 	_assert(bancs.size() > 0 and sim.resources.size() == 41 + bancs.size(), "%d schools, on top of the other deposits" % bancs.size())
+	# building orders are refused on mountains, walls and water, whoever sends them
+	var interdit := Vector2i(-1, -1)
+	for i in range(sim.world.terrain_type.size()):
+		if bool(GameDB.terrains[sim.world.terrain_type[i]].get("unbuildable", false)):
+			interdit = Vector2i(i % sim.world.width * sim.world.tile_w, i / sim.world.width * sim.world.tile_h)
+			break
+	var heros: VendettaCharacter = sim.get_player()
+	_assert(interdit.x >= 0, "The world has mountains or water")
+	sim.cmd_perso_creer_maison(heros.id, interdit.x, interdit.y, 0)
+	sim.lire_commandes()
+	_assert(not sim.houses[heros.id].is_visible(), "No house on unbuildable ground")
+	# the object hotkeys belong to a game, not to the hero's file
+	heros.obj_hotkeys[3] = 2
+	_assert(not (heros.to_interface_dict()["interface"] as Dictionary).has("obj_hotkeys"), "Hotkeys are not saved with the hero")
+	var neuf := VendettaCharacter.new()
+	neuf.charger_sauvegarde_interface({"interface": {"obj_hotkeys": {"3": 2}}})
+	_assert(neuf.obj_hotkeys.is_empty(), "An old hero file brings no hotkeys into a new game")
+	heros.charger_sauvegarde_interface({"interface": {}})
+	_assert(int(heros.obj_hotkeys.get(3, 0)) == 2, "A loaded world keeps its own hotkeys")
+	heros.obj_hotkeys.clear()
 	var au_sec: int = 0
 	for r in bancs:
 		for d in [Vector2i(1, 1), Vector2i(30, 1), Vector2i(1, 30), Vector2i(30, 30)]:
 			if sim.world.get_tile((r.x + d.x) / sim.world.tile_w, (r.y + d.y) / sim.world.tile_h) != WorldMap.T_EAU:
 				au_sec += 1
 	_assert(au_sec == 0, "All of them in the water")
+	var d_rive: PackedByteArray = sim.world.distance_terrain(range(WorldMap.T_EAU), Peche.RIVE_MAX)
+	var au_large: int = 0
+	for r in bancs:
+		if Peche._au_large(d_rive, sim.world, r.x / sim.world.tile_w, r.y / sim.world.tile_h, 2, 2) >= Peche.MARGE_RIVE:
+			au_large += 1
+	_assert(au_large * 2 >= bancs.size(), "Most schools keep away from the shore (%d of %d)" % [au_large, bancs.size()])
 	for f in range(sim.fiefs.size()):
 		var gens: Array = sim.characters.filter(func(c: VendettaCharacter) -> bool: return c.fief_id == f and c.joueur == 0 and c.choose_ai and not sim.nopersos.has(c.id))
 		if Peche.a_portee(sim, f) and gens.size() >= Peche.VILLAGE_MIN:
@@ -1150,8 +1179,9 @@ func _test_peche() -> void:
 	p.set_ressource(Peche.POISSON_FUME, 0.0)
 	p.aller_ressource(banc, banc.id, sim.AFF_RES_W, sim.AFF_RES_H)
 	for _i in range(600):
+		p.hp = p.get_max_vie()   # a passing enemy could kill the hero
 		sim.step_tick()
-	_assert(p.get_ressource(Peche.POISSON) >= 1.0, "The hero catches fish (%.1f)" % p.get_ressource(Peche.POISSON))
+	_assert(p.is_alive() and p.get_ressource(Peche.POISSON) >= 1.0, "The hero catches fish (%.1f)" % p.get_ressource(Peche.POISSON))
 	_assert(Peche.rendement(1.0, 0) > Peche.rendement(0.0, 0), "They bite better in the rain")
 	p.set_energie(1.0)
 	var poissons: float = p.get_ressource(Peche.POISSON)

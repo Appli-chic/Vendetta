@@ -50,8 +50,8 @@ static var _terrain_mz_essaye: bool = false
 var _couches_terrain: Array[Node2D] = []  # MZ terrain + decor, drawn behind _draw()
 var _res_tex: Texture2D
 var _poissons_tex: Texture2D           # a school of fish, POISSONS_ETAPES frames in a row
-const POISSONS_ETAPES: int = 16
-const POISSONS_MS: int = 160
+const POISSONS_ETAPES: int = 32       # of 64 px, drawn over 32 world px
+const POISSONS_MS: int = 110
 var _treasures_tex: Texture2D
 
 var _water_anim_frame: int = 0
@@ -402,6 +402,8 @@ func preparer_couches_terrain(world: WorldMap, peuples_neige: Array = []) -> voi
 		_terrain_mz_essaye = true
 		_terrain_mz = TerrainMZ.creer()
 	BatimentsMZ.preparer(not peuples_neige.is_empty())
+	if not peuples_neige.is_empty() and _res_tex != null:
+		NeigeBatiments.feuille(_res_tex, 32, 32, 1.0, 1)
 	for i in peuples_neige:   # the castles under the snow (`peuples_neige`: empty in a world without seasons)
 		NeigeBatiments.feuille(composer.get_castle_tex(i), int(GameDB.peoples[i].get("castle_w", 128)), int(GameDB.peoples[i].get("castle_h", 128)))
 	Chargement.etape(0.9)
@@ -557,6 +559,7 @@ func _suivre_neige() -> void:
 	if n != _neige:
 		_neige = n
 		TerrainMZ.materiau().set_shader_parameter("neige", n)
+		TerrainMZ.materiau_plantes().set_shader_parameter("neige", n)
 
 
 func _suivre_flashs(delta: float) -> void:
@@ -838,9 +841,11 @@ func _draw() -> void:
 			if rn.appearance == Peche.BANC:
 				if _poissons_tex != null:
 					var ep: int = (Time.get_ticks_msec() / POISSONS_MS + rn.id * 5) % POISSONS_ETAPES
-					draw_texture_rect_region(_poissons_tex, Rect2(float(rn.x), float(rn.y), 32.0, 32.0), Rect2(ep * 32.0, 0.0, 32.0, 32.0))
+					draw_texture_rect_region(_poissons_tex, Rect2(float(rn.x), float(rn.y), 32.0, 32.0), Rect2(ep * 64.0, 0.0, 64.0, 64.0))
 				continue
 			draw_texture_rect_region(_res_tex, Rect2(float(rn.x), float(rn.y), 32.0, 32.0), Rect2(float(rn.appearance * 32), 0.0, 32.0, 32.0))
+			if _neige > 0.0:   # snow on the trees, the bushes and the rocks
+				draw_texture_rect_region(NeigeBatiments.feuille(_res_tex, 32, 32, 1.0, 1), Rect2(float(rn.x), float(rn.y), 32.0, 32.0), Rect2(float(rn.appearance * 32), 0.0, 32.0, 32.0), Color(1.0, 1.0, 1.0, _neige))
 
 	var font: Font = ThemeDB.fallback_font
 

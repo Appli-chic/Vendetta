@@ -4322,16 +4322,14 @@ func _persistent_dict(best: Dictionary) -> Dictionary:
 	}
 
 
-## Enregistrer_Sauvegarde_Interface (auto recovery, auto service, object hotkeys)
+## Enregistrer_Sauvegarde_Interface (auto recovery, auto service). Not in VB: the
+## object hotkeys stay out of the hero's file, or they came back in every new
+## game; a saved world keeps its own (to_dict).
 func to_interface_dict() -> Dictionary:
-	var hk: Dictionary = {}
-	for k in obj_hotkeys.keys():
-		hk[str(k)] = int(obj_hotkeys[k])
 	return {"interface": {
 		"auto_restore": auto_restore.duplicate(),
 		"auto_restore_thresholds": auto_restore_thresholds.duplicate(),
 		"auto_service": auto_service,
-		"obj_hotkeys": hk,
 	}}
 
 
@@ -4417,10 +4415,6 @@ func charger_sauvegarde_interface(d: Dictionary) -> void:
 		var v: float = float(art[i]) if i < art.size() else defaut
 		auto_restore_thresholds[i] = defaut if (v <= 0.01 or v >= 1.0) else v
 	auto_service = bool(it.get("auto_service", false))
-	obj_hotkeys.clear()
-	var hk: Dictionary = it.get("obj_hotkeys", {})
-	for k in hk.keys():
-		obj_hotkeys[int(k)] = int(hk[k])
 
 
 ## Preview of a hero file outside a game (menus): full stats.
