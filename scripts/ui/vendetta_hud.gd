@@ -78,6 +78,7 @@ var _info_hover_idx: int = -1
 var _bar_hover_idx: int = -1
 var _hotbar_hover_idx: int = -1
 var _temp_fx_hover_idx: int = -1
+var _console_hovered: bool = false
 var _sur_interface: bool = false  # CurseurSurInterface
 
 # Radial Right-Click Menu
@@ -279,10 +280,17 @@ static func _temp_effect_rect(ti: int) -> Rect2:
 	return Rect2(HOTBAR_DOCK_RECT.end.x + 6.0 + float(ti) * HOTBAR_STRIDE, HOTBAR_ORIGIN.y, HOTBAR_CELL, HOTBAR_CELL)
 
 
-func _messages_min_y() -> float:
-	if ij != null and ij.affiche("RaccourciObjets"):
-		return HOTBAR_DOCK_RECT.end.y + 6.0
-	return 0.0
+## The console of the messages: over the status bars, or in their place
+func _console_rect() -> Rect2:
+	return VendettaMessages.cadre(Vector2(2.0, _vp_h() - (86.0 if ij != null and ij.affiche("BarresStatut") else 30.0)))
+
+
+func _console_visible() -> bool:
+	return not hud_hidden and messages.visible_a_l_ecran()
+
+
+func _sur_console(pt: Vector2) -> bool:
+	return _console_visible() and _console_rect().has_point(pt) and not _is_point_in_any_window(pt)
 
 
 func position_element(nom: String, a: int, b: int) -> Vector2i:
@@ -595,7 +603,8 @@ func _process(delta: float) -> void:
 		splash_timer = maxf(0.0, splash_timer - delta)
 	_annonce_reste = maxf(0.0, _annonce_reste - delta)
 	if sim != null:
-		messages.preparer_affichage()  # Afficher_Messages
+		if messages.tenue() and not Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT) and DisplayServer.get_name() != "headless":
+			messages.lacher()
 	# Auto-hide slide animation for left bars
 	if ij != null and sim != null:
 		ij.verifier_armee()
@@ -621,6 +630,7 @@ func _refresh_hover_state() -> void:
 	_bar_hover_idx = -1
 	_hotbar_hover_idx = -1
 	_temp_fx_hover_idx = -1
+	_console_hovered = false
 	radial_hover_idx = -1
 	_sur_interface = true
 
@@ -732,6 +742,10 @@ func _refresh_hover_state() -> void:
 				_hud_tooltip = "%s (%ds)" % [onm, int(te["duration"])]
 				_cur_cursor = 0
 				return
+		if _sur_console(_mouse_pos):
+			_console_hovered = true
+			_cur_cursor = 0
+			return
 		# 4 Bottom-Left Status Bars
 		var by0: float = _vp_h() - 77.0
 		var bar_ys: Array[float] = [by0, by0 + 18.0, by0 + 36.0, by0 + 54.0]
@@ -784,6 +798,10 @@ func _gui_input(event: InputEvent) -> void:
 	if event is InputEventMouseMotion:
 		var mm: InputEventMouseMotion = event
 		_mouse_pos = mm.position
+		if messages.tenue():
+			messages.glisser(_console_rect(), _mouse_pos)
+			accept_event()
+			return
 		windows.handle_mouse_motion(_mouse_pos)
 		if renderer != null:
 			renderer.handle_world_input(mm)
@@ -816,10 +834,16 @@ func _gui_input(event: InputEvent) -> void:
 				radial_angles[radial_cat] = fmod(radial_angles[radial_cat] + 1.57 * float(z_dir) + TAU, TAU)
 			elif _bar_hover_idx >= 0:
 				ij.molette_barre_statut(_bar_hover_idx, z_dir)
+			elif _sur_console(_mouse_pos):
+				messages.molette(z_dir)
 			elif _sur_interface or renderer == null:
 				windows.handle_mouse_wheel(_mouse_pos, z_dir)
 			else:
 				renderer.zoomer(z_dir, _mouse_pos)
+			return
+
+		if messages.tenue() and not mb.pressed and mb.button_index == MOUSE_BUTTON_LEFT:
+			messages.lacher()
 			return
 
 		# Release of a press that started on the terrain (over the interface it is
@@ -946,6 +970,11 @@ func _handle_hud_button_input(mb: InputEventMouseButton, ctrl: bool, shift: bool
 				ij.bouton_effet_temporaire(ti, gauche, droit)
 			return true
 
+	if _sur_console(mb.position):
+		if mb.pressed and gauche:
+			messages.presser(_console_rect(), mb.position)
+		return true
+
 	# Status bars 0..3
 	var by0: float = _vp_h() - 77.0
 	for si in range(4 if ij.affiche("BarresStatut") else 0):
@@ -1054,11 +1083,10 @@ func _draw() -> void:
 	# 0. Floating work / recipe card above the working player or building
 	_draw_work_card(font, p)
 
-	# 1. Floating messages (ClsJeuMessages)
-	messages.draw(self, font, _messages_min_y())
-
 	# 2. ClsInterface.Afficher: each element behind its Afficher* flag
 	_draw_status_bars_and_action(font, p)
+	if _console_visible():   # the messages (ClsJeuMessages)
+		messages.dessiner(self, font, _console_rect(), _console_hovered)
 	if ij.affiche("Stastistiques"):
 		_draw_stats_bottom_right(font, p)
 	_draw_age_and_fps(font, p)
@@ -1160,7 +1188,7 @@ func _draw_status_bars_and_action(font: Font, p: VendettaCharacter) -> void:
 		var txt: String = ("Well fed  %d s" if GameDB.lang_idx == 1 else "Bien nourri  %d s") % ceili(nourri)
 		if repas > 0.0:
 			txt = ("Good meal, strength +15 %%  %d s" if GameDB.lang_idx == 1 else "Bon repas, force +15 %%  %d s") % ceili(repas)
-		var rn := Rect2(2.0, by0 - 28.0, font.get_string_size(txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 11).x + 32.0, 20.0)
+		var rn := Rect2(152.0, _vp_h() - 48.0, font.get_string_size(txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 11).x + 32.0, 20.0)
 		_boite(rn, Color(ThemeFactory.COL_PANEL, 0.78), Color(ThemeFactory.COL_GOLD_DIM, 0.85), 5)
 		_draw_fitted_icon(composer.get_resource_icon(Auberge.REPAS if repas > 0.0 else Peche.POISSON_FUME), Rect2(rn.position + Vector2(5.0, 2.0), Vector2(16.0, 16.0)), Color.WHITE)
 		_texte_ombre(font, rn.position + Vector2(25.0, 14.0), txt, HORIZONTAL_ALIGNMENT_LEFT, 200, 11, Color(1.0, 0.94, 0.72))

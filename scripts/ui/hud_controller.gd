@@ -453,7 +453,6 @@ func _unhandled_input(event: InputEvent) -> void:
 			vendetta_hud.messages.reset_tracking(sim)
 		"fermer_tout":
 			vendetta_hud.windows.dragging_win_idx = -1
-			vendetta_hud.messages.clear()  # Message.Effacer
 
 
 ## Direction keys of Touches.ini (-1 = disabled by default)

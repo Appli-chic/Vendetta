@@ -5,22 +5,42 @@ extends RefCounted
 ## - actualiser_messages(): Actualiser_Messages, run once per game tick from
 ##   Interface.ActualiserLent; diffs the player against a snapshot taken when
 ##   the player number changes and queues "- Vous avez gagné ..." lines.
-## - preparer_affichage(): the list handling of Afficher_Messages, every frame:
-##   trim to NombreMaxMessages, remove the first line once it has been shown
-##   Len(line) * Duree seconds, and keep Jeu's chrono as the first line.
-## - draw(): the white text at (PositionX, PositionY + DecalageY * i), "#" or
-##   Chr(13) breaking lines, a leading "&" / "$" switching to red / blue.
+## Not as in VB, where white lines floated over the map for a few seconds: a
+## small console over the status bars keeps the last HISTORIQUE messages.
+## - dessiner(): the console; "#" or a line break splits a message, a leading
+##   "&" / "$" makes it red / blue. Jeu's chrono stays pinned at its top.
+## - molette(), presser(), glisser(): scrolling. New messages keep the console
+##   at its end, unless the player is reading older ones.
 
 const CARACTERE_RETOUR_LIGNE: String = "#"
 const INTERLIGNE_Y: float = 16.0
 
+# ---- The console
+const HISTORIQUE: int = 200            # messages
+const LARGEUR: float = 330.0
+const LIGNES: int = 7                  # in sight
+const TAILLE: int = 10
+const INTERLIGNE: float = 13.0
+const MARGE: float = 6.0
+const BARRE: float = 5.0               # width of the scroll bar
+const PAS_MOLETTE: int = 2
+const COL_FOND := Color(0.04, 0.05, 0.08)
+const COL_NORMAL := Color(0.86, 0.87, 0.85)
+const COL_NIVEAU := Color(0.98, 0.83, 0.42)
+const COL_ALERTE := Color(1.0, 0.45, 0.40)
+const COL_BLEU := Color(0.55, 0.75, 1.0)
+
 var sim: GameSimulation
 var messages: Array[String] = []
-var temps_dernier_message: float = 0.0
+
+var _lignes: Array = []                # [text, colour], the messages cut to the width
+var _nombre: Array[int] = []           # lines of each message
+var _coupes: int = 0                   # messages already cut
+var _recul: int = 0                    # lines scrolled up from the end
+var _prise: float = -1.0               # the scroll bar is held: where, from its top
 
 # Messages.ini [Messages]
 var afficher: bool = true
-var nombre_max_messages: int = 12
 var afficher_conseil: bool = true
 var afficher_vie: bool = true
 var afficher_bestiaire: bool = true
@@ -30,12 +50,6 @@ var afficher_objets: bool = true
 var afficher_soldats: bool = true
 var afficher_experience: bool = true
 var afficher_empereur: bool = true
-var duree: float = 0.16
-var couleur: Color = Color.WHITE
-var position_x: float = 60.0
-var position_y: float = 30.0
-var decalage_x: float = 0.0
-var decalage_y: float = 16.0
 
 # Snapshot of the followed player
 var _numero: int = -1
@@ -60,7 +74,6 @@ var _empereur: int = -1
 
 func _init() -> void:
 	afficher = _option("Afficher", true)
-	nombre_max_messages = int(_ini("nombremaxmessages", "12"))
 	afficher_conseil = _option("AfficherConseil", true)
 	afficher_vie = _option("AfficherVie", true)
 	afficher_bestiaire = _option("AfficherBestiaire", true)
@@ -70,12 +83,6 @@ func _init() -> void:
 	afficher_soldats = _option("AfficherSoldats", true)
 	afficher_experience = _option("AfficherExperience", true)
 	afficher_empereur = _option("AfficherEmpereur", true)
-	duree = float(_ini("duree", "0.16"))
-	couleur = _couleur_vb(_ini("couleur", "&HFFFFFF"))
-	position_x = float(_ini("positionx", "60"))
-	position_y = float(_ini("positiony", "30"))
-	decalage_x = float(_ini("decalagex", "0"))
-	decalage_y = float(_ini("decalagey", "16"))
 
 
 static func _ini(cle: String, defaut: String) -> String:
@@ -94,32 +101,29 @@ static func _couleur_vb(s: String) -> Color:
 	return Color8(n & 0xFF, (n >> 8) & 0xFF, (n >> 16) & 0xFF)
 
 
-static func _timer() -> float:
-	return float(Time.get_ticks_msec()) / 1000.0
-
-
 func _chrono_actif() -> bool:
 	return sim != null and sim.chrono_label != "" and sim.chrono > 0
 
 
-## Ajouter_Message: a message of n lines also pushes n empty lines
+## Ajouter_Message
 func add_message(message: String) -> void:
-	if messages.size() == 0 or (messages.size() == 1 and _chrono_actif()):
-		temps_dernier_message = _timer()
+	if message == "":
+		return
 	messages.append(message)
-	var n: int = nombre_lignes(message)
-	if n > 1:
-		for _i in range(n):
-			messages.append("")
-
-
-static func nombre_lignes(chaine: String) -> int:
-	return chaine.count(CARACTERE_RETOUR_LIGNE) + 1
+	if messages.size() > HISTORIQUE:
+		messages.remove_at(0)
+		if _coupes > 0:
+			_coupes -= 1
+			_lignes = _lignes.slice(_nombre.pop_front())
 
 
 ## Effacer
 func clear() -> void:
 	messages.clear()
+	_lignes.clear()
+	_nombre.clear()
+	_coupes = 0
+	_recul = 0
 
 
 ## Afficher_Conseil: one random tip of Info_Conseils.txt (first line = prefix,
@@ -378,35 +382,123 @@ func _titre_empereur(fief: Fief, feminin: bool) -> String:
 	return str(age["emperor_title_f"] if feminin else age["emperor_title_m"])
 
 
-## List handling of Afficher_Messages (every displayed frame)
-func preparer_affichage() -> void:
-	if not afficher:
+# ================================================================ the console
+## Where it is: its lower left corner is given
+static func cadre(bas: Vector2) -> Rect2:
+	var h: float = LIGNES * INTERLIGNE + MARGE * 2.0
+	return Rect2(bas.x, bas.y - h, LARGEUR, h)
+
+
+static func _style(message: String) -> Array:
+	match message.left(1):
+		"&": return [message.substr(1), COL_ALERTE]
+		"$": return [message.substr(1), COL_BLEU]
+		"+": return [message, COL_NIVEAU]
+	return [message, COL_NORMAL]
+
+
+## A message cut to the width of the console, what follows its first line set back
+static func couper(font: Font, message: String) -> PackedStringArray:
+	var place: float = LARGEUR - MARGE * 2.0 - BARRE - 3.0
+	var out := PackedStringArray()
+	for morceau: String in message.replace("\r", "").replace(CARACTERE_RETOUR_LIGNE, "\n").split("\n", false):
+		var ligne: String = "" if out.is_empty() else "  "
+		var vide: bool = true
+		for mot: String in morceau.strip_edges().split(" ", false):
+			var essai: String = ligne + ("" if vide else " ") + mot
+			if not vide and font.get_string_size(essai, HORIZONTAL_ALIGNMENT_LEFT, -1, TAILLE).x > place:
+				out.append(ligne)
+				essai = "  " + mot
+			ligne = essai
+			vide = false
+		if not vide:
+			out.append(ligne)
+	return out
+
+
+func _couper_nouveaux(font: Font) -> void:
+	while _coupes < messages.size():
+		var st: Array = _style(messages[_coupes])
+		var l: PackedStringArray = couper(font, st[0])
+		for ligne in l:
+			_lignes.append([ligne, st[1]])
+		_nombre.append(l.size())
+		_coupes += 1
+		if _recul > 0:
+			_recul += l.size()   # what is being read stays in place
+	_recul = clampi(_recul, 0, _recul_max())
+
+
+func _en_vue() -> int:
+	return LIGNES - (1 if _chrono_actif() else 0)
+
+
+func _recul_max() -> int:
+	return maxi(0, _lignes.size() - _en_vue())
+
+
+func visible_a_l_ecran() -> bool:
+	return afficher and (not messages.is_empty() or _chrono_actif())
+
+
+## sens 1: towards the older ones
+func molette(sens: int) -> void:
+	_recul = clampi(_recul + sens * PAS_MOLETTE, 0, _recul_max())
+
+
+func _rainure(r: Rect2) -> Rect2:
+	return Rect2(r.end.x - BARRE - 3.0, r.position.y + 4.0, BARRE, r.size.y - 8.0)
+
+
+func _curseur(r: Rect2) -> Rect2:
+	var g: Rect2 = _rainure(r)
+	var h: float = maxf(14.0, g.size.y * _en_vue() / maxf(1.0, _lignes.size()))
+	return Rect2(g.position.x, g.position.y + (g.size.y - h) * (1.0 - float(_recul) / maxi(1, _recul_max())), BARRE, h)
+
+
+## The left button goes down on the console
+func presser(r: Rect2, pos: Vector2) -> void:
+	if _recul_max() == 0 or pos.x < _rainure(r).position.x - 4.0:
 		return
-	var temps: float = _timer()
-	while messages.size() > nombre_max_messages:
-		messages.remove_at(0)
-		temps_dernier_message = temps
-	var chrono: bool = _chrono_actif()
-	if chrono and messages.size() > 0:
-		messages.remove_at(0)
-	if messages.size() > 0:
-		if absf(temps - temps_dernier_message) > float(messages[0].length()) * duree:
-			messages.remove_at(0)
-			temps_dernier_message = temps
-	if chrono:
-		messages.insert(0, sim.chrono_label + sim.definir_chrono())
+	var c: Rect2 = _curseur(r)
+	_prise = pos.y - c.position.y if pos.y >= c.position.y and pos.y <= c.end.y else c.size.y * 0.5
+	glisser(r, pos)
 
 
-func effective_y(min_y: float = 0.0) -> float:
-	return maxf(position_y, min_y)
-
-
-func draw(canvas: CanvasItem, font: Font, min_y: float = 0.0) -> void:
-	if not afficher:
+func glisser(r: Rect2, pos: Vector2) -> void:
+	if _prise < 0.0:
 		return
-	var base_y: float = effective_y(min_y)
-	for i in range(messages.size()):
-		afficher_texte(canvas, font, Vector2(position_x + decalage_x * i, base_y + decalage_y * i), messages[i], couleur)
+	var g: Rect2 = _rainure(r)
+	var course: float = maxf(1.0, g.size.y - _curseur(r).size.y)
+	_recul = clampi(roundi((1.0 - (pos.y - _prise - g.position.y) / course) * _recul_max()), 0, _recul_max())
+
+
+func lacher() -> void:
+	_prise = -1.0
+
+
+func tenue() -> bool:
+	return _prise >= 0.0
+
+
+func dessiner(canvas: CanvasItem, font: Font, r: Rect2, survol: bool) -> void:
+	_couper_nouveaux(font)
+	var vif: bool = survol or tenue()
+	canvas.draw_rect(r, Color(COL_FOND, 0.85 if vif else 0.62), true)
+	canvas.draw_rect(r, Color(ThemeFactory.COL_GOLD_DIM, 0.85 if vif else 0.5), false, 1.0)
+	var y: float = r.position.y + MARGE + TAILLE
+	if _chrono_actif():
+		canvas.draw_string(font, Vector2(r.position.x + MARGE, y), sim.chrono_label.strip_edges() + " " + sim.definir_chrono(), HORIZONTAL_ALIGNMENT_LEFT, -1, TAILLE, ThemeFactory.COL_GOLD)
+		y += INTERLIGNE
+	var fin: int = _lignes.size() - _recul
+	var debut: int = maxi(0, fin - _en_vue())
+	y += (_en_vue() - (fin - debut)) * INTERLIGNE   # few messages: at the bottom
+	for i in range(debut, fin):
+		canvas.draw_string(font, Vector2(r.position.x + MARGE, y), _lignes[i][0], HORIZONTAL_ALIGNMENT_LEFT, -1, TAILLE, _lignes[i][1])
+		y += INTERLIGNE
+	if _recul_max() > 0:
+		canvas.draw_rect(_rainure(r), Color(1.0, 1.0, 1.0, 0.07), true)
+		canvas.draw_rect(_curseur(r), Color(ThemeFactory.COL_GOLD, 0.9 if vif else 0.5), true)
 
 
 ## ClsIntMessage.Afficher: (x, y) is the top-left of the first line

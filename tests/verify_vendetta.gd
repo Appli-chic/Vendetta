@@ -3907,27 +3907,41 @@ func _test_messages_et_scripts() -> void:
 	p.set_ressource(r, p.get_ressource(r) + 3.0)
 	m.actualiser_messages(p)
 	_assert(m.messages.back() == "- Vous avez gagné 3 %s." % str(GameDB.resources[r]["name"]).to_lower(), "Resource gain message (got %s)" % m.messages.back())
-	# Afficher_Messages list handling
+	# the console: a history one scrolls
+	var police: Font = ThemeDB.fallback_font
+	var place_c: Rect2 = VendettaMessages.cadre(Vector2(2.0, 600.0))
 	m.clear()
-	m.add_message("abc")
-	m.temps_dernier_message -= 1.0  # shown longer than Len * Duree = 0.48 s
-	m.preparer_affichage()
-	_assert(m.messages.is_empty(), "A message leaves after Len * Duree seconds")
 	m.add_message("a#b")
-	_assert(m.messages.size() == 3, "A 2-line message also pushes 2 empty lines (got %d)" % m.messages.size())
+	m._couper_nouveaux(police)
+	_assert(m.messages.size() == 1 and m._lignes.size() == 2, "A message of 2 lines (got %s)" % str(m._lignes))
 	m.clear()
-	for k in range(20):
+	m.add_message("- " + "mot ".repeat(60))
+	m._couper_nouveaux(police)
+	_assert(m._lignes.size() > 2 and m._lignes.all(func(l: Array) -> bool: return police.get_string_size(l[0], HORIZONTAL_ALIGNMENT_LEFT, -1, VendettaMessages.TAILLE).x < place_c.size.x), "A long message is cut to the width (%d lines)" % m._lignes.size())
+	m.clear()
+	for k in range(VendettaMessages.HISTORIQUE + 20):
 		m.add_message("message %d" % k)
-	m.preparer_affichage()
-	_assert(m.messages.size() == 12, "Trimmed to NombreMaxMessages (got %d)" % m.messages.size())
+		if k % 3 == 0:
+			m._couper_nouveaux(police)
+	m._couper_nouveaux(police)
+	_assert(m.messages.size() == VendettaMessages.HISTORIQUE and m._lignes.size() == VendettaMessages.HISTORIQUE and m._lignes[0][0] == "message 20" and m._recul == 0, "The last messages are kept, and the end is in sight (%s)" % str(m._lignes[0]))
+	m.molette(1)
+	var lue: int = m._lignes.size() - m._recul
+	var texte_lu: String = m._lignes[lue - 1][0]
+	m.add_message("nouveau")
+	m._couper_nouveaux(police)
+	_assert(m._lignes[m._lignes.size() - m._recul - 1][0] == texte_lu, "What is being read does not move when a message comes")
+	m.presser(place_c, Vector2(m._rainure(place_c).position.x + 1.0, place_c.position.y + 5.0))
+	_assert(m.tenue() and m._recul == m._recul_max(), "The scroll bar goes to the oldest ones (%d / %d)" % [m._recul, m._recul_max()])
+	m.glisser(place_c, Vector2(0.0, place_c.end.y + 50.0))
+	m.lacher()
+	_assert(not m.tenue() and m._recul == 0, "...and back")
 	m.clear()
+	_assert(not m.visible_a_l_ecran(), "Nothing to say: no console")
 	sim.chrono_label = "Temps : "
 	sim.chrono = 1000
-	m.preparer_affichage()
-	m.preparer_affichage()
-	_assert(m.messages.size() == 1 and m.messages[0] == "Temps : " + sim.definir_chrono(), "Chrono is kept as the first line (got %s)" % str(m.messages))
+	_assert(m.visible_a_l_ecran() and m._en_vue() == VendettaMessages.LIGNES - 1, "The chrono is pinned at the top")
 	sim.chrono_label = ""
-	m.clear()
 	m.afficher_conseil = true
 	m.show_tip()
 	_assert(not m.messages.is_empty() and str(m.messages[0]).begins_with("Le saviez-vous ?# -"), "Afficher_Conseil: prefix line + tip (got %s)" % (str(m.messages[0]).left(30) if not m.messages.is_empty() else "nothing"))
@@ -5862,10 +5876,24 @@ func _test_scenes_instantiation() -> void:
 		ph.attack = hb_saved_atk
 		ph.defense = hb_saved_def
 		ph.selected_obj_idx = hb_saved_sel
-		var hb_msg_min_y: float = vhud._messages_min_y()
-		_assert(hb_msg_min_y >= VendettaHUD.HOTBAR_DOCK_RECT.end.y + 6.0, "Messages min_y clears hotbar dock and shadow (got %.1f)" % hb_msg_min_y)
-		_assert(vhud.messages.effective_y(hb_msg_min_y) >= VendettaHUD.HOTBAR_DOCK_RECT.end.y + 6.0, "Floating messages render strictly below the hotbar dock (got %.1f)" % vhud.messages.effective_y(hb_msg_min_y))
-		_assert(is_equal_approx(vhud.messages.effective_y(0.0), vhud.messages.position_y), "Messages effective_y preserves Messages.ini PositionY when no floor is set")
+		# the console of the messages, over the status bars
+		vhud.messages.afficher = true
+		for k_msg in range(30):
+			vhud.messages.add_message("- message %d" % k_msg)
+		vhud.messages._couper_nouveaux(ThemeDB.fallback_font)
+		var r_console: Rect2 = vhud._console_rect()
+		_assert(r_console.end.y <= vhud._vp_h() - 82.0 and r_console.position.y > 250.0 and r_console.position.x < 10.0, "The console sits over the status bars (%s)" % str(r_console))
+		vhud._mouse_pos = r_console.position + Vector2(40.0, 40.0)
+		if not vhud._is_point_in_any_window(vhud._mouse_pos):
+			vhud._refresh_hover_state()
+			var ev_mol := InputEventMouseButton.new()
+			ev_mol.button_index = MOUSE_BUTTON_WHEEL_UP
+			ev_mol.pressed = true
+			ev_mol.position = vhud._mouse_pos
+			vhud._gui_input(ev_mol)
+			_assert(vhud._console_hovered and vhud._sur_interface and vhud.messages._recul == VendettaMessages.PAS_MOLETTE, "The wheel over it scrolls the messages, not the map (%d)" % vhud.messages._recul)
+			ev_mol.button_index = MOUSE_BUTTON_LEFT
+			_assert(vhud._handle_hud_button_input(ev_mol, false, false, false), "A click on it does not reach the ground")
 		# a network game goes on under the menu (Escape pauses only in solo)
 		Reseau.actif = true
 		gw_inst.ouvrir_menu_pause()
