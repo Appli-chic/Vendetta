@@ -257,6 +257,7 @@ var morale: float = 0.0
 var max_morale: int = 0
 var bonus_max_morale: int = 0
 var morale_regen_pool: float = 0.0
+var nourri_fin: int = 0                 # not in VB: duree_partie until which it is well fed (Peche)
 var xp_morale: float = 0.0
 var lvl_morale: int = 0
 var xp_lvl_morale: float = 0.0
@@ -1837,6 +1838,8 @@ func recuperation_lente(maison: VendettaBuilding, fief: Fief) -> void:
 			set_moral(morale - VitesseDemoralisationCombat * vitality)
 		set_vie(hp + bonus_regen_hp * get_max_vie())
 		set_energie(energy + bonus_regen_energy * get_max_energie())
+		if nourri_fin > 0:
+			set_energie(energy + Peche.energie(S, self, int(IntervalesActions)))
 		set_magie(magic + bonus_regen_magic * get_max_magie())
 		set_moral(morale + bonus_regen_morale * get_max_moral())
 		generer_ressource()
@@ -1894,12 +1897,13 @@ func _arr_f(a, i: int) -> float:
 ## RecuperationRapide (every tick)
 func recuperation_rapide() -> void:
 	if is_alive():
+		var nourri: float = Peche.coef_recharge(VB.sim, self) if nourri_fin > 0 else 1.0
 		if get_attaque() < get_max_attaque():
-			set_attaque(get_attaque() + VitesseRecuperationAttaque * vitality * bonus_max_attack / maxf(1.0, max_attack))
+			set_attaque(get_attaque() + VitesseRecuperationAttaque * nourri * vitality * bonus_max_attack / maxf(1.0, max_attack))
 		if get_attaque() >= get_max_attaque():
 			en_recharge = false
 		if get_defense() < get_max_defense():
-			set_defense(get_defense() + VitesseRecuperationDefense * vitality * bonus_max_defense / maxf(1.0, max_defense))
+			set_defense(get_defense() + VitesseRecuperationDefense * nourri * vitality * bonus_max_defense / maxf(1.0, max_defense))
 		if attack_cooldown > 0:
 			attack_cooldown -= 1
 			if attack_cooldown < 0:
@@ -1943,7 +1947,7 @@ func recolter_ressources(index: int, maison: VendettaBuilding) -> void:
 	var qmp: float = float(rd.get("raw_qty", 0.0))
 	var vit_ext: float = float(rd.get("extract_speed", 0.0))
 	var vr: float = 1.0 / VitesseAction * vitality * (get_niveau_comp_ressources(index) + pmr)
-	var gain: float = vit_ext * vr * EvenementsMonde.coef_recolte(S, self, index) * Saisons.coef_recolte(S, index)   # world events, seasons (not in VB)
+	var gain: float = vit_ext * vr * EvenementsMonde.coef_recolte(S, self, index) * Saisons.coef_recolte(S, index) * Peche.coef_recolte(S, index)   # world events, seasons, rain (not in VB)
 	if index >= 0:
 		if get_ressource(index) < get_max_ressources(index):
 			if mp >= 0:
@@ -1955,6 +1959,8 @@ func recolter_ressources(index: int, maison: VendettaBuilding) -> void:
 					S.no_commentaire = 1
 			else:
 				set_ressource(index, get_ressource(index) + gain)
+				if index == Peche.POISSON:
+					Peche.prise(S, self, gain)
 			if get_ressource(index) == get_max_ressources(index):
 				if is_ai:
 					arreter()
@@ -2021,6 +2027,7 @@ func manger_ressources(index: int) -> void:
 		energy_regen_pool += float(rd.get("gain_energy", 0.0)) * manger_ressources_coef(1)
 		magic_regen_pool += float(rd.get("gain_magic", 0.0)) * manger_ressources_coef(2)
 		morale_regen_pool += float(rd.get("gain_morale", 0.0)) * manger_ressources_coef(3)
+		Peche.nourrir(VB.sim, self, index)
 
 
 func manger_ressources_coef(no: int) -> float:
@@ -2057,6 +2064,8 @@ func batir_maison(fief: Fief, chateau: VendettaBuilding, maison: VendettaBuildin
 ## PeutConstruire_Maison
 func peut_construire_maison(type_maison: int) -> bool:
 	var ok: bool = false
+	if Peche.est_pecherie(type_maison) and not Peche.il_y_en_a(VB.sim):
+		return false
 	if type_maison >= 0:
 		var bd: Dictionary = VB.bat(type_maison)
 		ok = get_argent() >= float(bd.get("price_gold", 0))
@@ -3317,6 +3326,7 @@ func set_vivant(valeur: bool) -> void:
 		energy_regen_pool = 0.0
 		magic_regen_pool = 0.0
 		morale_regen_pool = 0.0
+		nourri_fin = 0
 		stun_ticks = 0.0
 		resurrection_timer = 100.0
 		effet_temp_effacer_mort()
@@ -4189,7 +4199,7 @@ const _SAVE_FIELDS: Array[String] = [
 	"action", "target_house_id", "target_castle_id", "target_char_id", "target_resource_id",
 	"target_treasure_id", "current_resource", "current_service", "craft_idx", "craft_progress",
 	"hp", "energy", "magic", "morale", "attack", "defense",
-	"hp_regen_pool", "energy_regen_pool", "magic_regen_pool", "morale_regen_pool",
+	"hp_regen_pool", "energy_regen_pool", "magic_regen_pool", "morale_regen_pool", "nourri_fin",
 	"attitude", "formation", "resurrection_lives", "resurrection_speed", "resurrection_timer",
 	"stun_ticks", "attack_cooldown", "is_projectile", "projectile_target_type",
 	"target_ground_x", "target_ground_y", "projectiles_in_flight", "kamikaze", "trample",

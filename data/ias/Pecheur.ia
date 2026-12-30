@@ -1,0 +1,44 @@
+#IA officielle. C'est le villageois de base qui se contente de fabriquer du poisson fumé.
+Equiper_0
+
+Age_1
+#Fait simplement une pêcherie.
+ChangerMode_1
+GagnerArgent_PECHERIE=76
+Objet_51=1
+Batiment_PECHERIE
+Travailler
+
+Age_2
+#Fabrique une pêcherie et s'équipe un peu.
+ChangerMode_1
+GagnerArgent_PECHERIE=76
+Objet_51=1
+Batiment_PECHERIE
+Travailler
+
+Age_3
+#Fabrique une pêcherie.
+ChangerMode_1
+GagnerArgent_PECHERIE=76
+Objet_51=1
+Batiment_PECHERIE
+Travailler
+
+Age_4
+#Fabrique une pêcherie et s'équipe.
+ChangerMode_1
+GagnerArgent_PECHERIE=76
+Objet_51=1
+Batiment_PECHERIE
+Travailler
+
+Age_5
+#Fabrique une pêcherie et s'équipe.
+ChangerMode_1
+GagnerArgent_PECHERIE=76
+Objet_51=1
+Batiment_PECHERIE
+Travailler
+
+#Fin

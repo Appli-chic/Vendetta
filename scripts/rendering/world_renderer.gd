@@ -49,6 +49,9 @@ static var _terrain_mz: TerrainMZ           # MZ autotile atlas, built once
 static var _terrain_mz_essaye: bool = false
 var _couches_terrain: Array[Node2D] = []  # MZ terrain + decor, drawn behind _draw()
 var _res_tex: Texture2D
+var _poissons_tex: Texture2D           # a school of fish, POISSONS_ETAPES frames in a row
+const POISSONS_ETAPES: int = 16
+const POISSONS_MS: int = 160
 var _treasures_tex: Texture2D
 
 var _water_anim_frame: int = 0
@@ -102,6 +105,7 @@ func _ready() -> void:
 	get_viewport().size_changed.connect(appliquer_zoom)
 	_plaine_tex = composer.get_tex("Terrains/Plaine")
 	_res_tex = composer.get_tex("Decors/Ressources")
+	_poissons_tex = composer.get_tex("Decors/Poissons")
 	_treasures_tex = composer.get_tex("Decors/Tresors")
 	_maillage_ombre = _creer_disque(Color.BLACK, [Vector2(0.0, 1.0), Vector2(0.6, 0.7), Vector2(1.0, 0.0)])
 	_maillage_halo = _creer_disque(Color.WHITE, [Vector2(0.0, 0.8), Vector2(0.35, 0.55), Vector2(0.7, 0.18), Vector2(1.0, 0.0)])
@@ -393,11 +397,13 @@ func _clamp_cam_pos(pos: Vector2) -> Vector2:
 var _couches_preparees: Array[Node2D] = []
 var _couches_preparees_monde: WorldMap = null
 
-func preparer_couches_terrain(world: WorldMap) -> void:
+func preparer_couches_terrain(world: WorldMap, peuples_neige: Array = []) -> void:
 	if not _terrain_mz_essaye:
 		_terrain_mz_essaye = true
 		_terrain_mz = TerrainMZ.creer()
-	BatimentsMZ.preparer()
+	BatimentsMZ.preparer(not peuples_neige.is_empty())
+	for i in peuples_neige:   # the castles under the snow (`peuples_neige`: empty in a world without seasons)
+		NeigeBatiments.feuille(composer.get_castle_tex(i), int(GameDB.peoples[i].get("castle_w", 128)), int(GameDB.peoples[i].get("castle_h", 128)))
 	Chargement.etape(0.9)
 	if _terrain_mz != null:
 		_couches_preparees = _terrain_mz.creer_couches(world)
@@ -829,6 +835,11 @@ func _draw() -> void:
 				continue
 			if not view_rect.intersects(Rect2(float(rn.x), float(rn.y), 32.0, 32.0)):
 				continue
+			if rn.appearance == Peche.BANC:
+				if _poissons_tex != null:
+					var ep: int = (Time.get_ticks_msec() / POISSONS_MS + rn.id * 5) % POISSONS_ETAPES
+					draw_texture_rect_region(_poissons_tex, Rect2(float(rn.x), float(rn.y), 32.0, 32.0), Rect2(ep * 32.0, 0.0, 32.0, 32.0))
+				continue
 			draw_texture_rect_region(_res_tex, Rect2(float(rn.x), float(rn.y), 32.0, 32.0), Rect2(float(rn.appearance * 32), 0.0, 32.0, 32.0))
 
 	var font: Font = ThemeDB.fallback_font
@@ -997,11 +1008,16 @@ func _draw_castle(cs: VendettaBuilding, font: Font) -> void:
 	var camp: Texture2D = RepairesMZ.camp(fief.people_idx, cs.width, cs.height) if fief.repaire else null
 	if camp != null:
 		draw_texture_rect(camp, Rect2(float(cs.x), float(cs.y), float(cs.width), float(cs.height)), false)
+		if _neige > 0.0:
+			draw_texture_rect(NeigeBatiments.feuille(camp, camp.get_width(), camp.get_height()), Rect2(float(cs.x), float(cs.y), float(cs.width), float(cs.height)), false, Color(1.0, 1.0, 1.0, _neige))
 	elif ctex != null:
 		var max_rows: int = maxi(1, int(ctex.get_height()) / maxi(1, cs.height))
 		state = clampi(state, 0, max_rows - 1)
 		draw_texture_rect_region(ctex, Rect2(float(cs.x), float(cs.y), float(cs.width), float(cs.height)), Rect2(0.0, float(state * cs.height), float(cs.width), float(cs.height)),
 			RepairesMZ.TEINTE if fief.repaire else Color.WHITE)
+		if _neige > 0.0 and str(GameDB.peoples[fief.people_idx].get("image", "")) != "Dragons":   # not on the volcano
+			draw_texture_rect_region(NeigeBatiments.feuille(ctex, cs.width, cs.height), Rect2(float(cs.x), float(cs.y), float(cs.width), float(cs.height)),
+				Rect2(0.0, float(state * cs.height), float(cs.width), float(cs.height)), Color(1.0, 1.0, 1.0, _neige))
 	if cs.hp < float(cs.max_hp):
 		_draw_hp_bar(float(cs.x), float(cs.y + cs.height + 2), float(cs.width), 5.0, cs.hp, float(cs.max_hp))
 	if fief.changing_age:
@@ -1036,8 +1052,12 @@ func _au_pixel_ecran(r: Rect2) -> Rect2:
 func _draw_house(h: VendettaBuilding, _font: Font) -> void:
 	var mz: Texture2D = composer.get_building_stage_tex(h.building_type, h.get_visual_state(), _densite_ecran())
 	var btex: Texture2D = null if mz != null else composer.get_building_tex(h.building_type)
+	var neige: float = 0.0 if Saisons.brule(h) else _neige   # no snow on a burning house
 	if mz != null:
-		draw_texture_rect(mz, _au_pixel_ecran(Rect2(float(h.x), float(h.y), float(h.width), float(h.height))), false)
+		var cadre: Rect2 = _au_pixel_ecran(Rect2(float(h.x), float(h.y), float(h.width), float(h.height)))
+		draw_texture_rect(mz, cadre, false)
+		if neige > 0.0:
+			draw_texture_rect(composer.get_building_stage_tex(h.building_type, h.get_visual_state(), _densite_ecran(), true), cadre, false, Color(1.0, 1.0, 1.0, neige))
 	elif btex != null:
 		# the classic sheet's own cell size (a building's footprint may have
 		# grown since: the Palais), one row per stage, one column per frame
@@ -1048,6 +1068,9 @@ func _draw_house(h: VendettaBuilding, _font: Font) -> void:
 		var ch: float = float(btex.get_height()) / float(rows)
 		var state: int = clampi(h.get_visual_state(), 0, rows - 1)
 		draw_texture_rect_region(btex, Rect2(float(h.x), float(h.y), float(h.width), float(h.height)), Rect2(float(h.anim_frame) * cw, float(state) * ch, cw, ch))
+		if neige > 0.0:
+			draw_texture_rect_region(NeigeBatiments.feuille(btex, int(cw), int(ch), 0.4), Rect2(float(h.x), float(h.y), float(h.width), float(h.height)),
+				Rect2(float(h.anim_frame) * cw, float(state) * ch, cw, ch), Color(1.0, 1.0, 1.0, neige))
 	if h.effective_hp() < float(h.max_hp):
 		_draw_hp_bar(float(h.x), float(h.y + h.height + 1), float(h.width), 4.0, h.effective_hp(), float(h.max_hp))
 

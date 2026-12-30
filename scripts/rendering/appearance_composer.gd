@@ -94,13 +94,13 @@ func get_building_tex(b_type: int) -> Texture2D:
 ## VB's visual state), drawn over its whole footprint; null when it has no MZ
 ## design, is animated, or the MZ sheets are missing (then use the sheet).
 ## `densite`: screen pixels per world pixel where it is drawn.
-func get_building_stage_tex(b_type: int, stage: int, densite: float) -> Texture2D:
+func get_building_stage_tex(b_type: int, stage: int, densite: float, neige: bool = false) -> Texture2D:
 	if b_type < 0 or b_type >= GameDB.buildings.size():
 		return null
 	var bd: Dictionary = GameDB.buildings[b_type]
 	if int(bd.get("anim_frames", 1)) > 1:
 		return null
-	return BatimentsMZ.etape(str(bd.get("image", "")), int(bd.get("width", 64)), int(bd.get("height", 64)), int(bd.get("build_stages", 5)) + 1, stage, densite)
+	return BatimentsMZ.etape(str(bd.get("image", "")), int(bd.get("width", 64)), int(bd.get("height", 64)), int(bd.get("build_stages", 5)) + 1, stage, densite, neige)
 
 
 func get_castle_tex(people_idx: int) -> Texture2D:

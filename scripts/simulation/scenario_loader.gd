@@ -386,6 +386,8 @@ static func _prop_perso(sim, ai: AIController, i: int, mini_: int, prop: String,
 				var ep: int = sim.fiefs[p.fief_id].age
 				var bt: int = sim.houses[i].building_type
 				for j in range(GameDB.resources.size()):
+					if Peche.est_poisson(j) and not Peche.il_y_en_a(sim):
+						continue
 					var mp: int = ai._bat_mp(bt)
 					var rj: Dictionary = VB.res(j)
 					if (bool(rj.get("edible", false)) or bool(rj.get("needed_build", false)) or mp == j) \
@@ -409,7 +411,7 @@ static func _prop_maison(sim, ai: AIController, i: int, prop: String, x: String)
 		"type":
 			var yb: int = 0
 			if _num(x) == 0.0:
-				var nb: int = GameDB.buildings.size()
+				var nb: int = GameDB.buildings.size() - 1   # the VB ones: the last is the fishing hut
 				var ep: int = sim.fiefs[sim.characters[i].fief_id].age
 				for _e in range(MAX_ESSAIS):
 					yb = VB.vint(VB.rnd() * (nb - 1)) + 1

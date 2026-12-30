@@ -88,10 +88,10 @@ const CONSTR_SCROLL_DOWN_RECT := Rect2(294.0, 303.0 + CONSTR_DY, 12.0, 16.0)
 const CONSTR_DEMOLISH_RECT := Rect2(12.0, 330.0 + CONSTR_DY, 152.0, 26.0)
 const CONSTR_SEARCH_RECT := Rect2(10.0, 43.0, 300.0, 22.0)
 const CONSTR_SEARCH_CLEAR_RECT := Rect2(290.0, 46.0, 16.0, 16.0)
-const CONSTR_RES_COLS: int = 13
+const CONSTR_RES_COLS: int = 14
 const CONSTR_RES_GRID_Y: float = 99.0
-const CONSTR_RES_CELL: float = 22.0
-const CONSTR_RES_STEP: float = 22.6
+const CONSTR_RES_CELL: float = 20.4
+const CONSTR_RES_STEP: float = 21.0
 const CONSTR_SEARCH_MAX: int = 32
 
 const COL_INK: Color = Color(0.06, 0.05, 0.04, 1.0)
@@ -2243,6 +2243,10 @@ static func gains_ressource(rd: Dictionary) -> String:
 		var v: float = float(rd.get(g[0], 0.0))
 		if not is_zero_approx(v):
 			parts.append("%s%s %s" % ["+" if v > 0.0 else "", nombre(v), GameDB.tr_ui(g[1], g[2])])
+	var nourri: float = float(rd.get("well_fed", 0.0))
+	if nourri > 0.0:
+		parts.append(("\nWell fed for %d s: energy comes back,\nattack and defense recharge faster" if GameDB.lang_idx == 1 \
+			else "\nBien nourri %d s : l'énergie remonte,\nattaque et défense se rechargent plus vite") % int(nourri))
 	return ("\n" + " ".join(parts)) if not parts.is_empty() else ""
 
 
@@ -2998,6 +3002,7 @@ static func _map_resource_color(res_type: int) -> Color:
 		17: return Color(0.42, 0.86, 0.96) # Crystal
 		23: return Color(0.98, 0.84, 0.28) # Gold
 		25: return Color(0.95, 0.72, 0.18) # Sulfur
+		Peche.POISSON: return Color(0.40, 0.62, 0.95)
 		_: return Color(0.78, 0.86, 0.64)
 
 
@@ -3386,6 +3391,8 @@ func _constructions_list(p: VendettaCharacter) -> Array[int]:
 	var out: Array[int] = []
 	for bi in GameDB.buildings_sorted:
 		if bi < 0 or bi >= GameDB.buildings.size():
+			continue
+		if Peche.est_pecherie(bi) and not Peche.il_y_en_a(sim):
 			continue
 		var bd: Dictionary = GameDB.buildings[bi]
 		match constructions_filter:

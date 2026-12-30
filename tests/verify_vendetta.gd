@@ -30,6 +30,7 @@ func _run_all() -> void:
 	_test_nuit()
 	_test_saisons()
 	_test_mode_auto()
+	_test_peche()
 	_test_epiques()
 	_test_interface_joueur()
 	_test_messages_et_scripts()
@@ -190,6 +191,8 @@ func _test_procedural_map_accuracy() -> void:
 	var bad_res: int = 0
 	for ri in range(sim_pl.resources.size()):
 		var rn: ResourceNode = sim_pl.resources[ri]
+		if rn.appearance == Peche.BANC:
+			continue   # in the water, see _test_peche
 		if not sim_pl.world.is_buildable(float(rn.x), float(rn.y), 32, 32):
 			bad_res += 1
 		var rr := Rect2(rn.x, rn.y, 32, 32)
@@ -231,7 +234,8 @@ func _test_procedural_map_accuracy() -> void:
 	var sim_pm := GameSimulation.new()
 	sim_pm.setup_custom_world(GameConfig)
 	var attendu: int = VB.clng(sim_pm.world.nombre_cases_constructibles() / 300.0) + 1
-	_assert(sim_pm.resources.size() == attendu, "Map without Ressources.png: CLng(constructible/300)+1 resources (got %d, want %d)" % [sim_pm.resources.size(), attendu])
+	var a_terre: int = sim_pm.resources.filter(func(r: ResourceNode) -> bool: return r.appearance != Peche.BANC).size()
+	_assert(a_terre == attendu, "Map without Ressources.png: CLng(constructible/300)+1 resources (got %d, want %d)" % [a_terre, attendu])
 	GameConfig.use_premade_map = false
 
 
@@ -1086,6 +1090,155 @@ func _test_mode_auto() -> void:
 	var v: VendettaCharacter = sim.characters[3]
 	v.choose_ai = false
 	_assert(v.ia_par_defaut() == "", "Only the heroes have a default one")
+	for k in avant:
+		GameConfig.set(k, avant[k])
+	VB.sim = vb_avant
+
+
+## Fishing: the schools, the hut, the fishermen, and nothing without water
+func _test_peche() -> void:
+	print("[5a9] Fishing...")
+	# snow on the buildings
+	var mur := Image.create(16, 16, false, Image.FORMAT_RGBA8)
+	mur.fill_rect(Rect2i(2, 6, 8, 10), Color(0.4, 0.2, 0.1))
+	mur.fill_rect(Rect2i(10, 12, 6, 4), Color(0.0, 0.0, 0.0, 0.4))
+	NeigeBatiments.coiffer(mur, 2)
+	_assert(mur.get_pixel(4, 6).get_luminance() > 0.8 and mur.get_pixel(4, 12).get_luminance() < 0.5 and mur.get_pixel(4, 5).a == 0.0, "Snow on the top edge only")
+	_assert(mur.get_pixel(13, 12).get_luminance() < 0.1, "No snow on a shadow")
+	var vb_avant = VB.sim
+	var avant: Dictionary = {}
+	for k in ["world_width", "world_height", "world_preset_idx", "resource_count", "use_premade_map", "repaires", "fief_configs"]:
+		avant[k] = GameConfig.get(k)
+	GameConfig.use_premade_map = false
+	GameConfig.world_width = 128
+	GameConfig.world_height = 128
+	GameConfig.resource_count = 40
+	GameConfig.repaires = 0
+	var royaumes: Array[Dictionary] = [
+		{"people_idx": 0, "team_id": 1, "citizens": 8, "name": "A"},
+		{"people_idx": 0, "team_id": 2, "citizens": 8, "name": "B"},
+	]
+	GameConfig.fief_configs = royaumes
+	var bt: int = int(GameDB.building_id_map.get(Peche.PECHERIE, -1))
+	_assert(GameDB.ai_player_list.has("Pecheur.ia"), "The fisherman is among the AIs offered to heroes and villagers")
+	_assert(bt == GameDB.buildings.size() - 1, "The fishing hut comes after the VB buildings")
+	_assert(int(GameDB.resources[Peche.POISSON]["terrain_res_type"]) == Peche.BANC and bool(GameDB.resources[Peche.POISSON]["harvestable"]), "Fish is caught in the schools")
+	_assert(int(GameDB.buildings[bt]["crafted_resource"]) == Peche.POISSON_FUME and int(GameDB.resources[Peche.POISSON_FUME]["raw_material"]) == Peche.POISSON, "The hut smokes it")
+	var sim := GameSimulation.new()
+	sim.setup_custom_world(GameConfig)
+	VB.sim = sim
+	var bancs: Array = sim.resources.filter(func(r: ResourceNode) -> bool: return r.appearance == Peche.BANC)
+	_assert(bancs.size() > 0 and sim.resources.size() == 41 + bancs.size(), "%d schools, on top of the other deposits" % bancs.size())
+	var au_sec: int = 0
+	for r in bancs:
+		for d in [Vector2i(1, 1), Vector2i(30, 1), Vector2i(1, 30), Vector2i(30, 30)]:
+			if sim.world.get_tile((r.x + d.x) / sim.world.tile_w, (r.y + d.y) / sim.world.tile_h) != WorldMap.T_EAU:
+				au_sec += 1
+	_assert(au_sec == 0, "All of them in the water")
+	for f in range(sim.fiefs.size()):
+		var gens: Array = sim.characters.filter(func(c: VendettaCharacter) -> bool: return c.fief_id == f and c.joueur == 0 and c.choose_ai and not sim.nopersos.has(c.id))
+		if Peche.a_portee(sim, f) and gens.size() >= Peche.VILLAGE_MIN:
+			_assert(gens.any(func(c: VendettaCharacter) -> bool: return c.ai_file == Peche.IA_PECHEUR), "Village %d has its fisherman" % f)
+
+	# catch, smoke, eat
+	var p: VendettaCharacter = sim.characters[sim.nopersos[0]]
+	var banc: ResourceNode = bancs[0]
+	p.is_ai = false
+	p.x = banc.x
+	p.y = banc.y
+	p.set_ressource(Peche.POISSON, 0.0)
+	p.set_ressource(Peche.POISSON_FUME, 0.0)
+	p.aller_ressource(banc, banc.id, sim.AFF_RES_W, sim.AFF_RES_H)
+	for _i in range(600):
+		sim.step_tick()
+	_assert(p.get_ressource(Peche.POISSON) >= 1.0, "The hero catches fish (%.1f)" % p.get_ressource(Peche.POISSON))
+	_assert(Peche.rendement(1.0, 0) > Peche.rendement(0.0, 0), "They bite better in the rain")
+	p.set_energie(1.0)
+	var poissons: float = p.get_ressource(Peche.POISSON)
+	p.manger_ressources(Peche.POISSON)
+	_assert(p.get_ressource(Peche.POISSON) < poissons, "Raw fish can be eaten")
+
+	# smoked fish: well fed for a while
+	p.set_ressource(Peche.POISSON_FUME, 5.0)
+	p.set_ressource(8, 5.0)
+	p.manger_ressources(8)
+	_assert(Peche.bien_nourri(sim, p) == 0.0, "Bread does not leave you well fed")
+	p.manger_ressources(Peche.POISSON_FUME)
+	_assert(is_equal_approx(Peche.bien_nourri(sim, p), 90.0) and Peche.coef_recharge(sim, p) > 1.0, "Smoked fish does (%.0f s)" % Peche.bien_nourri(sim, p))
+	var essai: Array[float] = []
+	for avec in [true, false]:
+		p.nourri_fin = sim.duree_partie + 100000 if avec else 0
+		p.energy_regen_pool = 0.0
+		p.hp_regen_pool = 0.0
+		p.action = 0
+		p.moving = false
+		p.set_energie(p.get_max_energie() * 0.5)
+		var e0: float = p.energy
+		for _i in range(20):
+			p.recuperation_lente(sim.houses[p.id], sim.fiefs[p.fief_id])
+		essai.append(p.energy - e0)
+	_assert(essai[0] > essai[1], "Energy comes back faster (%s)" % str(essai))
+	p.nourri_fin = sim.duree_partie + 500
+	var copie := VendettaCharacter.new()
+	copie.from_dict(p.to_dict())
+	_assert(copie.nourri_fin == p.nourri_fin, "Saves remember the meal")
+
+	# rare catches
+	p.set_ressource(Peche.POISSON, 0.0)
+	Peche.pecher_gros(p)
+	_assert(p.get_ressource(Peche.POISSON) == Peche.GROS_POISSON, "A big fish")
+	var annonces: Array = []
+	var noter := func(a: Dictionary) -> void: annonces.append(a)
+	sim.evenement_annonce.connect(noter)
+	var or_avant: float = p.get_argent()
+	Peche.pecher_tresor(sim, p)
+	_assert(p.get_argent() > or_avant and annonces.size() == 1 and EvenementsMonde.textes(annonces[0])[1].contains(p.name), "A sunken treasure, announced")
+	sim.evenement_annonce.disconnect(noter)
+	var pecheur: VendettaCharacter = sim.characters[3]
+	var or_v: float = pecheur.get_argent()
+	var joueur: int = p.joueur
+	p.joueur = GameSimulation.PLAYER_ID
+	or_avant = p.get_argent()
+	for _i in range(3000):
+		Peche.prise(sim, p, 1.0)
+		Peche.prise(sim, pecheur, 1.0)
+	_assert(p.get_argent() > or_avant and pecheur.get_argent() == or_v, "Only for the heroes")
+	p.joueur = joueur
+
+	# a hut goes to the water; the trade needs fish
+	sim.castles[p.fief_id].x = clampi(banc.x - 300, 0, 1700)
+	sim.castles[p.fief_id].y = clampi(banc.y - 100, 0, 1700)
+	_assert(Peche.a_portee(sim, p.fief_id) and Peche.maison_voulue(sim, p.fief_id, bt) == bt, "Fish within reach of the castle")
+	var place: Array = Peche.emplacement(sim, p.id, 64, 64)
+	var pres: bool = bancs.any(func(r: ResourceNode) -> bool: return Vector2(r.x, r.y).distance_to(Vector2(place[1] + 32, place[2] + 32)) < 400.0)
+	_assert(bool(place[0]) and pres, "The hut stands by a school")
+	p.set_ressource(2, 50.0)
+	_assert(p.peut_construire_maison(bt), "With wood the hero can build it")
+	var ia: AIScript = AIScript.get_ia(AIScript.charger_ia("Pecheur.ia"))
+	_assert(ia != null and ia.batiment_defini(0), "The fisherman's IA builds the hut")
+
+	# an older save gets its schools once
+	var d: Dictionary = sim.to_save_dict()
+	d["resources"] = (d["resources"] as Array).filter(func(r: Dictionary) -> bool: return int(r["appearance"]) != Peche.BANC)
+	(d["evenement"] as Dictionary).erase("peche")
+	var ancien := GameSimulation.new()
+	ancien.from_save_dict(d)
+	_assert(Peche.il_y_en_a(ancien), "Fish come to an older save")
+	var relu := GameSimulation.new()
+	relu.from_save_dict(ancien.to_save_dict())
+	_assert(relu.resources.size() == ancien.resources.size(), "But only once")
+
+	# without fish
+	VB.sim = sim
+	sim.resources = sim.resources.filter(func(r: ResourceNode) -> bool: return r.appearance != Peche.BANC)
+	_assert(not p.peut_construire_maison(bt) and Peche.maison_voulue(sim, p.fief_id, bt) == Peche.METIER_DE_SECOURS, "Without fish nobody takes up the trade")
+	p.action = 0
+	sim.ai.ia_chercher_ressource(p.id, Peche.POISSON)
+	_assert(p.action == 0, "Nor looks for them")
+	var choisie: bool = false
+	for _i in range(300):
+		choisie = choisie or sim.ai.choisir_batiment(3, sim.characters[3].fief_id, 0) == bt
+	_assert(not choisie, "Nor picks the hut")
 	for k in avant:
 		GameConfig.set(k, avant[k])
 	VB.sim = vb_avant
@@ -2236,7 +2389,7 @@ func _test_audio_system() -> void:
 func _test_gameplay_fixes() -> void:
 	print("[5c] Testing resource icons...")
 	var comp := AppearanceComposer.new()
-	_assert(GameDB.resources.size() == 26, "26 resources defined")
+	_assert(GameDB.resources.size() == 28, "26 VB resources and 2 of fish defined")
 	for ri in range(GameDB.resources.size()):
 		var rtex: Texture2D = comp.get_resource_icon(ri)
 		_assert(rtex != null and rtex.get_width() == 64 and rtex.get_height() == 64, "Resource %d icon resolved as 64x64" % ri)
@@ -4100,6 +4253,34 @@ func _test_scenes_instantiation() -> void:
 		_assert(vhud._handle_hud_button_input(ev_d17, false, false, false), "Clicking Formation button 17 consumed")
 		gw_inst.sim.lire_commandes()
 		_assert(dp_p.formation == (before_form + 1) % 5, "Clicking button 17 cycled formation (%d -> %d)" % [before_form, dp_p.formation])
+		# The fish button (not in VB), only where there are fish
+		var dp_peche: bool = VendettaHUD.depl_peche
+		_assert(dp_peche == Peche.il_y_en_a(gw_inst.sim), "The fish button follows the loaded world")
+		var dp_banc := ResourceNode.new()
+		dp_banc.appearance = Peche.BANC
+		gw_inst.sim.resources.append(dp_banc)
+		vhud._lister_constructions()
+		_assert(VendettaHUD.depl_peche and vhud._build_list.any(func(b: int) -> bool: return b >= 0 and Peche.est_pecherie(b)), "With fish: the button and the hut in the build menu")
+		var dp_cases: Array = VendettaHUD._depl_boutons()
+		var dp_chevauche: bool = false
+		for ba: int in dp_cases:
+			for bb: int in dp_cases:
+				if ba < bb and VendettaHUD._depl_btn_rect(ba, 0.0).intersects(VendettaHUD._depl_btn_rect(bb, 0.0)):
+					dp_chevauche = true
+			if not VendettaHUD._depl_dock_rect(0.0).encloses(VendettaHUD._depl_btn_rect(ba, 0.0)):
+				dp_chevauche = true
+		_assert(not dp_chevauche, "The dock's buttons stay inside it and apart")
+		var ev_poisson := InputEventMouseButton.new()
+		ev_poisson.button_index = MOUSE_BUTTON_LEFT
+		ev_poisson.position = VendettaHUD._depl_btn_rect(InterfaceJoueur.BOUTON_POISSON, 0.0).get_center()
+		ev_poisson.pressed = true
+		vhud._mouse_pos = ev_poisson.position
+		vhud._refresh_hover_state()
+		_assert(vhud._depl_hover_idx == InterfaceJoueur.BOUTON_POISSON and vhud._hud_tooltip.contains("(O)"), "Its tooltip (%s)" % vhud._hud_tooltip)
+		_assert(vhud._handle_hud_button_input(ev_poisson, false, false, false), "Clicking the fish button is consumed")
+		gw_inst.sim.lire_commandes()
+		gw_inst.sim.resources.erase(dp_banc)
+		vhud._lister_constructions()
 		dp_p.soldiers_count = 3
 		vhud.ij.armee_selectionnee = true
 		for oi in range(5):

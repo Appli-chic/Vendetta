@@ -522,6 +522,7 @@ func _load_resources() -> void:
 				"gain_energy": ini.get_float(sec, "GainEnergie", 0.0),
 				"gain_magic": ini.get_float(sec, "GainMagie", 0.0),
 				"gain_morale": ini.get_float(sec, "GainMoral", 0.0),
+				"well_fed": ini.get_float(sec, "BienNourri", 0.0),
 				"age": ini.get_int(sec, "Epoque", 1) - 1,
 			}
 		elif sec.begins_with("TerrainRessource_"):

@@ -1041,6 +1041,8 @@ func ia_trouver_ressource(i: int, type_ressource: int) -> void:
 		return
 	var p: VendettaCharacter = _p(i)
 	var distance: int = _monde_px_w() + _monde_px_h()
+	if type_ressource == Peche.BANC and not Peche.il_y_en_a(S):
+		return   # VB would send them to the first deposit
 	var idx: int = 0
 	for j in range(S.resources.size()):
 		var r: ResourceNode = S.resources[j]
@@ -1063,6 +1065,8 @@ func _ia_acheter_ressources_pour_manger(i: int) -> void:
 			for j in range(nr - 1, -1, -1):
 				if float(VB.res(j).get(spec[2], 0.0)) > 0.0:
 					if not _res_recoltable(j):
+						if Peche.est_poisson(j) and f.get_ressource(j) < 1.0:
+							continue   # no fish: the VB foods
 						f.acheter(j, 0, p, true)
 						return
 
@@ -1197,6 +1201,7 @@ func choisir_batiment(numero_perso: int, numero_fief: int, niveau: int = -1) -> 
 	var out: int = -1
 	var p: VendettaCharacter = _p(numero_perso)
 	var mt: int = _h(numero_perso).building_type
+	var peche: bool = Peche.a_portee(_S(), numero_fief)
 	if niveau == -1:
 		niveau = 0
 		var i: int = VB.vint(VB.rnd() * batiment_niveau_max) + 1
@@ -1211,18 +1216,18 @@ func choisir_batiment(numero_perso: int, numero_fief: int, niveau: int = -1) -> 
 			i -= 1
 	if _nombre_batiments(mt, numero_fief) > 1:
 		for i in range(nb):
-			if _nombre_batiments(i, numero_fief) == 0 and _niveau(i) < _niveau(mt):
+			if _nombre_batiments(i, numero_fief) == 0 and _niveau(i) < _niveau(mt) and (not Peche.est_pecherie(i) or peche):
 				out = i
 				break
 	if out == -1:
 		var k: int = 0
 		for i in range(nb):
-			if _niveau(i) == niveau:
+			if _niveau(i) == niveau and (not Peche.est_pecherie(i) or peche):
 				k += 1
 		k = VB.vint(VB.rnd() * k)
 		var j: int = 0
 		for i in range(nb):
-			if _niveau(i) == niveau:
+			if _niveau(i) == niveau and (not Peche.est_pecherie(i) or peche):
 				if j == k:
 					out = i
 					break
@@ -1332,6 +1337,10 @@ func trouver_emplacement_maison(numero_joueur: int, type_maison: int) -> Array:
 	var bh: int = int(_bat(type_maison).get("height", 0))
 	var tw: int = S.world.tile_w
 	var th: int = S.world.tile_h
+	if Peche.est_pecherie(type_maison):
+		var rive: Array = Peche.emplacement(S, numero_joueur, bw, bh)
+		if rive[0]:
+			return rive
 	var x: int = _h(numero_joueur).x
 	var y: int = _h(numero_joueur).y
 	if obstacle(numero_joueur, x, y, bw, bh) == 0:
@@ -1880,6 +1889,8 @@ func _ia2_etapes(i: int) -> void:
 		var st: Dictionary = scr.etape(ep, j)
 		var val: int = int(st["value"])
 		var qty: int = int(st["qty"])
+		if int(st["type"]) in [1, 8]:
+			val = Peche.maison_voulue(S, p.fief_id, val)
 		match int(st["type"]):
 			0:
 				if p.get_ressource(val) < qty:

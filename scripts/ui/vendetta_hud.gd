@@ -166,10 +166,7 @@ func _load_assets() -> void:
 
 	_build_hw_cursors(SaveManager.ui_scale())
 
-	_build_list = [-1]
-	for bi in GameDB.buildings_sorted:
-		if bool(GameDB.buildings[bi].get("playable", true)):
-			_build_list.append(bi)
+	_lister_constructions()
 
 
 func _build_end_buttons() -> void:
@@ -199,6 +196,7 @@ func bind_world(p_sim: GameSimulation, p_renderer: WorldRenderer) -> void:
 	ij.disposition = self
 	renderer.ij = ij
 	windows.ij = ij
+	_lister_constructions()
 	if not ij.confirmation_demandee.is_connected(windows.open_confirmation):
 		ij.confirmation_demandee.connect(windows.open_confirmation)
 	if not ij.sauvegarde_monde_demandee.is_connected(_demander_sauvegarde_monde):
@@ -214,6 +212,16 @@ func bind_world(p_sim: GameSimulation, p_renderer: WorldRenderer) -> void:
 	splash_timer = 1.1 if DisplayServer.get_name() != "headless" else 0.0
 	messages.show_tip()
 	_end_banner_btns_box.visible = false
+
+
+## The build menu and the fish button, which depend on the world: made again
+## once it is loaded
+func _lister_constructions() -> void:
+	depl_peche = Peche.il_y_en_a(sim)
+	_build_list = [-1]
+	for bi in GameDB.buildings_sorted:
+		if bool(GameDB.buildings[bi].get("playable", true)) and (not Peche.est_pecherie(bi) or Peche.il_y_en_a(sim)):
+			_build_list.append(bi)
 
 
 ## Interface.ActualiserLent -> Messages.Actualiser_Messages
@@ -388,8 +396,28 @@ func _depl_offset_x(army_selected: bool) -> float:
 	return lerp(0.0, -54.0, 0.0 if army_selected else _depl_slide)
 
 
+## Where there are fish the dock has one more row, for the button that finds
+## them (not in the VB game), under the other resources
+static var depl_peche: bool = false
+
+
+static func _depl_rang_peche() -> float:
+	return DEPL_STRIDE if depl_peche else 0.0
+
+
+static func _depl_boutons() -> Array:
+	return range(18) + ([InterfaceJoueur.BOUTON_POISSON] if depl_peche else [])
+
+
+## The deposit a button finds (in GameDB.terrain_resources), -1: another button
+static func _depl_gisement(di: int) -> int:
+	if di == InterfaceJoueur.BOUTON_POISSON:
+		return Peche.BANC
+	return di - 2 if di >= 2 and di <= 9 else -1
+
+
 static func _depl_dock_rect(dx_off: float) -> Rect2:
-	return Rect2(dx_off + 1.0, 1.0, DEPL_DOCK_W, DEPL_DOCK_H)
+	return Rect2(dx_off + 1.0, 1.0, DEPL_DOCK_W, DEPL_DOCK_H + _depl_rang_peche())
 
 
 static func _depl_tab_rect(dx_off: float) -> Rect2:
@@ -413,6 +441,8 @@ static func _depl_dock_rect_survol(dx_off: float) -> Rect2:
 
 
 static func _depl_btn_rect(di: int, dx_off: float) -> Rect2:
+	if di == InterfaceJoueur.BOUTON_POISSON:
+		return Rect2(dx_off + 16.0, 33.0 + 4.0 * DEPL_STRIDE, DEPL_CELL, DEPL_CELL)
 	var col: int = di % 2
 	var row: int = di / 2
 	var x: float = dx_off + (3.5 if col == 0 else 28.5)
@@ -422,9 +452,9 @@ static func _depl_btn_rect(di: int, dx_off: float) -> Rect2:
 	elif row <= 4:
 		y = 33.0 + float(row - 1) * DEPL_STRIDE
 	elif row <= 6:
-		y = 137.0 + float(row - 5) * DEPL_STRIDE
+		y = 137.0 + float(row - 5) * DEPL_STRIDE + _depl_rang_peche()
 	else:
-		y = 191.0 + float(row - 7) * DEPL_STRIDE
+		y = 191.0 + float(row - 7) * DEPL_STRIDE + _depl_rang_peche()
 	return Rect2(x, y, DEPL_CELL, DEPL_CELL)
 
 
@@ -601,7 +631,7 @@ func _refresh_hover_state() -> void:
 		# Deplacement Bar (left top)
 		var dx_off: float = _depl_offset_x(army_sel)
 		var depl_affiche: bool = ij.affiche("BoutonsDeplacement")
-		for di in range(18 if depl_affiche else 0):
+		for di: int in (_depl_boutons() if depl_affiche else []):
 			if not _is_depl_btn_visible(di, p): continue
 			if _depl_btn_rect(di, dx_off).has_point(_mouse_pos):
 				_depl_hover_idx = di
@@ -823,7 +853,7 @@ func _handle_hud_button_input(mb: InputEventMouseButton, ctrl: bool, shift: bool
 	# Movement buttons (0 and 1 act when the left button is released on them)
 	var dx_off: float = _depl_offset_x(ij.armee_selectionnee)
 	var depl_affiche: bool = ij.affiche("BoutonsDeplacement")
-	for di in range(18 if depl_affiche else 0):
+	for di: int in (_depl_boutons() if depl_affiche else []):
 		if not _is_depl_btn_visible(di, p): continue
 		if _depl_btn_rect(di, dx_off).has_point(mb.position):
 			if di <= 1:
@@ -907,8 +937,10 @@ func _get_info_tooltip(ii: int) -> String:
 
 func _get_depl_tooltip(di: int, p: VendettaCharacter) -> String:
 	var base: String = GameDB.deplacement_tooltips[di] if di >= 0 and di < GameDB.deplacement_tooltips.size() else ""
-	if di >= 2 and di <= 9 and p != null:
-		var tr_idx: int = di - 2
+	if di == InterfaceJoueur.BOUTON_POISSON:
+		base = "Find Fish (O)" if GameDB.lang_idx == 1 else "Chercher du poisson (O)"
+	var tr_idx: int = _depl_gisement(di)
+	if tr_idx >= 0 and p != null:
 		var r_type: int = int(GameDB.terrain_resources[tr_idx].get("resource_type", tr_idx)) if tr_idx < GameDB.terrain_resources.size() else tr_idx
 		if r_type >= 0 and r_type < GameDB.resources.size():
 			base += "\n%s : %d / %d" % [str(GameDB.resources[r_type].get("name", "")), int(p.get_resource(r_type)), int(p.max_resources(r_type))]
@@ -1073,6 +1105,14 @@ func _draw_status_bars_and_action(font: Font, p: VendettaCharacter) -> void:
 			draw_rect(Rect2(tx, by, 2.0, bh), border_col, true)
 		_texte_ombre(font, Vector2(11.0, by + 12.0), labels[si], HORIZONTAL_ALIGNMENT_LEFT, 90, 11, Color.WHITE)
 		_texte_ombre(font, Vector2(44.0, by + 12.0), "%d / %d" % [int(cv), int(mv)], HORIZONTAL_ALIGNMENT_RIGHT, 95, 10, Color(1, 0.97, 0.88))
+
+	var nourri: float = Peche.bien_nourri(sim, p)
+	if nourri > 0.0 and p.alive and ij.affiche("BarresStatut"):
+		var txt: String = ("Well fed  %d s" if GameDB.lang_idx == 1 else "Bien nourri  %d s") % ceili(nourri)
+		var rn := Rect2(2.0, by0 - 28.0, font.get_string_size(txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 11).x + 32.0, 20.0)
+		_boite(rn, Color(ThemeFactory.COL_PANEL, 0.78), Color(ThemeFactory.COL_GOLD_DIM, 0.85), 5)
+		_draw_fitted_icon(composer.get_resource_icon(Peche.POISSON_FUME), Rect2(rn.position + Vector2(5.0, 2.0), Vector2(16.0, 16.0)), Color.WHITE)
+		_texte_ombre(font, rn.position + Vector2(25.0, 14.0), txt, HORIZONTAL_ALIGNMENT_LEFT, 200, 11, Color(1.0, 0.94, 0.72))
 
 	if ij.affiche("Action"):
 		var act: String = p.get_action_status_text(sim)
@@ -1831,12 +1871,12 @@ func _draw_deplacement_bar(font: Font, p: VendettaCharacter, army_sel: bool) -> 
 
 	# Subtle warm-gold section dividers (Home | Resources | Combat/Loot | Control/Formation)
 	var div_col: Color = Color(ThemeFactory.COL_GOLD_DIM, 0.42)
-	for dy in [30.0, 134.0, 188.0]:
+	for dy in [30.0, 134.0 + _depl_rang_peche(), 188.0 + _depl_rang_peche()]:
 		draw_line(Vector2(dock.position.x + 5.0, dy), Vector2(dock.end.x - 5.0, dy), div_col, 1.0)
 
 	# 18 main buttons
 	var own_h: VendettaBuilding = sim.get_house(p.id)
-	for di in range(18):
+	for di: int in _depl_boutons():
 		var r: Rect2 = _depl_btn_rect(di, dx_off)
 		if not _is_depl_btn_visible(di, p):
 			_boite(r, Color(0.04, 0.05, 0.08, 0.62), Color(0.18, 0.20, 0.28, 0.48), 4)
@@ -1887,8 +1927,8 @@ func _draw_depl_btn_cell(di: int, r: Rect2, hovered: bool, active: bool, danger:
 	_boite(r, bg, bd, 4, bw)
 
 	var ic_box: Rect2 = r.grow(-2.0)
-	if di >= 2 and di <= 9:
-		var tr_idx: int = di - 2
+	var tr_idx: int = _depl_gisement(di)
+	if tr_idx >= 0:
 		var r_type: int = int(GameDB.terrain_resources[tr_idx].get("resource_type", tr_idx)) if tr_idx < GameDB.terrain_resources.size() else tr_idx
 		var rtex: Texture2D = composer.get_resource_icon(r_type)
 		_draw_fitted_icon(rtex, ic_box, Color(1.0, 1.0, 1.0, 0.42) if disabled else Color.WHITE)

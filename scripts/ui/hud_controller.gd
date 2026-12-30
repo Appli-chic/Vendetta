@@ -153,7 +153,12 @@ func _rejoindre_partie_reseau() -> void:
 func _preparer_partie() -> void:
 	_erreur_chargement = _preparer_simulation()
 	if _erreur_chargement == "" and sim.erreur_commencer == "":
-		renderer.preparer_couches_terrain(sim.world)
+		var peuples: Array = []   # whose castles will see the snow
+		if Saisons.actives(sim):
+			for f in sim.fiefs:
+				if f != null and f.people_idx >= 0 and not peuples.has(f.people_idx):
+					peuples.append(f.people_idx)
+		renderer.preparer_couches_terrain(sim.world, peuples)
 
 
 ## The simulation for GameConfig: "" or "fatale:<message>"

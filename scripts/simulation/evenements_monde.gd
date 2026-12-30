@@ -98,7 +98,7 @@ static func poids(type: String, nuit: bool, minutes: float) -> float:
 # ================================================================ course
 static func preparer(S: GameSimulation) -> void:
 	S.evenement = {"type": "", "prochain": _ticks(S, DEBUT + VB.rnd() * (PAUSE_MAX - PAUSE_MIN)), "debut": 0, "fin": 0,
-		"precedent": "", "fief": -1, "x": -1, "y": -1, "vivants": 0, "noeuds": 0, "graine": VB.vint(VB.rnd() * 1000000.0)}
+		"precedent": "", "fief": -1, "x": -1, "y": -1, "vivants": 0, "noeuds": 0, "peche": 0, "graine": VB.vint(VB.rnd() * 1000000.0)}
 
 
 ## From a save: JSON made every number a float
@@ -230,7 +230,7 @@ static func _annoncer(S: GameSimulation, cle: String) -> void:
 
 ## [title, text] of an announcement
 static func textes(annonce: Dictionary) -> Array[String]:
-	var t: Array = TEXTES.get(str(annonce.get("cle", "")), Saisons.TEXTES.get(str(annonce.get("cle", "")), [["", ""], ["", ""]]))[1 if GameDB.lang_idx == 1 else 0]
+	var t: Array = TEXTES.get(str(annonce.get("cle", "")), Saisons.TEXTES.get(str(annonce.get("cle", "")), Peche.TEXTES.get(str(annonce.get("cle", "")), [["", ""], ["", ""]])))[1 if GameDB.lang_idx == 1 else 0]
 	var texte: String = t[1]
 	return [str(t[0]), texte % str(annonce.get("nom", "")) if texte.contains("%s") else texte]
 

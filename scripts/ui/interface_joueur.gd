@@ -132,7 +132,7 @@ static func _charger_touches() -> void:
 			"ToucheFenetreInventaire", "ToucheFenetreBestiaire", "ToucheFenetreCarte", "ToucheFenetreObjectifs",
 			"ToucheFenetresFermer", "ToucheAction", "ToucheRetourChateau", "ToucheRetourMaison",
 			"ToucheTrouverRessource1", "ToucheTrouverRessource2", "ToucheTrouverRessource3", "ToucheTrouverRessource4",
-			"ToucheTrouverRessource5", "ToucheTrouverRessource6", "ToucheTrouverRessource7", "ToucheTrouverRessource8",
+			"ToucheTrouverRessource5", "ToucheTrouverRessource6", "ToucheTrouverRessource7", "ToucheTrouverRessource8", "ToucheTrouverPoisson",
 			"ToucheTrouverAttaquerPerso", "ToucheTrouverAttaquerMaison", "ToucheTrouverAttaquerChateau",
 			"ToucheTrouverTresor", "ToucheModeAuto", "ToucheAide", "ToucheArret",
 			"ToucheDefinirAttitude1", "ToucheDefinirAttitude2", "ToucheDefinirAttitude3", "ToucheDefinirAttitude4",
@@ -1000,6 +1000,8 @@ func bouton_argent_prendre(clic_gauche: bool, clic_droit: bool) -> void:
 # ================================================================ movement buttons
 ## Returns the NoBouton of VB: 200 (castle) / 101 (house) act on the left
 ## release, through bouton_deplacement_relache().
+const BOUTON_POISSON: int = 23   # not in VB: after its 18 buttons and 5 army orders
+
 func bouton_deplacement(i: int, clic_gauche: bool, clic_droit: bool, ctrl: bool, shift: bool, alt: bool) -> int:
 	var p: VendettaCharacter = _p()
 	match i:
@@ -1010,6 +1012,9 @@ func bouton_deplacement(i: int, clic_gauche: bool, clic_droit: bool, ctrl: bool,
 		2, 3, 4, 5, 6, 7, 8, 9:
 			if clic_gauche and p.alive:
 				sim.cmd_perso_trouver_ressource(p.id, i - 2)
+		BOUTON_POISSON:
+			if clic_gauche and p.alive:
+				sim.cmd_perso_trouver_ressource(p.id, Peche.BANC)
 		10:
 			if (clic_gauche or clic_droit) and p.alive:
 				if armee_selectionnee:
@@ -1576,6 +1581,9 @@ func presser_touche(key: int, ctrl: bool, shift: bool, alt: bool, curseur_sur_ob
 				if key == t["ToucheTrouverRessource%d" % (k + 1)]:
 					sim.cmd_perso_trouver_ressource(np, k)
 					break
+	elif key == t["ToucheTrouverPoisson"]:
+		if p.alive and Peche.il_y_en_a(sim):
+			sim.cmd_perso_trouver_ressource(np, Peche.BANC)
 	elif key == t["ToucheTrouverAttaquerPerso"]:
 		if p.alive:
 			if armee_selectionnee:

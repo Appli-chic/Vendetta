@@ -1,7 +1,7 @@
 class_name Saisons
 extends RefCounted
 ## Seasons and weather (not in the VB game), in the custom worlds, those with
-## world events. Winter: crops grow slowly and the ground turns white. Rain (snow
+## world events. Winter: crops hardly grow (fish does not mind) and the ground turns white. Rain (snow
 ## in winter) puts out the fires of the damaged houses, which otherwise lose life.
 ## Both follow from the length of the game and EvenementsMonde's "graine", drawn
 ## once per world: every player and every save finds the same weather.
@@ -27,7 +27,7 @@ const TEXTES: Dictionary = {
 	"saison_0": [["Le printemps", "La neige fond, les cultures repartent"], ["Spring", "The snow melts, the crops grow again"]],
 	"saison_1": [["L'été", "Peu de pluie : gare aux incendies"], ["Summer", "Little rain: beware of fires"]],
 	"saison_2": [["L'automne", "La pluie revient, faites vos réserves avant l'hiver"], ["Autumn", "The rain is back, stock up before winter"]],
-	"saison_3": [["L'hiver", "Herbes, pommes, blé et orge poussent lentement"], ["Winter", "Herbs, apples, wheat and barley grow slowly"]],
+	"saison_3": [["L'hiver", "Plus rien ne pousse ou presque : la pêche nourrit les villages"], ["Winter", "Hardly anything grows: fishing feeds the villages"]],
 }
 const NOMS: Array = [["Printemps", "Spring"], ["Eté", "Summer"], ["Automne", "Autumn"], ["Hiver", "Winter"]]
 
@@ -35,7 +35,7 @@ const NOMS: Array = [["Printemps", "Spring"], ["Eté", "Summer"], ["Automne", "A
 ## How fast the crops (EvenementsMonde.CULTURES) grow
 static func rendement(saison: int) -> float:
 	# TODO(you): the farmers' year; a rich autumn would make up for a hard winter
-	return 0.5 if saison == HIVER else 1.0
+	return 0.15 if saison == HIVER else 1.0
 
 
 # ================================================================ calendar

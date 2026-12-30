@@ -1403,7 +1403,7 @@ func place_castles_procedurally(_start_idx: int = 0) -> void:
 
 ## Placer_Ressources
 func placer_ressources() -> void:
-	if WorldMap.BIOMES_COHERENTS and GameDB.terrain_resources.size() == AFFINITE_RESSOURCES.size():
+	if WorldMap.BIOMES_COHERENTS and GameDB.terrain_resources.size() >= AFFINITE_RESSOURCES.size():
 		_placer_ressources_par_biome()
 		return
 	for r in resources:
@@ -1741,6 +1741,7 @@ func setup_custom_world(cfg: Node) -> void:
 		Chargement.etape(0.85)
 		Repaires.creer(self, int(_cfg(cfg, "repaires", 0)))
 		placer_ressources()
+	Peche.placer(self)
 	Chargement.etape(0.86)
 	placer_joueurs()
 	Chargement.etape(0.88)
@@ -1749,6 +1750,7 @@ func setup_custom_world(cfg: Node) -> void:
 	_moteur_init()
 	Repaires.preparer(self)
 	EvenementsMonde.preparer(self)
+	evenement["peche"] = 1
 
 
 ## Commencer, mode NouvelleBataille
@@ -1965,6 +1967,7 @@ func _commencer_fin(cfg, monde_ou_bataille: bool, bataille: bool) -> void:
 				if not fichiers_ia.is_empty():
 					p.ai_file = fichiers_ia[mini(VB.vint(VB.rnd() * fichiers_ia.size()), fichiers_ia.size() - 1)]
 		p.actualiser_bonus()
+	Peche.recruter(self)
 	_charger_heros(cfg)
 	for i in range(nombre_joueurs):
 		characters[nopersos[i]].is_ai = false
@@ -2345,6 +2348,9 @@ func from_save_dict(d: Dictionary, heros_local: bool = true) -> bool:
 		c.is_player = c.id == no_perso
 	heros_distants.assign(d.get("heros_distants", []))
 	EvenementsMonde.charger(self, d.get("evenement", {}))
+	if int(evenement.get("peche", 1)) == 0 and int(evenement["noeuds"]) == 0:
+		Peche.placer(self)   # a world saved before there were fish (the gold rush keeps the end of the list)
+		evenement["peche"] = 1
 	for c in characters:
 		if c.id != no_perso and heros_distants.has(c.name):
 			c.is_ai = true   # their player is not here (yet)

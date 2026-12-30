@@ -36,7 +36,7 @@ func set_terrain_resource_type(terrain_res_idx: int) -> void:
 
 ## Definir_Type_Aleatoire
 func set_random_type() -> void:
-	var n: int = GameDB.terrain_resources.size()
+	var n: int = mini(GameDB.terrain_resources.size(), Peche.BANC)   # the schools of fish are placed apart
 	if n <= 0:
 		return
 	var idx: int = VB.clng(VB.rnd() * n)

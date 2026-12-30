@@ -182,6 +182,7 @@ const ICONE_MANTEAU := Rect2i(416, 288, 32, 32)
 const ICONE_PEAU := Rect2i(96, 576, 32, 32)
 const ICONE_PAIN := Rect2i(320, 512, 32, 32)
 const ICONE_VIANDE := Rect2i(96, 512, 32, 32)
+const ICONE_POISSON := Rect2i(128, 512, 32, 32)
 const ICONE_ARC := Rect2i(192, 192, 32, 32)
 # Iron age: the smith's, armourer's and bowyer's wares (Inside_C), beds,
 # stoves, bricks (Inside_B), tents, boulders, the training dummy (Outside_B)
@@ -336,6 +337,12 @@ const DESSINS: Dictionary = {
 			[IC_PLANCHE_A_DECOUPER, Vector2i(52, 50)], [IC_CASSEROLES, Vector2i(48, 2)], [IC_TONNEAU_ROBINET, Vector2i(2, 60)],
 			[IB_SEAU, Vector2i(98, 62)], [IB_CAISSE, Vector2i(16, 112)], [IB_JARRE, Vector2i(76, 114)]],
 		"chantier": [IB_CAISSES], "stock": [IC_VIANDE, IB_CUVE_VIANDE], "decor": [IB_SEAU]},
+	"Pecherie": {"taille": Vector2i(192, 192), "mur": MUR_RONDINS, "toit": TOIT_ARDOISE, "sol": SOL_PLANCHES,
+		"icone": ICONE_POISSON, "fenetre_d": FENETRE_PETITE,
+		"meubles": [[IB_BAQUET_EAU, Vector2i(0, 4)], [IB_POELE, Vector2i(48, -20)], [CAISSE_POISSONS, Vector2i(96, 6)],
+			[IB_PLAN_TRAVAIL, Vector2i(50, 62)], [IB_SEAU, Vector2i(98, 62)], [IB_TONNEAU, Vector2i(2, 62)],
+			[CAISSE_VIDE, Vector2i(16, 112)], [IB_JARRE, Vector2i(76, 114)]],
+		"chantier": [IB_PLANCHES], "stock": [CAISSE_POISSONS, CAISSE_POISSONS], "decor": [SEAU_EAU]},
 	"Boulangerie": {"taille": Vector2i(192, 192), "mur": MUR_BRIQUE_JAUNE, "toit": TOIT_TUILES, "sol": SOL_BRIQUES,
 		"icone": ICONE_PAIN, "fenetre_d": FENETRE_AUVENT, "cour_gauche": true,
 		"meubles": [[IB_FOUR, Vector2i(0, -20)], [IB_SACS, Vector2i(98, 8)], [IB_ETAGERE_PAIN, Vector2i(48, -20)],
@@ -553,6 +560,8 @@ static var _cache: Dictionary = {}
 const TAILLES_GARDEES: int = 4      # sizes kept per stage
 const TACHES_MAX: int = 4           # sizes being made at once, on worker threads
 const ACCENTUATION: float = 0.5
+const EPAISSEUR_NEIGE: int = 5        # px of the drawings (3 to a world pixel)
+static var _a3_neige: Image           # Outside_A3 with snow on its roofs
 static var _taches: Array[_Mise] = []
 static var _image_relevee: int = -1  # frame the finished ones were last collected
 
@@ -588,8 +597,8 @@ static func _faire(mise: _Mise) -> void:
 ## little more, blurred the RPG Maker pixel art. A new size is made on a
 ## worker thread; for those few frames the closest one already made (or the
 ## full drawing) stands in. Only the last few sizes are kept.
-static func etape(nom: String, w: int, h: int, lignes: int, e: int, densite: float) -> Texture2D:
-	var entree: Dictionary = _entree(nom, w, h, lignes)
+static func etape(nom: String, w: int, h: int, lignes: int, e: int, densite: float, neige: bool = false) -> Texture2D:
+	var entree: Dictionary = _entree(nom, w, h, lignes, neige)
 	if entree.is_empty():
 		return null
 	_relever_taches()
@@ -618,33 +627,42 @@ static func etape(nom: String, w: int, h: int, lignes: int, e: int, densite: flo
 
 
 ## The drawings of every stage, made once: {} without a design or the sheets
-static func _entree(nom: String, w: int, h: int, lignes: int) -> Dictionary:
+static func _entree(nom: String, w: int, h: int, lignes: int, neige: bool = false) -> Dictionary:
 	if not DESSINS.has(nom) or w <= 0 or h <= 0 or lignes <= 0:
 		return {}
-	var cle: String = "%s %dx%d %d" % [nom, w, h, lignes]
+	var cle: String = "%s %dx%d %d%s" % [nom, w, h, lignes, " neige" if neige else ""]
 	if _cache.has(cle):
 		return _cache[cle]
 	if not _charger():
 		return {}
 	var images: Array = []
 	var tailles: Array = []
+	var a3: Image = _feuilles["Outside_A3"]
+	if neige:
+		if _a3_neige == null:
+			_a3_neige = NeigeBatiments.toits(a3)
+		_feuilles["Outside_A3"] = _a3_neige
 	for i in range(lignes):
 		var img: Image = _dessiner(DESSINS[nom], i, lignes)
+		if neige:
+			NeigeBatiments.coiffer(img, EPAISSEUR_NEIGE)
 		var ph: int = roundi(float(img.get_width()) * float(h) / float(w))
 		if img.get_height() != ph:
 			img.resize(img.get_width(), ph, Image.INTERPOLATE_LANCZOS)
 		images.append(img)
 		tailles.append({})
+	_feuilles["Outside_A3"] = a3
 	_cache[cle] = {"images": images, "tailles": tailles}
 	return _cache[cle]
 
 
 ## Draws every building of the game ahead, on the loading thread: the first
 ## one of a type to come into view stopped the game for up to 50 ms
-static func preparer() -> void:
+static func preparer(avec_neige: bool = false) -> void:
 	for bd in GameDB.buildings:
 		if int(bd.get("anim_frames", 1)) <= 1:
-			_entree(str(bd.get("image", "")), int(bd.get("width", 64)), int(bd.get("height", 64)), int(bd.get("build_stages", 5)) + 1)
+			for neige in ([false, true] if avec_neige else [false]):
+				_entree(str(bd.get("image", "")), int(bd.get("width", 64)), int(bd.get("height", 64)), int(bd.get("build_stages", 5)) + 1, neige)
 
 
 ## At most one size per stage under way: while the zoom glides, the sizes it
