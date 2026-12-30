@@ -22,14 +22,22 @@ const PEUPLE_KRAKEN: int = 2
 
 
 # ================================================================ lakes
-## A free spot of open water, far from the players' eyes; x < 0: none.
-## lac: only in that one (0: any that is large enough)
-static func _au_large(S: GameSimulation, large: int, lac: int = 0) -> Vector2:
+## The largest water, 0: none is large enough
+static func plus_grand_lac(b: Barques) -> int:
+	var lac: int = 0
+	for l in range(1, b.tailles.size()):
+		if b.tailles[l] >= CASES_LAC and (lac == 0 or b.tailles[l] > b.tailles[lac]):
+			lac = l
+	return lac
+
+
+## A free spot of open water in a lake, far from the players' eyes; x < 0: none
+static func _au_large(S: GameSimulation, large: int, lac: int) -> Vector2:
 	var W: WorldMap = S.world
 	var b: Barques = W.barques()
 	var choix := PackedInt32Array()
 	for i in range(b.au_large.size()):
-		if b.au_large[i] >= large and (b.lacs[i] == lac if lac > 0 else b.tailles[b.lacs[i]] >= CASES_LAC):
+		if b.au_large[i] >= large and b.lacs[i] == lac:
 			choix.append(i)
 	for _e in range(40 if not choix.is_empty() else 0):
 		var i: int = choix[mini(int(VB.rnd() * choix.size()), choix.size() - 1)]
@@ -57,7 +65,7 @@ static func rive_proche(S: GameSimulation, v: Vector2) -> Vector2i:
 	for d in range(16, 1600, 8):
 		for k in range(32):
 			var q: Vector2 = v + Vector2.from_angle(TAU * k / 32.0) * d
-			if S.world.constructible(int(q.x) - 12, int(q.y) - 12, 24, 24):
+			if S.world.constructible(int(q.x) - 16, int(q.y) - 16, 32, 32):
 				return Vector2i(q)
 	return Vector2i(v)
 
@@ -69,18 +77,12 @@ static func est_kraken(S: GameSimulation, p: VendettaCharacter) -> bool:
 	return EvenementsMonde.en_cours(S) == EvenementsMonde.KRAKEN and S.fiefs[p.fief_id].repaire_chef == p.id
 
 
-## A lake where people go: one with a fishing hut if there is any
+## Only one at a time, in the largest water of the map
 static func lever_kraken(S: GameSimulation) -> bool:
-	var b: Barques = S.world.barques()
-	var lacs: Array[int] = []
-	for h in S.houses:
-		if h.built and h.is_visible() and Peche.est_pecherie(h.building_type):
-			var l: int = b.lac_de_hutte(h)
-			if l > 0 and b.tailles[l] >= CASES_LAC:
-				lacs.append(l)
-	var v: Vector2 = _au_large(S, LARGE_KRAKEN, lacs[mini(int(VB.rnd() * lacs.size()), lacs.size() - 1)]) if not lacs.is_empty() else Vector2(-1, -1)
-	if v.x < 0.0:
-		v = _au_large(S, LARGE_KRAKEN)
+	var lac: int = plus_grand_lac(S.world.barques())
+	if lac == 0:
+		return false
+	var v: Vector2 = _au_large(S, LARGE_KRAKEN, lac)
 	if v.x < 0.0:
 		return false
 	var f: Fief = EvenementsMonde._horde(S)
@@ -118,6 +120,9 @@ static func retenir(S: GameSimulation, p: VendettaCharacter, x: float, y: float)
 	if lac > 0 and (b.lac_en(_pied(p)) != lac or b.large_en(_pied(p)) < LARGE_ARRET):
 		p.x = x
 		p.y = y
+		if p.action != 300:   # it was only wandering: it will go elsewhere
+			p.action = 0
+			p.moving = false
 
 
 ## Every 10 ticks while it is there: what it does, and who flees.

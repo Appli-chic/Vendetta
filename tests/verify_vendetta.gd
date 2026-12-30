@@ -765,6 +765,8 @@ func _test_mer() -> void:
 	var kraken: VendettaCharacter = sim.characters[EvenementsMonde._horde(sim).repaire_chef]
 	var lac: int = B.lac_en(Mer._pied(kraken))
 	_assert(Mer.est_kraken(sim, kraken) and lac > 0 and not kraken.get_volant() and kraken.bonus_move > 0, "It is in its lake")
+	_assert(Array(B.tailles).max() == B.tailles[lac], "The largest water of the map (%d cells)" % B.tailles[lac])
+	_assert(not EvenementsMonde.declencher(sim, "kraken") and sim.characters.filter(func(p: VendettaCharacter) -> bool: return p.alive and Mer.est_kraken(sim, p)).size() == 1, "Never two at a time")
 	var dehors: int = 0
 	var de := Vector2(kraken.x, kraken.y)
 	var chemin: float = 0.0
@@ -1422,6 +1424,9 @@ func _test_sorts() -> void:
 		c.dir_y = y
 		c.temp_effects.clear()
 		c.flying = false   # a winged race may be drawn, and coming back to life gives the wings back
+		for k in range(c.equipped.size()):   # the wings of some races are an object they wear
+			if int(c.equipped[k]) >= 0 and bool(GameDB.objects[int(c.equipped[k])].get("flying", false)):
+				c.equipped[k] = -1
 		c.actualiser_bonus()
 		c.hp = c.get_max_vie()
 		c.defense = c.get_max_defense()
