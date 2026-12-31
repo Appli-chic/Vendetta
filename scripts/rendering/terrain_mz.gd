@@ -210,9 +210,6 @@ func _construire_decor() -> void:
 			var co := Vector2i(int(d[0]), int(d[1]))
 			if not tuiles.has(co):
 				tuiles.append(co)
-	for co: Vector2i in MassifsRendu.ROCHERS + MassifsRendu.ROCHERS_NEIGE + MassifsRendu.FLEURS:
-		if not tuiles.has(co):
-			tuiles.append(co)
 	var cols: int = 8
 	var lignes: int = ceili(float(tuiles.size()) / float(cols))
 	var atlas := Image.create(cols * PAS, lignes * PAS, false, Image.FORMAT_RGBA8)
@@ -386,7 +383,7 @@ func creer_couches(world: WorldMap) -> Array[Node2D]:
 	couches.append_array(_creer_decors(world, vis, profondeur))
 	couches.append_array(VieEau.rives(world, profondeur))
 	if massifs != null:
-		couches.append_array(massifs.couches(self, sols))
+		couches.append_array(massifs.couches(sols))
 	else:
 		couches.append(_creer_montagnes(world, vis))
 	return couches
