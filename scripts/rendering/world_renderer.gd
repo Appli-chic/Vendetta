@@ -1556,7 +1556,7 @@ func _draw_hp_bar(bx: float, by: float, bw: float, bh: float, cur: float, max_v:
 		else: col = Color(0.55, 0.05, 0.05)
 	draw_rect(Rect2(bx - 1.0, by - 1.0, bw + 2.0, bh + 2.0), Color(0, 0, 0, 0.7), true)   # outline
 	draw_rect(Rect2(bx, by, bw, bh), Color(0.06, 0.06, 0.08, 0.9), true)                    # groove
-	if bw * ratio > 0.05:   # thinner, it is no polygon
+	if bw * ratio > 0.25:   # thinner, it is no polygon
 		_remplir_barre(Rect2(bx, by, bw * ratio, bh), col, false)
 
 

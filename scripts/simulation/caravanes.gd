@@ -35,7 +35,9 @@ const MARCHE: String = "marche"
 const VILLAGES_PAR_MARCHE: float = 2.7
 const MARCHES_MAX: int = 6
 const ECART_VOISINS: float = 0.15      # x the difference between the two nearest castles
-const LOIN_CHATEAU: float = 1400.0     # px, less on small maps
+const LOIN_CHATEAU: float = 2600.0     # px, a journey worth an escort (about two minutes)...
+const PART_LOIN: float = 0.2           # ...x the diagonal on small maps
+const LOIN_REPAIRE: float = 980.0
 const RAYON_MARCHE: int = 72           # px of free ground
 const ARRIVEE: float = 70.0
 const CANDIDATS: int = 900
@@ -297,17 +299,43 @@ static func _cours(marche: Fief, r: int) -> float:
 	return MarcheNeutre.DEMANDE if marche != null and marche.convoi["dem"].has(r) else 1.0
 
 
+## The least there is between a castle and the market where its caravans go
+static func _loin(W: WorldMap) -> float:
+	return minf(LOIN_CHATEAU, W.diagonal * PART_LOIN)
+
+
+## The markets for the caravans of a castle, the best first: the nearest of those
+## that are a real journey; the ones at its door (worlds of before) last, the
+## farthest first
+static func destinations(S: GameSimulation, de: Fief) -> Array[Fief]:
+	var ici: Vector2 = Repaires._centre(S.castles[de.id])
+	var loin: float = _loin(S.world)
+	var note := func(m: Fief) -> float:
+		var d: float = ici.distance_to(lieu(S, m))
+		return d if d >= loin else S.world.diagonal * 2.0 - d
+	var l: Array[Fief] = marches(S)
+	l.sort_custom(func(a: Fief, b: Fief) -> bool: return note.call(a) < note.call(b))
+	return l
+
+
+static func _longueur(ici: Vector2, route: Array[int]) -> float:
+	var total: float = 0.0
+	for k in range(0, route.size() - 1, 2):
+		var v := Vector2(route[k], route[k + 1])
+		total += ici.distance_to(v)
+		ici = v
+	return total
+
+
 ## False when there is nothing to sell, or no market by land
 static func partir(S: GameSimulation, de: Fief) -> bool:
 	var biens: Array = cargaison(de)
 	if biens.is_empty():
 		return false
 	var ici: Vector2 = Repaires._centre(S.castles[de.id])
-	var l: Array[Fief] = marches(S)
-	l.sort_custom(func(a: Fief, b: Fief) -> bool: return ici.distance_squared_to(lieu(S, a)) < ici.distance_squared_to(lieu(S, b)))
 	var route: Array[int] = []
 	var vers: Fief = null
-	for m in l:
+	for m in destinations(S, de):
 		route = chemin(S.world, ici, lieu(S, m))
 		if not route.is_empty():
 			vers = m
@@ -322,7 +350,7 @@ static func partir(S: GameSimulation, de: Fief) -> bool:
 	f.age = de.age
 	f.set_type_peuple(de.people_idx)
 	f.convoi = lire({"g": MARCHANDS, "de": de.id, "vers": vers.id, "r": biens[0], "n": biens[1], "or": Primes._rond(valeur * BOURSE),
-		"fin": S.duree_partie + EvenementsMonde._ticks(S, DUREE_MAX)})
+		"fin": S.duree_partie + maxi(EvenementsMonde._ticks(S, DUREE_MAX), int(_longueur(ici, route) / PAS_MARCHAND * 2.0))})
 	f.convoi_route = route
 	f.convoi["esc"] = _volontaires(S, de, PART_ESCORTEURS, ESCORTEURS_MIN, ESCORTEURS_MAX, ici)
 	_lever(S, f, de)
@@ -356,7 +384,7 @@ static func preparer(S: GameSimulation) -> void:
 ## villages have the longest way to a market; never at somebody's door. x < 0: none
 static func _place_marche(S: GameSimulation, villages: Array[Fief]) -> Vector2:
 	var W: WorldMap = S.world
-	var loin: float = minf(LOIN_CHATEAU, W.diagonal * 0.16)
+	var loin: float = _loin(W)
 	var deja: Array = marches(S).map(func(m: Fief) -> Vector2: return lieu(S, m))
 	var centres: Array = villages.map(func(f: Fief) -> Vector2: return Repaires._centre(S.castles[f.id]))
 	var trajets: Array = centres.map(func(c: Vector2) -> float: return deja.reduce(func(d: float, m: Vector2) -> float: return minf(d, m.distance_to(c)), INF))
@@ -388,13 +416,13 @@ static func _place_marche(S: GameSimulation, villages: Array[Fief]) -> Vector2:
 	@warning_ignore("integer_division")
 	for sur_la_route: bool in [true, false]:
 		for e: Array in essais.slice(0, CANDIDATS / 12 if sur_la_route else CANDIDATS):
-			if (not sur_la_route or _route_pres(W, e[1])) and _place_libre(S, e[1], loin) and e[2].all(func(c: Vector2) -> bool: return not chemin(W, c, e[1]).is_empty()):
+			if (not sur_la_route or _route_pres(W, e[1])) and _place_libre(S, e[1]) and e[2].all(func(c: Vector2) -> bool: return not chemin(W, c, e[1]).is_empty()):
 				return e[1]
 	return Vector2(-1, -1)
 
 
-static func _place_libre(S: GameSimulation, v: Vector2, loin: float) -> bool:
-	return EvenementsMonde._libre(S, v, RAYON_MARCHE) and not Iles.sur(S.world, v, 64.0) and Repaires.distance_repaire(S, v.x, v.y) >= loin * 0.7 \
+static func _place_libre(S: GameSimulation, v: Vector2) -> bool:
+	return EvenementsMonde._libre(S, v, RAYON_MARCHE) and not Iles.sur(S.world, v, 64.0) and Repaires.distance_repaire(S, v.x, v.y) >= minf(LOIN_REPAIRE, S.world.diagonal * 0.11) \
 		and not S.houses.any(func(h: VendettaBuilding) -> bool: return h.is_visible() and Repaires._centre(h).distance_to(v) < 200.0) \
 		and not S.resources.any(func(n: ResourceNode) -> bool: return Vector2(n.x + 16.0, n.y + 16.0).distance_to(v) < RAYON_MARCHE + 24.0)
 

@@ -43,6 +43,7 @@ var _lbl_infos: Label
 var _combo_equipe: OptionButton
 var _lbl_carac: Array[Label] = []
 var _apercu: Control
+var _angles: Control   # the hero from the four sides, while the look is chosen
 var _pas_apercu: int = 0
 var _temps_apercu: float = 0.0
 var _onglets_fichiers: TabContainer
@@ -116,6 +117,7 @@ func _process(delta: float) -> void:
 		_pas_apercu = (_pas_apercu + 1) % 4
 		if _apercu != null:
 			_apercu.queue_redraw()
+			_angles.queue_redraw()
 
 
 ## One of the game tabs (Campagne ... Charger partie), FrmParam shown
@@ -400,6 +402,13 @@ func _construire_personnage(parent: Control) -> void:
 	# "Personnalisée": the layers are chosen here, seen at once on the hero
 	_boite_couches = VBoxContainer.new()
 	pa.add_child(_boite_couches)
+	_angles = Control.new()
+	_angles.custom_minimum_size = Vector2(0, 50)
+	_angles.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_angles.draw.connect(func() -> void:
+		if param.nom != "":
+			_composer.dessiner_angles(_angles, param.perso, 4, _pas_apercu))
+	_boite_couches.add_child(_angles)
 	_grille_couches = GridContainer.new()
 	_grille_couches.columns = 2
 	_grille_couches.add_theme_constant_override("h_separation", 18)
@@ -1222,31 +1231,36 @@ func _rafraichir_fiche() -> void:
 	_maj = false
 
 
-## One "Cheveux  ◀ 12 / 45 ▶" per layer of the hero's look
+## One "Cheveux  ◀ 12 / 45 ▶" per layer of the hero's look, two for the eyes
 func _remplir_couches() -> void:
+	_angles.get_parent().remove_child(_angles)
 	for ch in _grille_couches.get_children():
 		_grille_couches.remove_child(ch)
 		ch.queue_free()
-	var couches: Array = param.couches_apparence()
-	for i in range(couches.size()):
+	var reglages: Array = param.reglages_apparence()
+	for reglage: Array in reglages:
 		var h := HBoxContainer.new()
 		h.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		_grille_couches.add_child(h)
-		_etiquette(h, couches[i][0]).size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		var fichiers: Array = couches[i][1]
-		var j: int = fichiers.find(param.perso.appearance_files[i] if i < param.perso.appearance_files.size() else "")
+		_etiquette(h, reglage[0]).size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		for pas: int in [-1, 1]:
 			var b := Button.new()
 			b.text = "◀" if pas < 0 else "▶"
-			b.disabled = fichiers.size() < 2
+			b.disabled = reglage[2] < 2
+			b.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 			b.pressed.connect(func() -> void:
-				param.changer_couche(i, pas)
+				param.changer_reglage(reglage, pas)
 				_rafraichir_fiche())
 			h.add_child(b)
 			if pas < 0:
-				var n: Label = _etiquette(h, "%d / %d" % [j + 1, fichiers.size()])
+				var n: Label = _etiquette(h, "%d / %d" % [reglage[3] + 1, reglage[2]] if reglage[3] >= 0 else "–")
 				n.custom_minimum_size.x = 48
 				n.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	# The four sides: in the cell left free, else on a line of their own (the height is counted)
+	(_grille_couches if reglages.size() % 2 == 1 else _boite_couches).add_child(_angles)
+	_angles.queue_redraw()
+	_onglets_comp.custom_minimum_size.y = 90.0 if reglages.size() < 6 else 60.0   # one line more
+	_angles.custom_minimum_size.y = 50.0 if reglages.size() < 6 else 42.0
 
 
 func _rafraichir_nouveau() -> void:

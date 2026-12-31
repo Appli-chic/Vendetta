@@ -945,9 +945,10 @@ func fichiers_apparence() -> Array[String]:
 	return GameDB.list_appearance_files(norm)
 
 
-## Race_DefinirApparence: OptionApparence locked on "Fixée"
+## Race_DefinirApparence: OptionApparence locked on "Fixée", but not VB, only
+## when the race has no layers to choose from
 func apparence_imposee() -> bool:
-	return bool(VB.race(perso.race_idx).get("define_appearance", false))
+	return bool(VB.race(perso.race_idx).get("define_appearance", false)) and int(VB.race(perso.race_idx).get("appearance_categories", 0)) <= 0
 
 
 ## The layers of a "Personnalisée" look for the hero's race and sex:
@@ -958,24 +959,87 @@ func couches_apparence() -> Array:
 	var liste: Array = []
 	for i in range(mini(dossiers.size(), int(r.get("appearance_categories", 0)))):
 		var d: String = str(dossiers[i]).to_lower()
-		var nom_: Array = ["Cheveux", "Hair"] if d.contains("cheveux") else ["Habits", "Clothes"] if d.contains("habits") else ["Oreilles", "Ears"] if d.contains("felins") else ["Corps", "Body"]
+		var nom_: Array = ["Cheveux", "Hair"] if d.contains("cheveux") else ["Habits", "Clothes"] if d.contains("habits") else ["Oreilles", "Ears"] if d.contains("felins") else ["Yeux", "Eyes"] if d.contains("yeux") else ["Barbe", "Beard"] if d.contains("barbes") else ["Ailes", "Wings"] if d.contains("ailes") else ["Corps", "Body"]
 		liste.append([nom_[1 if GameDB.lang_idx == 1 else 0], GameDB.list_appearance_files(str(dossiers[i]))])
 	return liste
 
 
+## What the arrows of the hero's sheet change: [name shown, layer, how many, the
+## one worn or -1, part]. A layer each, but the eyes, "<shape> <colour>.png", and
+## the hair with its colour: two
+const PART_TEINTE: int = 2
+const ORDRE_REGLAGES: Array[String] = ["Corps", "Body", "Habits", "Clothes", "Cheveux", "Hair", "Teinte", "Hair colour", "Yeux", "Eyes", "Forme", "Eye shape"]
+
+func reglages_apparence() -> Array:
+	var en: bool = GameDB.lang_idx == 1
+	var liste: Array = []
+	var couches: Array = couches_apparence()
+	for i in range(couches.size()):
+		var fichiers: Array = couches[i][1]
+		var porte: String = perso.appearance_files[i] if i < perso.appearance_files.size() else ""
+		if couches[i][0] in ["Cheveux", "Hair"]:
+			liste.append(["Hair colour" if en else "Teinte", i, Coiffures.choix().size(), Coiffures.choix().find(Coiffures.teinte(porte)) if porte != "" else -1, PART_TEINTE])
+			porte = Coiffures.coupe(porte)
+		if not couches[i][0] in ["Yeux", "Eyes"]:
+			liste.append([couches[i][0], i, fichiers.size(), fichiers.find(porte), -1])
+			continue
+		for part in [1, 0]:
+			var choix: Array = _parts_yeux(fichiers, part)
+			liste.append([couches[i][0] if part == 1 else ("Eye shape" if en else "Forme"), i, choix.size(),
+				choix.find(porte.get_slice(" ", part)) if porte in fichiers else -1, part])
+	var rang := func(l: Array) -> int:
+		return ORDRE_REGLAGES.find(l[0]) if l[0] in ORDRE_REGLAGES else ORDRE_REGLAGES.size()
+	liste.sort_custom(func(a: Array, b: Array) -> bool: return rang.call(a) < rang.call(b))
+	return liste
+
+
+## The shapes (0) or the colours (1) of the eyes
+func _parts_yeux(fichiers: Array, part: int) -> Array:
+	var choix: Array = []
+	for f: String in fichiers:
+		if not choix.has(f.get_slice(" ", part)):
+			choix.append(f.get_slice(" ", part))
+	return choix
+
+
+## The arrows of a setting. The other half of the eyes stays as it is
+func changer_reglage(reglage: Array, pas: int) -> void:
+	var i: int = reglage[1]
+	if reglage[4] < 0 or reglage[3] < 0:   # the eyes of the body: the first ones
+		changer_couche(i, pas)
+		return
+	if reglage[4] == PART_TEINTE:
+		perso.appearance_files[i] = Coiffures.avec(perso.appearance_files[i], Coiffures.choix()[posmod(reglage[3] + pas, reglage[2])])
+		choisir_apparence(false)
+		return
+	var fichiers: Array = couches_apparence()[i][1]
+	var parts: PackedStringArray = str(perso.appearance_files[i]).split(" ")
+	parts[reglage[4]] = _parts_yeux(fichiers, reglage[4])[posmod(reglage[3] + pas, reglage[2])]
+	if " ".join(parts) in fichiers:
+		perso.appearance_files[i] = " ".join(parts)
+		choisir_apparence(false)
+
+
 ## The next (pas 1) or previous (-1) file of a layer, round and round; a layer
-## without a file yet takes its first. couche -1: only that; hasard: any of each
+## without a file yet takes its first, except one added since the hero was made
+## (the eyes: the body has its own). couche -1: only that; hasard: any of each
 func changer_couche(couche: int, pas: int, hasard: bool = false) -> void:
 	var couches: Array = couches_apparence()
 	var choix: Array[String] = []
 	for i in range(couches.size()):
 		var fichiers: Array = couches[i][1]
-		var j: int = fichiers.find(perso.appearance_files[i] if i < perso.appearance_files.size() else "")
+		var porte: String = perso.appearance_files[i] if i < perso.appearance_files.size() else ""
+		var teinte: String = Coiffures.teinte(porte)   # stays when the cut changes
+		var j: int = fichiers.find(Coiffures.coupe(porte))
 		if hasard:
 			j = randi() % maxi(1, fichiers.size())
+			teinte = Coiffures.choix().pick_random() if couches[i][0] in ["Cheveux", "Hair"] else ""
 		elif i == couche and j >= 0:
 			j = posmod(j + pas, fichiers.size())
-		choix.append(str(fichiers[maxi(j, 0)]) if not fichiers.is_empty() else "")
+		elif i != couche and i >= perso.appearance_files.size() and not perso.appearance_files.is_empty():
+			choix.append("")
+			continue
+		choix.append(Coiffures.avec(str(fichiers[maxi(j, 0)]), teinte) if not fichiers.is_empty() else "")
 	perso.appearance_files = choix
 	choisir_apparence(false)
 

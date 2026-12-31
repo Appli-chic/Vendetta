@@ -2,8 +2,8 @@ class_name CharacterCreator
 extends PanelContainer
 ## FrmApparence (FrmParam.CmdApparence, "Personnaliser"): one file list per
 ## appearance category of the shown hero's race and sex (FileApparence(i)),
-## each layer's sprite sheet (PicApparence(i)) and their composite
-## (PicApercu), redrawn VitesseApercu ms after a change. FrmParam is hidden
+## each layer's sprite sheet (PicApparence(i)) and the hero wearing them, seen
+## from the four sides (PicApercu). FrmParam is hidden
 ## while it is open; closing it in any way keeps the chosen files, saves the
 ## hero and brings FrmParam back on "Personnaliser" (OptionApparence_Click 0).
 
@@ -20,8 +20,10 @@ var _listes: Array[ItemList] = []           # FileApparence(i)
 var _fichiers: Array = []                   # their files
 var _dossiers: Array = []                   # AffApparence.Definir_Chemin(i, ...)
 var _pics: Array[TextureRect] = []          # PicApparence(i)
-var _apercu: TextureRect                    # PicApercu
-var _timer: Timer                           # TimerApercu
+var _apercu: Control                        # PicApercu
+var _teinte: OptionButton                   # the colour of the hair, null: a race without
+var _pas: int = 0                           # the walk of the preview
+var _timer: Timer
 
 
 func _ready() -> void:
@@ -62,7 +64,9 @@ func _ready() -> void:
 	var lbl := Label.new()
 	lbl.text = _p("EtiquetteApercu", "Aperçu")
 	droite.add_child(lbl)
-	_apercu = _image()
+	_apercu = Control.new()
+	_apercu.custom_minimum_size = Vector2(192, 240)
+	_apercu.draw.connect(_dessiner_apercu)
 	droite.add_child(_apercu)
 	var bas := HBoxContainer.new()
 	bas.alignment = BoxContainer.ALIGNMENT_END
@@ -76,9 +80,10 @@ func _ready() -> void:
 	ok.pressed.connect(quitter)
 	bas.add_child(ok)
 	_timer = Timer.new()
-	_timer.one_shot = true
-	_timer.wait_time = maxf(0.001, float(_p("VitesseApercu", "1000")) / 1000.0)
-	_timer.timeout.connect(actualiser_apercu)   # TimerApercu_Timer
+	_timer.wait_time = 0.24   # as on FrmParam
+	_timer.timeout.connect(func() -> void:
+		_pas = (_pas + 1) % 4
+		_apercu.queue_redraw())
 	add_child(_timer)
 
 
@@ -104,6 +109,7 @@ func ouvrir(p: ParamPartie) -> void:
 	_listes.clear()
 	_fichiers.clear()
 	_pics.clear()
+	_teinte = null
 	var r: Dictionary = VB.race(perso.race_idx)
 	_dossiers = (r.get("appearance_dirs_f", []) if perso.female else r.get("appearance_dirs_m", [])).duplicate()
 	_dossiers.resize(mini(_dossiers.size(), int(r.get("appearance_categories", 0))))
@@ -119,15 +125,26 @@ func ouvrir(p: ParamPartie) -> void:
 		l.item_selected.connect(func(j: int) -> void: _cliquer(indice, j))
 		col.add_child(l)
 		var pic := _image()
+		if str(_dossiers[i]).to_lower().contains("cheveux"):
+			_teinte = OptionButton.new()
+			for t: String in Coiffures.choix():
+				_teinte.add_item(t.capitalize() if t != "" else "Own colour" if GameDB.lang_idx == 1 else "Couleur d'origine")
+			_teinte.select(maxi(0, Coiffures.choix().find(Coiffures.teinte(perso.appearance_files[i]) if i < perso.appearance_files.size() else "")))
+			_teinte.item_selected.connect(func(_j: int) -> void:
+				_cliquer(indice, _choisi(indice)))
+			col.add_child(_teinte)
+			pic.custom_minimum_size.y -= 40.0
 		col.add_child(pic)
 		_listes.append(l)
 		_fichiers.append(f)
 		_pics.append(pic)
 	# Charger_Apparences: the hero's files, else the first of each list
 	for i in range(_listes.size()):
-		var j: int = (_fichiers[i] as Array).find(str(perso.appearance_files[i]) if i < perso.appearance_files.size() else "")
+		var j: int = (_fichiers[i] as Array).find(Coiffures.coupe(perso.appearance_files[i]) if i < perso.appearance_files.size() else "")
+		if j < 0 and i >= perso.appearance_files.size() and not perso.appearance_files.is_empty():
+			continue   # a layer added since the hero was made: as it was until chosen
 		_selectionner(i, maxi(j, 0) if not (_fichiers[i] as Array).is_empty() else -1)
-	actualiser_apercu()
+	_timer.start()
 	show()
 
 
@@ -139,11 +156,10 @@ func _selectionner(i: int, j: int) -> void:
 	_cliquer(i, j)
 
 
-## FileApparence_Click: the layer's sheet, then the preview on the timer
+## FileApparence_Click: the layer's sheet, and the preview at once
 func _cliquer(i: int, j: int) -> void:
-	_pics[i].texture = _texture(i, j)
-	if _timer.is_stopped():   # Actualisation: TimerApercu.Enabled = True
-		_timer.start()
+	_pics[i].texture = _teinter(i, _texture(i, j))
+	_apercu.queue_redraw()
 
 
 func _texture(i: int, j: int) -> Texture2D:
@@ -152,28 +168,38 @@ func _texture(i: int, j: int) -> Texture2D:
 	return _composer.get_tex("Apparences/" + str(_dossiers[i]).replace("\\", "/") + "/" + str(_fichiers[i][j]))
 
 
+func _couleur(i: int) -> String:
+	return Coiffures.choix()[_teinte.selected] if _teinte != null and str(_dossiers[i]).to_lower().contains("cheveux") else ""
+
+
+func _teinter(i: int, tex: Texture2D) -> Texture2D:
+	return Coiffures.teindre(tex, _couleur(i))
+
+
 func _choisi(i: int) -> int:
 	var s: PackedInt32Array = _listes[i].get_selected_items()
 	return s[0] if not s.is_empty() else -1
 
 
-## Actualiser_Apercu: layer 0 whole (its black stays), then every other
-## layer's coloured pixels over it
-func actualiser_apercu() -> void:
-	_timer.stop()
-	var fond: Image = null
+## Actualiser_Apercu: the hero as the game draws them, with the files chosen here
+func _dessiner_apercu() -> void:
+	if param == null:
+		return
+	var p: VendettaCharacter = param.perso
+	var avant: Array = [p.appearance_files, p.choose_appearance]
+	p.appearance_files = _choix()
+	p.choose_appearance = false
+	_composer.dessiner_angles(_apercu, p, 2, _pas)
+	p.appearance_files = avant[0]
+	p.choose_appearance = avant[1]
+
+
+func _choix() -> Array[String]:
+	var fichiers: Array[String] = []
 	for i in range(_listes.size()):
-		var t: Texture2D = _texture(i, _choisi(i))
-		if t == null:
-			continue
-		var img: Image = Epiques.image_nette(t)
-		if fond == null:
-			fond = Image.create(img.get_width(), img.get_height(), false, Image.FORMAT_RGBA8)
-			fond.fill(Color.BLACK)
-		fond.blend_rect(img, Rect2i(Vector2i.ZERO, img.get_size()), Vector2i.ZERO)
-	if fond != null:
-		fond.generate_mipmaps()
-	_apercu.texture = ImageTexture.create_from_image(fond) if fond != null else null
+		var j: int = _choisi(i)
+		fichiers.append(Coiffures.avec(str(_fichiers[i][j]), _couleur(i)) if j >= 0 else "")
+	return fichiers
 
 
 ## CmdAleatoire_Click: ListIndex = Int(Rnd * ListCount) in every list
@@ -181,21 +207,20 @@ func aleatoire() -> void:
 	for i in range(_listes.size()):
 		if _listes[i].item_count > 0:
 			_selectionner(i, int(VB.rnd() * _listes[i].item_count))
+	if _teinte != null:
+		_teinte.select(int(VB.rnd() * _teinte.item_count))
+		_teinte.item_selected.emit(_teinte.selected)
 
 
-## CmdQuitter_Click / Form_Unload: Actualiser_Apercu, Enregistrer_Apparences,
+## CmdQuitter_Click / Form_Unload: Enregistrer_Apparences,
 ## FrmParam.Show, FrmParam.OptionApparence_Click 0
 func quitter() -> void:
 	if not visible:
 		return
-	actualiser_apercu()
+	_timer.stop()
 	if param != null:
 		var perso: VendettaCharacter = param.perso
-		var fichiers: Array[String] = []
-		for i in range(_listes.size()):
-			var j: int = _choisi(i)
-			fichiers.append(str(_fichiers[i][j]) if j >= 0 else "")
-		perso.appearance_files = fichiers
+		perso.appearance_files = _choix()
 		SaveManager.save_character(perso.to_persistent_dict(), param.nom)
 		param.choisir_apparence(false)
 	hide()

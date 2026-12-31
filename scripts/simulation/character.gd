@@ -615,9 +615,9 @@ func init(p_id: int) -> void:
 	ajuster_bonus()
 	calculer_vitalite()
 	bestiary.clear()
+	is_ai = false   # before the stop, which would let the AI decide for who was there
 	arreter()
 	ai_state = {}
-	is_ai = false
 	choose_ai = false
 	choose_ai_script = false
 
@@ -861,11 +861,13 @@ func randomize_appearance() -> void:
 		var dirs: Array = r["appearance_dirs_f"] if female else r["appearance_dirs_m"]
 		for d in dirs:
 			var files: Array[String] = GameDB.list_appearance_files(str(d))
+			# Glowing eyes are a player's choice, not something seen in every village
+			files = files.filter(func(f: String) -> bool: return not f.to_lower().begins_with("lueur"))
 			if not files.is_empty():
 				appearance_files.append(files[randi() % files.size()])
 			else:
 				appearance_files.append("")
-	else:
+	if n_cat <= 0 or bool(r.get("define_appearance", false)):   # these are seen in their fixed sheet, unless their player chooses
 		var pdir: String = str(r["appearance_path_f"] if female else r["appearance_path_m"])
 		if not pdir.is_empty():
 			var norm_dir: String = pdir.replace("\\", "/")

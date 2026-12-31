@@ -127,6 +127,35 @@ func _test_gamedb_fr_en() -> void:
 				if t == null or t.get_width() % pas_f != 0 or t.get_height() % rang_f != 0:
 					mauvaises.append(dossier + "/" + f)
 	_assert(mauvaises.is_empty(), "Character sheets hold whole frames (%s)" % str(mauvaises.slice(0, 5)))
+	# A cut is a man's or a woman's, never both, whatever its colour
+	var coupes: Dictionary = {}
+	for g in ["M", "F"]:
+		for f in GameDB.list_appearance_files("Apparences/Cheveux/" + g):
+			var im: Image = comp.get_tex("Apparences/Cheveux/%s/%s" % [g, f]).get_image()
+			if im.is_compressed():
+				im.decompress()
+			var contour := PackedByteArray()
+			for y in range(1, im.get_height(), 3):
+				for x in range(1, im.get_width(), 3):
+					contour.append(1 if im.get_pixel(x, y).a > 0.5 else 0)
+			if not coupes.has(contour):
+				coupes[contour] = {}
+			coupes[contour][g] = f
+	# every colour for every cut; what is not hair keeps its own
+	for chemin in ["Cheveux/M/mann-alex.png", "Cheveux/F/frau02.png", "Cheveux/Fees/longue 1.png", "Barbes/Nains/forgeron.png"]:
+		var brute: Texture2D = comp.get_tex("Apparences/" + chemin)
+		var rousse: Texture2D = Coiffures.teindre(brute, "roux")
+		var a_: Image = Epiques.image_nette(brute, 3)
+		var b_: Image = Epiques.image_nette(rousse, 3)
+		var tons_r: Array = Coiffures.TEINTES["roux"].map(func(h: String) -> Color: return Color(h))
+		var justes := Coiffures.tons(brute).size() == 3 and a_.get_size() == b_.get_size()
+		for y in range(a_.get_height()):
+			for x in range(a_.get_width()):
+				var ca: Color = a_.get_pixel(x, y)
+				var cb: Color = b_.get_pixel(x, y)
+				justes = justes and (cb in tons_r if ca.a8 == 255 and ca != Coiffures.CONTOUR else ca == cb)
+		_assert(justes, "%s can be red" % chemin)
+	_assert(coupes.size() > 40 and coupes.values().all(func(v: Dictionary) -> bool: return v.size() == 1), "Men and women share no haircut (%d cuts)" % coupes.size())
 	for arme in ["Epee", "Arc long", "Bouclier", "Hallebarde d orichalque"]:
 		var no_arme: int = GameDB.objects.find_custom(func(o: Dictionary) -> bool: return str(o.get("image", "")) == arme)
 		var en_main: Texture2D = comp.feuille_arme(no_arme)
@@ -996,7 +1025,8 @@ func _test_mer() -> void:
 	var ou: Vector2 = Mer._pied(kraken)
 	for k in range(64):
 		var v: Vector2 = ou + Vector2.from_angle(TAU * k / 64.0) * 90.0
-		if B.lac_en(v) == lac and Mer._voie_libre(B, ou, v, lac):
+		var large := range(1, 10).all(func(e: int) -> bool: return B.large_en(ou.lerp(v, e / 9.0)) >= Mer.LARGE_ARRET)   # nearer the bank one is safe
+		if large and B.lac_en(v) == lac and Mer._voie_libre(B, ou, v, lac):
 			heros.set_visible(true)
 			heros.x = v.x - heros.width * 0.5
 			heros.y = v.y - heros.height + 3.0
@@ -1071,7 +1101,7 @@ func _test_evenements_monde() -> void:
 	_assert(not sim.castles[horde.id].is_visible() and sim.houses.size() == sim.characters.size() and sim.castles.size() == sim.fiefs.size(), "They have no castle, the lists stay aligned")
 	var chef: VendettaCharacter = sim.characters[horde.repaire_chef]
 	EvenementsMonde.ia(sim, chef)
-	_assert(chef.action in [1, 301], "They march on the village (action %d)" % chef.action)
+	_assert(chef.action in [1, 300, 301], "They march on the village, or on who comes near (action %d)" % chef.action)
 	var victime: VendettaCharacter = sim.characters[1]
 	victime.set_visible(true)
 	victime.x = chef.x + 30
@@ -1438,6 +1468,13 @@ func _test_caravanes() -> void:
 	for k in range(0, route.size(), 2):
 		au_sec = au_sec and sim.world.terrain_type[floori(float(route[k + 1]) / sim.world.tile_h) * sim.world.width + floori(float(route[k]) / sim.world.tile_w)] != WorldMap.T_EAU
 	_assert(au_sec, "A way by land to the market")
+	# A market at the castle's door is passed over for one that is a journey
+	_assert(minf(d_a, d_b) >= Caravanes._loin(sim.world), "The market is a journey away from every castle")
+	Caravanes._installer(sim, Repaires._centre(sim.castles[0]) + Vector2(300, 0))
+	_assert(Caravanes.marches(sim).size() == 2 and Caravanes.destinations(sim, de)[0] == marches[0], "A caravan does not go to the market next door")
+	for m in Caravanes.marches(sim):
+		if m != marches[0]:
+			Caravanes._dissoudre(sim, m)
 	_assert(Caravanes.partir(sim, de), "A caravan leaves")
 	var c: Fief = Caravanes.en_route(sim)[0]
 	_assert(int(c.convoi["emb"]) == -1 and int(c.convoi["pf"]) == -1, "Nobody attacks in the first minutes")
@@ -4723,11 +4760,31 @@ func _test_menu_principal() -> void:
 			pr.changer_couche(-1, 0)
 			m._setup_panel.refresh_all()
 			var avant: Array = pr.perso.appearance_files.duplicate()
-			_assert(avant.size() == nc and not avant.has("") and m._setup_panel._boite_couches.visible and m._setup_panel._grille_couches.get_child_count() == nc, "Personnalisée shows one choice per layer")
+			_assert(avant.size() == nc and not avant.has("") and m._setup_panel._boite_couches.visible and m._setup_panel._grille_couches.get_child_count() == pr.reglages_apparence().size() + pr.reglages_apparence().size() % 2 and m._setup_panel._angles.is_visible_in_tree(), "Personnalisée shows one choice per layer, two for the eyes")
 			pr.changer_couche(0, 1)
 			_assert(pr.perso.appearance_files[0] != avant[0] and pr.perso.appearance_files.slice(1) == avant.slice(1), "The arrow changes that layer only")
 			pr.changer_couche(0, -1)
 			_assert(Array(pr.perso.appearance_files) == avant, "And back")
+			# The eyes came last: a hero made before them keeps the eyes of the body
+			_assert(pr.couches_apparence()[nc - 1][0] in ["Yeux", "Eyes"], "The eyes are the last layer")
+			pr.perso.appearance_files.assign(avant.slice(0, nc - 1))
+			pr.changer_couche(0, 1)
+			_assert(pr.perso.appearance_files[nc - 1] == "", "Another layer changed: the eyes stay the body's")
+			pr.changer_couche(nc - 1, 1)
+			_assert(pr.perso.appearance_files[nc - 1] == pr.couches_apparence()[nc - 1][1][0], "Their arrow gives the first ones")
+			# Their shape and their colour, each with its arrows
+			var regl: Array = pr.reglages_apparence()
+			var regle := func(part: int) -> Array:
+				return pr.reglages_apparence().filter(func(l: Array) -> bool: return l[4] == part)[0]
+			var yeux_1: String = pr.perso.appearance_files[nc - 1]
+			_assert(regl.size() >= nc + 1 and regle.call(0)[2] * regle.call(1)[2] == pr.couches_apparence()[nc - 1][1].size(), "Every shape has every colour")
+			pr.changer_reglage(regle.call(0), 1)
+			var yeux_2: String = pr.perso.appearance_files[nc - 1]
+			_assert(yeux_2.get_slice(" ", 0) != yeux_1.get_slice(" ", 0) and yeux_2.get_slice(" ", 1) == yeux_1.get_slice(" ", 1), "Another shape, the same colour")
+			pr.changer_reglage(regle.call(1), -1)
+			var yeux_3: String = pr.perso.appearance_files[nc - 1]
+			_assert(yeux_3.get_slice(" ", 0) == yeux_2.get_slice(" ", 0) and yeux_3.get_slice(" ", 1) != yeux_2.get_slice(" ", 1) and yeux_3 in pr.couches_apparence()[nc - 1][1], "Another colour, the same shape")
+			pr.perso.appearance_files.assign(avant)
 		m._open_char_creator()
 		var fa: CharacterCreator = m._char_creator
 		_assert(fa.visible and not m._setup_panel.visible and fa._listes.size() == nc, "FrmApparence hides FrmParam and shows one list per appearance category")
@@ -4735,9 +4792,7 @@ func _test_menu_principal() -> void:
 			var dernier: int = fa._listes[0].item_count - 1
 			fa._listes[0].select(dernier)
 			fa._cliquer(0, dernier)
-			_assert(not fa._timer.is_stopped(), "A click starts TimerApercu")
-			fa.actualiser_apercu()
-			_assert(fa._apercu.texture != null and fa._timer.is_stopped(), "The preview is composited")
+			_assert(not fa._timer.is_stopped() and fa._choix()[0] == fa._listes[0].get_item_text(dernier), "The preview walks, with the file just clicked")
 			var attendu: String = fa._listes[0].get_item_text(dernier)
 			fa.aleatoire()
 			var ok_alea := true
@@ -4876,6 +4931,7 @@ func _test_scenes_instantiation() -> void:
 		sp._fiche.visible = true
 		sp._onglets_fichiers.current_tab = 0
 		sp._lst_fichiers_apparence.visible = true
+		sp._boite_couches.visible = false
 		for t in range(sp._onglets_monde.get_tab_count()):
 			sp._onglets_monde.current_tab = t
 			await get_tree().process_frame
@@ -4884,6 +4940,17 @@ func _test_scenes_instantiation() -> void:
 				a_sp.get_node("Objets").visible = true
 			m_sp = m_sp.max(sp.get_combined_minimum_size())
 			_assert(m_sp.x <= place_sp.x and m_sp.y <= place_sp.y, "FrmParam world tab %d fits a %s view unscrolled (needs %s)" % [t, str(DisplaySettings.MIN_LOGICAL), str(m_sp)])
+		# The same with the layers of a "Personnalisée" look: four, three and five
+		sp._lst_fichiers_apparence.visible = false
+		sp._boite_couches.visible = true
+		var race_avant: int = sp.param.perso.race_idx
+		for r_sp in sp.param.races_jouables:
+			sp.param.perso.race_idx = r_sp
+			sp._remplir_couches()
+			await get_tree().process_frame
+			var m_co: Vector2 = sp.get_combined_minimum_size()
+			_assert(sp._grille_couches.get_child_count() >= 4 and not sp.param.apparence_imposee() and m_co.y <= place_sp.y, "The layers of race %d fit too (needs %s)" % [r_sp, str(m_co)])
+		sp.param.perso.race_idx = race_avant
 		sp._onglets_monde.current_tab = onglet_monde_avant
 		sp._onglets_perso.current_tab = perso_avant
 		sp._maj = false
@@ -6869,6 +6936,9 @@ func _test_eclaireurs() -> void:
 	sim.duree_partie += Strategie._ticks(sim, Eclaireurs.PERIME + 1.0)
 	_assert(not Eclaireurs.renseigne(sim, b, a), "An old report is worth no war")
 	# the scouts, and the merchants
+	for f in sim.fiefs:
+		if f.repaire:
+			f.team_id = b.team_id   # a lair near B would show it to A
 	Brouillard.de(sim, 0).regarder(sim)
 	_assert(not Eclaireurs.connait_village(sim, a, b), "A does not know B")
 	for p in sim.characters:

@@ -163,6 +163,15 @@ const SANS_ARME: Array[String] = ["cavaliers", "archimages", "acolytes", "magesr
 const TETIERE: float = 20.0            # the hair above that row goes under a helmet
 const JAMBES: float = 6.0              # and the feet of a rider are hidden
 
+## Races with layers that are not built like a human ("Gabarit" in their settings):
+## how much lower their head is, whose hands they have, whether helmets fit them.
+## Their hair, eyes and helmets are those of the humans, moved; no worn clothes
+const GABARITS: Dictionary = {
+	"nain": {"tete": 5.0, "mains": "nainsm", "casque": true},
+	"colosse": {"tete": -4.0, "mains": "colossesm", "casque": true},
+	"fee": {"tete": 0.0, "mains": "fees", "casque": false},
+}
+
 var _couches: Dictionary = {}          # [folder, file] -> Texture2D or null
 var _armes: Dictionary = {}            # object -> its sheet, held in the hand
 var _fixes: Dictionary = {}            # [race, female, file] -> [sheet, name of its folder]
@@ -251,6 +260,8 @@ func taille(c: VendettaCharacter) -> Vector2:
 		var tex: Texture2D = _feuille_fixe(c, r)[0]
 		if tex != null:
 			t = cadre(tex)
+	elif r.get("gabarit", "") == "colosse":
+		t = Vector2(40.0, 48.0)
 	if c.mount_obj_idx >= 0 and c.mount_obj_idx < GameDB.objects.size():
 		var monture: Texture2D = _feuille_monture(c)
 		if monture != null:
@@ -334,6 +345,9 @@ func draw_character(canvas: CanvasItem, c: VendettaCharacter, screen_pos: Vector
 		var f: Array = _feuille_fixe(c, r) if feuille == "" else [get_tex(feuille), feuille.get_base_dir().get_file().to_lower()]
 		corps = f[0]
 		dossier = f[1]
+	var gabarit: Dictionary = {} if fixe else GABARITS.get(r.get("gabarit", ""), {})
+	if not gabarit.is_empty():
+		dossier = gabarit["mains"]
 	var mount_tex: Texture2D = null
 	var mount_fg: bool = false
 	var jambes: float = 0.0
@@ -368,7 +382,7 @@ func draw_character(canvas: CanvasItem, c: VendettaCharacter, screen_pos: Vector
 					gauche = arme
 				elif arme != null:
 					armes.append(arme)
-		if fixe and not armes.is_empty() and MAINS.has(dossier):
+		if (fixe or not gabarit.is_empty()) and not armes.is_empty() and MAINS.has(dossier):
 			var m: Vector3 = MAINS[dossier]
 			decal = [Vector2(-m.x, m.y), Vector2(m.z, m.y), Vector2(m.x, m.y), Vector2(-m.z, m.y)][row]
 	if row == 0:   # seen from behind, they are in front of the body
@@ -381,21 +395,36 @@ func draw_character(canvas: CanvasItem, c: VendettaCharacter, screen_pos: Vector
 		if corps != null:
 			_dessiner_couche(canvas, corps, pied_cavalier, rider_col, row, mod, ligne_eau, 0.0, jambes)
 	else:
-		# Skin, clothes, what is worn over them, then the hair, hidden above the
+		# Skin and eyes, clothes, what is worn over them, then the hair, hidden above the
 		# forehead by a helmet, then what is worn on the head or the back
 		var dirs: Array = r["appearance_dirs_f"] if c.female else r["appearance_dirs_m"]
 		var tetes: Array[Texture2D] = []
 		var cheveux: Array[Texture2D] = []
 		var corps_: Array[Texture2D] = []
 		var habits: Array[Texture2D] = []
+		var yeux: Array[Texture2D] = []
+		var barbe: Texture2D = null
+		var ailes: Texture2D = null
+		var coupe: Texture2D = null   # the hair, whose colour the beard has
+		var teinte_ch: String = ""
 		var coiffe: bool = false
 		for i in range(mini(dirs.size(), c.appearance_files.size())):
 			var tex: Texture2D = _couche(str(dirs[i]), str(c.appearance_files[i]))
 			if tex == null:
 				continue
 			var d: String = str(dirs[i]).to_lower()
-			if d.contains("cheveux") or d.contains("felins"):
+			if d.contains("cheveux"):
+				coupe = tex
+				teinte_ch = Coiffures.teinte(str(c.appearance_files[i]))
+				cheveux.append(Coiffures.teindre(tex, teinte_ch))
+			elif d.contains("felins"):
 				cheveux.append(tex)
+			elif d.contains("yeux"):
+				yeux.append(tex)
+			elif d.contains("barbes"):
+				barbe = tex
+			elif d.contains("ailes"):
+				ailes = tex
 			elif d.contains("habits"):
 				habits.append(tex)
 			else:
@@ -408,19 +437,30 @@ func draw_character(canvas: CanvasItem, c: VendettaCharacter, screen_pos: Vector
 			if tex == null:
 				continue
 			var categorie: int = int(VB.of(objet, "category", 2))
+			if not gabarit.is_empty() and (categorie != 3 or not gabarit["casque"]):
+				continue
 			if categorie == 2:
 				habits.append(tex)
 			else:
 				tetes.append(tex)
 				coiffe = coiffe or categorie == 3 and couvre(str(ov.get("file", "")))
+		var tete: Vector2 = pied_cavalier + Vector2(0.0, gabarit.get("tete", 0.0))
+		if ailes != null and row != 0:
+			_dessiner_couche(canvas, ailes, pied_cavalier, rider_col, row, mod, ligne_eau)
 		for tex in corps_:
 			_dessiner_couche(canvas, tex, pied_cavalier, rider_col, row, mod, ligne_eau, 0.0, jambes)
+		for tex in yeux:
+			_dessiner_couche(canvas, tex, tete, rider_col, row, mod, ligne_eau)
 		for tex in habits:
 			_dessiner_couche(canvas, tex, pied_cavalier, rider_col, row, mod, ligne_eau, 0.0, jambes)
+		if barbe != null and row != 0:
+			_dessiner_couche(canvas, Coiffures.teindre(barbe, teinte_ch, coupe), tete, rider_col, row, mod, ligne_eau)
 		for tex in cheveux:
-			_dessiner_couche(canvas, tex, pied_cavalier, rider_col, row, mod, ligne_eau, TETIERE if coiffe else 0.0)
+			_dessiner_couche(canvas, tex, tete, rider_col, row, mod, ligne_eau, TETIERE if coiffe else 0.0)
 		for tex in tetes:
-			_dessiner_couche(canvas, tex, pied_cavalier, rider_col, row, mod, ligne_eau)
+			_dessiner_couche(canvas, tex, tete, rider_col, row, mod, ligne_eau)
+		if ailes != null and row == 0:
+			_dessiner_couche(canvas, ailes, pied_cavalier, rider_col, row, mod, ligne_eau)
 
 	if row != 0:
 		for arme in armes:
@@ -431,6 +471,26 @@ func draw_character(canvas: CanvasItem, c: VendettaCharacter, screen_pos: Vector
 		_dessiner_couche(canvas, mount_tex, pied, col, row, mod, ligne_eau)
 
 
+## A character walking on the spot, seen from the front, both sides and the
+## back, in rows of that many views filling the control
+func dessiner_angles(vue: Control, c: VendettaCharacter, colonnes: int, pas: int) -> void:
+	var avant: Array = [c.facing, c.walk_step, c.moving]
+	c.moving = true   # at rest everyone faces the player
+	var angles: Array[int] = [3, 4, 1, 2]
+	var place := Vector2(vue.size.x / colonnes, vue.size.y / ceilf(float(angles.size()) / colonnes))
+	var t: Vector2 = taille(c)
+	var k: float = minf(place.x / t.x, place.y / t.y)
+	c.walk_step = pas
+	for i in range(angles.size()):
+		c.facing = angles[i]
+		vue.draw_set_transform(place * Vector2(i % colonnes, floori(float(i) / colonnes)), 0.0, Vector2(k, k))
+		draw_character(vue, c, Vector2(place.x / k * 0.5 - c.width * 0.5, place.y / k - c.height), 1.0, 0)
+	vue.draw_set_transform(Vector2.ZERO)
+	c.facing = avant[0]
+	c.walk_step = avant[1]
+	c.moving = avant[2]
+
+
 ## A hat or a helmet that hides the hair under it: not a crown, a halo, fangs
 static func couvre(fichier: String) -> bool:
 	var f: String = fichier.to_lower()
@@ -438,7 +498,7 @@ static func couvre(fichier: String) -> bool:
 
 
 func _couche(dossier: String, fichier: String) -> Texture2D:
-	return get_tex("Apparences/" + dossier.replace("\\", "/") + "/" + fichier) if fichier != "" else null
+	return get_tex("Apparences/" + dossier.replace("\\", "/") + "/" + Coiffures.coupe(fichier)) if fichier != "" else null
 
 
 ## Afficher_Persos: ChoisirApparence draws the race's fixed sprite sheet

@@ -923,8 +923,10 @@ func _load_races() -> void:
 			var df_map: Dictionary = ini.get_indexed_map(sec, "DossiersCategoriesF")
 			var dm_map: Dictionary = ini.get_indexed_map(sec, "DossiersCategoriesM")
 			for j in range(1, n_app_cat + 1):
-				dirs_f.append(str(df_map.get(j, "")))
-				dirs_m.append(str(dm_map.get(j, "")))
+				if str(df_map.get(j, "")) != "":   # women have no beard: one layer less
+					dirs_f.append(str(df_map[j]))
+				if str(dm_map.get(j, "")) != "":
+					dirs_m.append(str(dm_map[j]))
 
 			var res_arr: Array[float] = []
 			for _r in range(maxi(8, resistances.size())):
@@ -1023,6 +1025,7 @@ func _load_races() -> void:
 				"appearance_categories": n_app_cat,
 				"appearance_dirs_f": dirs_f,
 				"appearance_dirs_m": dirs_m,
+				"gabarit": ini.get_str(sec, "Gabarit", ""),
 				"define_appearance": ini.get_bool(sec, "DefinirApparence", false),
 				"appearance_path_m": ini.get_str(sec, "CheminApparenceM", ini.get_str(sec, "CheminApparence", "")),
 				"appearance_path_f": ini.get_str(sec, "CheminApparenceF", ini.get_str(sec, "CheminApparence", "")),
