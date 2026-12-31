@@ -63,8 +63,8 @@ const AVANCE: float = 900.0            # px walked in the meantime
 const DEPART_ATTENTE: int = 45         # s the merchant waits for the villagers
 const PRES_CONVOI: float = 150.0
 ## Where they walk around the mule (px ahead, px aside): the guards first
-const PLACES: Array[Vector2] = [Vector2(78, 0), Vector2(-52, 0), Vector2(10, 52), Vector2(10, -52),
-	Vector2(56, 40), Vector2(56, -40), Vector2(-36, 40), Vector2(-36, -40)]
+const PLACES: Array[Vector2] = [Vector2(78, 0), Vector2(-128, 0), Vector2(10, 52), Vector2(10, -52),
+	Vector2(56, 40), Vector2(56, -40), Vector2(-60, 44), Vector2(-60, -44)]
 
 # ---- The caravan itself: the mule and its load
 const VIE: float = 60.0                # (levels add to it)

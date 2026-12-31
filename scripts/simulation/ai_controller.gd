@@ -1235,18 +1235,18 @@ func choisir_batiment(numero_perso: int, numero_fief: int, niveau: int = -1) -> 
 			i -= 1
 	if _nombre_batiments(mt, numero_fief) > 1:
 		for i in range(nb):
-			if _nombre_batiments(i, numero_fief) == 0 and _niveau(i) < _niveau(mt) and (not Peche.est_pecherie(i) or peche) and not Alliages.est_atelier(i) and not Chasse.est_cabane(i):
+			if _nombre_batiments(i, numero_fief) == 0 and _niveau(i) < _niveau(mt) and (not Peche.est_pecherie(i) or peche) and not Alliages.a_part(i) and not Chasse.est_cabane(i):
 				out = i
 				break
 	if out == -1:
 		var k: int = 0
 		for i in range(nb):
-			if _niveau(i) == niveau and (not Peche.est_pecherie(i) or peche) and not Alliages.est_atelier(i) and not Chasse.est_cabane(i):
+			if _niveau(i) == niveau and (not Peche.est_pecherie(i) or peche) and not Alliages.a_part(i) and not Chasse.est_cabane(i):
 				k += 1
 		k = VB.vint(VB.rnd() * k)
 		var j: int = 0
 		for i in range(nb):
-			if _niveau(i) == niveau and (not Peche.est_pecherie(i) or peche) and not Alliages.est_atelier(i) and not Chasse.est_cabane(i):
+			if _niveau(i) == niveau and (not Peche.est_pecherie(i) or peche) and not Alliages.a_part(i) and not Chasse.est_cabane(i):
 				if j == k:
 					out = i
 					break
@@ -1368,7 +1368,7 @@ func trouver_emplacement_maison(numero_joueur: int, type_maison: int) -> Array:
 			return rive
 	var x: int = _h(numero_joueur).x
 	var y: int = _h(numero_joueur).y
-	if obstacle(numero_joueur, x, y, bw, bh) == 0:
+	if batissable(numero_joueur, type_maison, x, y, true):
 		distance_obstacle[nf] = _c(nf).width
 		return [true, x, y]
 	for _i in range(NOMBRE_RECHERCHES_EMPLACEMENT_MAISON + 1):
@@ -1404,7 +1404,7 @@ func trouver_emplacement_maison(numero_joueur: int, type_maison: int) -> Array:
 			y = VB.clng(VB.rnd() * tw)
 		elif y > _monde_px_h() - bh:
 			y = VB.clng(_monde_px_h() - bh - VB.rnd() * th)
-		if S.world.constructible(x, y, bw, bh) and obstacle(numero_joueur, x, y, bw, bh) == 0:
+		if batissable(numero_joueur, type_maison, x, y, true):
 			distance_obstacle[nf] = _c(nf).width
 			return [true, x, y]
 	return [false, x, y]
@@ -1534,7 +1534,7 @@ func ia_transaction_chateau(i: int) -> void:
 						_y += 1
 				_x += 1
 			if vendus == 0:
-				if h.gold == 0 and h.get_stock() == 0:
+				if h.gold == 0 and h.get_stock() == 0 and not Grimoire.est_ecole(h.building_type):   # they come to buy their first vellum
 					h.demolir(p)
 		elif _bat_rf(h.building_type) >= 0:
 			_f(p.fief_id).vendre(_bat_rf(h.building_type), 0, p, true)
@@ -1610,7 +1610,8 @@ func ia_vente_surplus_objets(i: int) -> void:
 
 # ================================================================ obstacles
 ## Obstacle (indices are 0-based for treasures and decors in this port)
-const MARGE_OBSTACLE: int = 64   # more than RepairesMZ.TAILLE_CHEF
+const MARGE_OBSTACLE: int = 64
+const MARGE_IMAGE: int = 120     # the tallest creature, from its body
 
 func obstacle(numero_joueur: int, x: int, y: int, largeur: int = 0, hauteur: int = 0, memoriser: bool = false) -> int:
 	var S: GameSimulation = _S()
@@ -1618,24 +1619,32 @@ func obstacle(numero_joueur: int, x: int, y: int, largeur: int = 0, hauteur: int
 	var pne: int = S.characters[numero_joueur].team_id
 	# Read for everybody and everything, hundreds of times when a house looks
 	# for its place: what is clearly elsewhere is left without a call. The
-	# margin covers the picture of a boss, larger than its body, and
-	# est_superpose, which takes widths for heights
+	# margin covers est_superpose, which takes widths for heights, and for the
+	# mouse the picture of a creature, larger than its body
+	var marge: int = MARGE_OBSTACLE if largeur > 1 else MARGE_IMAGE
+	var image: int = -1
 	var cote: int = maxi(largeur, hauteur)
-	var gauche: int = x - MARGE_OBSTACLE
-	var droite: int = x + largeur + MARGE_OBSTACLE
-	var haut: int = y - MARGE_OBSTACLE
-	var bas: int = y + cote + MARGE_OBSTACLE
+	var gauche: int = x - marge
+	var droite: int = x + largeur + marge
+	var haut: int = y - marge
+	var bas: int = y + cote + marge
 	for i in range(S.characters.size()):
 		var q: VendettaCharacter = S.characters[i]
 		if q.team_id == pne or q.x > droite or q.y > bas or q.x + q.width < gauche or q.y + q.height < haut:
 			continue
-		if est_superpose(x, y, q.x, q.y, largeur, hauteur, q.width, q.height) or Repaires.touche_chef(S, q, x, y, largeur, hauteur):
+		if est_superpose(x, y, q.x, q.y, largeur, hauteur, q.width, q.height):
 			if q.team_id != pne and q.is_attackable():
 				if i != numero_joueur:
 					res = 9
 					if memoriser:
 						indice_obstacle = i
 					break
+		elif image < 0 and i != numero_joueur and q.is_attackable() and Repaires.touche_image(S, q, x, y, largeur, hauteur):
+			image = i
+	if res == 0 and image >= 0:   # nobody's body there, only a picture
+		res = 9
+		if memoriser:
+			indice_obstacle = image
 	if res == 0 and S.treasures.size() > 0:
 		for i in range(S.treasures.size()):
 			var t: Treasure = S.treasures[i]
@@ -1699,6 +1708,36 @@ func obstacle(numero_joueur: int, x: int, y: int, largeur: int = 0, hauteur: int
 		if not S.world.constructible(x, y, largeur, hauteur):
 			res = 999
 	return res
+
+
+## Not VB, where anybody or anything in the way forbade to build: only the
+## ground (mountains, water), castles, markets, lairs, decors and the houses of
+## others do. People, animals and what lies on the ground do not, nor does the
+## builder's own house when the new one takes its place (a tower does not).
+## `gisements`: keep off the deposits too, for the computer choosing a place
+func batissable(np: int, type_maison: int, x: int, y: int, gisements: bool = false) -> bool:
+	var S: GameSimulation = _S()
+	var bd: Dictionary = _bat(type_maison)
+	var l: int = int(bd.get("width", 0))
+	var h: int = int(bd.get("height", 0))
+	if not S.world.constructible(x, y, l, h):
+		return false
+	var remplace: bool = int(bd.get("create_owner", -1)) < 0 or S.characters[np].is_summon
+	for c: VendettaBuilding in S.castles:
+		if c.is_visible() and est_superpose(x, y, c.x, c.y, l, h, c.width, c.height):
+			return false
+	for i in range(S.houses.size()):
+		var m: VendettaBuilding = S.houses[i]
+		if m.is_visible() and not (i == np and remplace) and est_superpose(x, y, m.x, m.y, l, h, m.width, m.height):
+			return false
+	for d: Decor in S.decors:
+		if est_superpose(x, y, d.x, d.y, l, h, d.width, d.height):
+			return false
+	if gisements:
+		for r: ResourceNode in S.resources:
+			if est_superpose(x, y, r.x, r.y, l, h, AFF_RES_W, AFF_RES_H):
+				return false
+	return true
 
 
 ## ObstacleMort
@@ -1774,7 +1813,7 @@ func obstacle_ennemi(perso: VendettaCharacter, x: int, y: int, largeur: int = 0,
 	var pne: int = perso.team_id
 	for i in range(S.characters.size()):
 		var q: VendettaCharacter = _p(i)
-		if est_superpose(x, y, q.x, q.y, largeur, hauteur, q.width, q.height) or Repaires.touche_chef(S, q, x, y, largeur, hauteur):
+		if est_superpose(x, y, q.x, q.y, largeur, hauteur, q.width, q.height) or Repaires.touche_image(S, q, x, y, largeur, hauteur):
 			if q.team_id != pne and q.is_attackable():
 				indice_obstacle = i
 				return true
@@ -1941,7 +1980,7 @@ func _ia2_etapes(i: int) -> void:
 		var val: int = int(st["value"])
 		var qty: int = int(st["qty"])
 		if int(st["type"]) in [1, 8]:
-			val = Alliages.maison_voulue(S, p, Chasse.maison_voulue(S, Peche.maison_voulue(S, p.fief_id, val)))
+			val = Alliages.maison_voulue(S, p, Chasse.maison_voulue(S, Peche.maison_voulue(S, p.fief_id, Grimoire.maison_voulue(S, p, val))))
 		elif int(st["type"]) == 2 and qty == 1 and Alliages.actifs:
 			val = Alliages.mieux(S, p, val)
 		if int(st["type"]) in [3, 4, 5, 6] and Alliages.actifs:   # equipped: something more before going on

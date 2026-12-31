@@ -950,6 +950,36 @@ func apparence_imposee() -> bool:
 	return bool(VB.race(perso.race_idx).get("define_appearance", false))
 
 
+## The layers of a "Personnalisée" look for the hero's race and sex:
+## [name shown, their files]
+func couches_apparence() -> Array:
+	var r: Dictionary = VB.race(perso.race_idx)
+	var dossiers: Array = r.get("appearance_dirs_f" if perso.female else "appearance_dirs_m", [])
+	var liste: Array = []
+	for i in range(mini(dossiers.size(), int(r.get("appearance_categories", 0)))):
+		var d: String = str(dossiers[i]).to_lower()
+		var nom_: Array = ["Cheveux", "Hair"] if d.contains("cheveux") else ["Habits", "Clothes"] if d.contains("habits") else ["Oreilles", "Ears"] if d.contains("felins") else ["Corps", "Body"]
+		liste.append([nom_[1 if GameDB.lang_idx == 1 else 0], GameDB.list_appearance_files(str(dossiers[i]))])
+	return liste
+
+
+## The next (pas 1) or previous (-1) file of a layer, round and round; a layer
+## without a file yet takes its first. couche -1: only that; hasard: any of each
+func changer_couche(couche: int, pas: int, hasard: bool = false) -> void:
+	var couches: Array = couches_apparence()
+	var choix: Array[String] = []
+	for i in range(couches.size()):
+		var fichiers: Array = couches[i][1]
+		var j: int = fichiers.find(perso.appearance_files[i] if i < perso.appearance_files.size() else "")
+		if hasard:
+			j = randi() % maxi(1, fichiers.size())
+		elif i == couche and j >= 0:
+			j = posmod(j + pas, fichiers.size())
+		choix.append(str(fichiers[maxi(j, 0)]) if not fichiers.is_empty() else "")
+	perso.appearance_files = choix
+	choisir_apparence(false)
+
+
 ## OptionApparence_Click / FileApparence_Click
 func choisir_apparence(fixee: bool, fichier: String = "") -> void:
 	perso.choose_appearance = fixee or apparence_imposee()

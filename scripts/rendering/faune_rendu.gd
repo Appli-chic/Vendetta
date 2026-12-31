@@ -1,39 +1,59 @@
 class_name FauneRendu
 extends RefCounted
-## Draws the wild animals (Faune): our own sheet, laid out like the characters of
-## RPG Maker MZ. One species after the other, 3 steps each, a row per direction.
+## The wild animals (Faune), the tame wolf and the mule of the caravans.
 
-const IMAGE: String = "res://assets/images/Decors/Faune.png"
-const COTE: float = 48.0
-const TAILLES: Array[float] = [30.0, 42.0, 38.0, 38.0, 46.0, 44.0]   # world px of a frame, per species, then the mule
+const IMAGES: Array[String] = ["Lapins/Lapin", "Cerfs/Cerf", "Sangliers/Sanglier", "Loups/Loup", "Ours/Ours", "Convois/Caravane"]   # per species, then the mule and its waggon
 const MULE: int = 5
-const RANGEES: Array[int] = [3, 2, 0, 1]   # up, right, down, left -> row
-
-static var _tex: Texture2D = null
 
 
-static func feuille() -> Texture2D:
-	if _tex == null and ResourceLoader.exists(IMAGE):
-		_tex = load(IMAGE)
-	return _tex
+## The body is the mule's, whatever it pulls: the picture is moved back by the
+## waggon, for each direction (0, up, right, down, left)
+const ATTELAGE: Array[Vector2] = [Vector2.ZERO, Vector2(0, 66), Vector2(-44, 0), Vector2.ZERO, Vector2(44, 0)]
+const HAUT_CONVOI: Array[int] = [0, 104, 64, 88, 64]   # px drawn, from the bottom of the picture
 
 
-## False: not an animal, or no sheet
-static func dessiner(ci: CanvasItem, S: GameSimulation, c: VendettaCharacter, pos: Vector2, alpha: float, eau: int, teinte: Color) -> bool:
-	var ami: bool = c.compagnon == Auberge.LOUP
-	var mule: bool = c.race_idx == int(Faune.races.get("mule", -1))
-	if not (ami or mule or Faune.est(S, c)) or feuille() == null:
+## Where the caravan looks; standing still, it keeps behind its merchant
+static func _sens(c: VendettaCharacter) -> int:
+	if c.facing > 0 and c.facing < 5:
+		return c.facing
+	if c.id >= Caravanes.MULE and VB.sim != null:
+		var v := Vector2(VB.sim.characters[c.id - Caravanes.MULE + Caravanes.MARCHAND].x - c.x, VB.sim.characters[c.id - Caravanes.MULE + Caravanes.MARCHAND].y - c.y)
+		if v.length() > 6.0:
+			return (2 if v.x > 0.0 else 4) if absf(v.x) >= absf(v.y) else (3 if v.y > 0.0 else 1)
+	return 2
+
+
+## What the mule and its waggon cover, the mule's body being at `pos`
+static func cadre_convoi(c: VendettaCharacter, pos: Vector2) -> Rect2:
+	var s: int = _sens(c)
+	var l: float = 124.0 if s % 2 == 0 else 42.0
+	var pied: Vector2 = pos + Vector2(c.width * 0.5, c.height) + ATTELAGE[s]
+	return Rect2(pied.x - l * 0.5, pied.y - HAUT_CONVOI[s], l, HAUT_CONVOI[s])
+
+
+## Its sheet, "": not an animal
+static func image(S: GameSimulation, c: VendettaCharacter) -> String:
+	var espece: int = -1
+	if c.compagnon == Auberge.LOUP:
+		espece = Faune.LOUP
+	elif c.race_idx == int(Faune.races.get("mule", -1)):
+		espece = MULE
+	elif Faune.est(S, c):
+		espece = S.fiefs[c.fief_id].animaux
+	return "Persos/Monstres/" + IMAGES[espece] if espece >= 0 else ""
+
+
+## False: not an animal
+static func dessiner(ci: CanvasItem, composer: AppearanceComposer, S: GameSimulation, c: VendettaCharacter, pos: Vector2, alpha: float, eau: int, teinte: Color) -> bool:
+	var feuille: String = image(S, c)
+	if feuille == "":
 		return false
-	var espece: int = Faune.LOUP if ami else MULE if mule else S.fiefs[c.fief_id].animaux
-	var t: float = TAILLES[espece]
-	var pas: int = 1 if c.walk_step == 3 or not c.moving else clampi(c.walk_step, 0, 2)
-	# standing still they keep looking somewhere, not all the same way
-	var rang: int = RANGEES[c.facing - 1] if c.facing > 0 and c.facing < 5 else 1 + c.id % 2
-	var haut: float = clampf(1.0 - eau / t, 0.0, 1.0)   # what is under the water is not drawn
-	ci.draw_texture_rect_region(_tex, Rect2(pos.x + c.width * 0.5 - t * 0.5, pos.y + c.height + 2.0 - t, t, t * haut),
-		Rect2((espece * 3 + pas) * COTE, rang * COTE, COTE, COTE * haut), Color(teinte.r, teinte.g, teinte.b, alpha))
-	if mule and c.alive:   # the life of the caravan, always in sight
-		var b := Rect2(pos.x + c.width * 0.5 - 24.0, pos.y + c.height - t - 7.0, 48.0, 5.0)
+	var convoi: bool = feuille.ends_with("Caravane")
+	var sens: int = _sens(c) if convoi else 0
+	composer.draw_character(ci, c, pos + (ATTELAGE[sens] if convoi else Vector2.ZERO), alpha, eau, teinte, not c.moving, feuille, sens)
+	if c.alive and convoi:   # the life of the caravan, always in sight
+		var r: Rect2 = cadre_convoi(c, pos)
+		var b := Rect2(r.get_center().x - 24.0, r.position.y - 9.0, 48.0, 5.0)
 		ci.draw_rect(b.grow(1.0), Color(0.05, 0.04, 0.03, 0.9 * alpha))
 		ci.draw_rect(Rect2(b.position, Vector2(b.size.x * clampf(c.get_vie() / maxf(1.0, c.get_max_vie()), 0.0, 1.0), b.size.y)), Color(0.92, 0.70, 0.22, alpha))
 	return true

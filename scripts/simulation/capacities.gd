@@ -20,8 +20,10 @@ func gestion_utilisation_speciale() -> void:
 			var od: Dictionary = VB.obj(o)
 			var comp: int = int(od.get("skill_idx", 0))
 			var lvl: int = p.get_niveau_comp_objets(comp)
-			if od.has("piege") or od.has("sort"):
-				if od.has("piege"):
+			if od.has("piege") or od.has("sort") or od.has("magie"):
+				if od.has("magie"):
+					Grimoire.lancer(S, p, o)
+				elif od.has("piege"):
 					Sorts.poser(S, p, o)
 				else:
 					Sorts.lancer(S, p, o)

@@ -2113,7 +2113,7 @@ func peut_construire_maison(type_maison: int) -> bool:
 	var ok: bool = false
 	if Peche.est_pecherie(type_maison) and not Peche.il_y_en_a(VB.sim):
 		return false
-	if Alliages.est_atelier(type_maison) and not Alliages.actifs:
+	if Alliages.a_part(type_maison) and not Alliages.actifs:
 		return false
 	if Chasse.est_cabane(type_maison) and not Chasse.possible(VB.sim):
 		return false

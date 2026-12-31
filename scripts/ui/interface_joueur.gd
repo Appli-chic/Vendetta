@@ -409,7 +409,7 @@ func emplacement_valide(souris: Vector2, demi_curseur: float) -> bool:
 	var b: Brouillard = Brouillard.du_joueur(sim)
 	if b != null and not b.connait_zone(Rect2(pos, Vector2(bw, bh))):
 		return false   # nobody has seen this ground
-	return not (sim.ai.obstacle(_np(), pos.x, pos.y, bw, bh) != 0 or pos.x < 0 or pos.y < 0 \
+	return not (not sim.ai.batissable(_np(), no_batiment, pos.x, pos.y) or pos.x < 0 or pos.y < 0 \
 		or souris.x + bw - demi_curseur * 2.0 > sim.world.width * sim.world.tile_w \
 		or souris.y + bh - demi_curseur * 2.0 > sim.world.height * sim.world.tile_h)
 

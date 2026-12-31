@@ -114,7 +114,9 @@ static func dans(t: Treasure) -> bool:
 ## The purple version of an image, for the object worn by a character
 static func teindre(tex: Texture2D) -> Texture2D:
 	if tex != null and not _images.has(tex):
-		_images[tex] = ImageTexture.create_from_image(_violet(tex))
+		var img: Image = _violet(tex, AppearanceComposer.FINESSE)
+		img.resize(img.get_width() * AppearanceComposer.FINESSE, img.get_height() * AppearanceComposer.FINESSE, Image.INTERPOLATE_NEAREST)
+		_images[tex] = ImageTexture.create_from_image(img)
 	return _images.get(tex)
 
 
@@ -150,13 +152,22 @@ static func _voisin(img: Image, x: int, y: int, d: int) -> bool:
 	return false
 
 
-## Light and shade are kept, the colours become a purple ramp; bright gold
-## parts stay gold
-static func _violet(tex: Texture2D) -> Image:
-	var img: Image = tex.get_image()
+## The pixels of a texture, `fin` times fewer (the sheets are enlarged that much)
+static func image_nette(tex: Texture2D, fin: int = 1) -> Image:
+	var img: Image = ((tex as CanvasTexture).diffuse_texture if tex is CanvasTexture else tex).get_image()
 	if img.is_compressed():
 		img.decompress()
+	img.clear_mipmaps()
 	img.convert(Image.FORMAT_RGBA8)
+	if fin > 1:
+		img.resize(img.get_width() / fin, img.get_height() / fin, Image.INTERPOLATE_NEAREST)
+	return img
+
+
+## Light and shade are kept, the colours become a purple ramp; bright gold
+## parts stay gold
+static func _violet(tex: Texture2D, fin: int = 1) -> Image:
+	var img: Image = image_nette(tex, fin)
 	for y in range(img.get_height()):
 		for x in range(img.get_width()):
 			var c: Color = img.get_pixel(x, y)

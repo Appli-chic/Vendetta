@@ -70,6 +70,7 @@ var _mouse_pos: Vector2 = Vector2(512.0, 384.0)
 var _cur_cursor: int = 0
 var _world_tooltip: String = ""
 var _hud_tooltip: String = ""
+const BULLE_MAX: float = 320.0   # widest line of a tooltip
 
 # Auto-hiding Left Bars slide fractions (0.0 = visible, 1.0 = tucked offscreen)
 var _depl_slide: float = 1.0
@@ -223,7 +224,7 @@ func _lister_constructions() -> void:
 	depl_peche = Peche.il_y_en_a(sim)
 	_build_list = [-1]
 	for bi in GameDB.buildings_sorted:
-		if bool(GameDB.buildings[bi].get("playable", true)) and (not Peche.est_pecherie(bi) or Peche.il_y_en_a(sim)) and (Alliages.actifs or not Alliages.est_atelier(bi)) and (not Chasse.est_cabane(bi) or Chasse.possible(sim)) and (not Phares.est(bi) or Phares.possible(sim, bi)):
+		if bool(GameDB.buildings[bi].get("playable", true)) and (not Peche.est_pecherie(bi) or Peche.il_y_en_a(sim)) and (Alliages.actifs or not Alliages.a_part(bi)) and (not Chasse.est_cabane(bi) or Chasse.possible(sim)) and (not Phares.est(bi) or Phares.possible(sim, bi)):
 			_build_list.append(bi)
 
 
@@ -2157,11 +2158,11 @@ func _draw_radial_menu(p: VendettaCharacter) -> void:
 		else:
 			if i == 0:
 				var own_h: VendettaBuilding = sim.get_house(p.id)
-				VendettaWindows._draw_sprite(self, _tex_demolir, pts[i], 0, 1 if (own_h != null and own_h.is_visible()) else 0, 28, 28)
+				VendettaWindows._draw_build_button(self, _tex_demolir, pts[i], 1 if (own_h != null and own_h.is_visible()) else 0)
 			else:
 				var b_type: int = _build_list[i]
 				var row: int = ij.etat_bouton_construire(b_type)
-				VendettaWindows._draw_sprite(self, composer.get_building_icon(b_type), pts[i], 0, row, 28, 28)
+				VendettaWindows._draw_build_button(self, composer.get_building_icon(b_type), pts[i], row)
 			if i == radial_hover_idx:
 				draw_rect(Rect2(pts[i] - Vector2(1, 1), Vector2(30, 30)), Color.WHITE, false, 1.5)
 	draw_circle(radial_center, 3.0, Color.WHITE)
@@ -2190,7 +2191,12 @@ func _tooltip_layout(font: Font, raw_txt: String, origin: Vector2) -> Dictionary
 		var is_red: bool = ln.begins_with("&")
 		var epique: bool = ln.begins_with("§")   # not in VB: the "epic object" line, in purple
 		var clean: String = (ln.substr(1) if is_red or epique else ln).strip_edges()
-		entries.append({"text": clean, "red": is_red, "epique": epique})
+		# not in VB: long lines go on below, in the same colour
+		var suite: Array[String] = VendettaWindows._wrap_text(font, clean, BULLE_MAX, 11)
+		if suite.is_empty():
+			suite.append("")
+		for bout: String in suite:
+			entries.append({"text": bout, "red": is_red, "epique": epique})
 	while not entries.is_empty() and str(entries[entries.size() - 1]["text"]).is_empty():
 		entries.pop_back()
 	if entries.is_empty():

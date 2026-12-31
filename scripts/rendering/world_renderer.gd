@@ -135,6 +135,7 @@ func _ready() -> void:
 	_givre_tex = composer.get_tex("Decors/Givre")
 	_pieges_tex = composer.get_tex("Decors/Pieges")
 	_astres_tex = composer.get_tex("Decors/Astres")
+	GrimoireRendu.charger(composer)
 	_maillage_ombre = _creer_disque(Color.BLACK, [Vector2(0.0, 1.0), Vector2(0.6, 0.7), Vector2(1.0, 0.0)])
 	_maillage_halo = _creer_disque(Color.WHITE, [Vector2(0.0, 0.8), Vector2(0.35, 0.55), Vector2(0.7, 0.18), Vector2(1.0, 0.0)])
 	_maillage_nuit = _creer_disque(Color(0.02, 0.03, 0.14), [Vector2(0.0, 0.12), Vector2(0.55, 0.16), Vector2(1.0, 0.55), Vector2(40.0, 0.55)])
@@ -813,7 +814,7 @@ func _persos_a_dessiner(view_rect: Rect2) -> Array[Dictionary]:
 	# player with AfficherFantomes, or for its fief with AfficherFantomesPNJ
 	var fief_joueur: int = sim.characters[sim.no_perso].fief_id if sim.no_perso >= 0 and sim.no_perso < sim.characters.size() else -1
 	# drawn at most SAUT_MAX from where they are (position_affichee)
-	var large: Rect2 = view_rect.grow(SAUT_MAX + 16.0)
+	var large: Rect2 = view_rect.grow(SAUT_MAX + 112.0)
 	for c in sim.characters:
 		if c.x > large.end.x or c.y > large.end.y or c.x + c.width < large.position.x or c.y + c.height < large.position.y:
 			continue
@@ -832,7 +833,7 @@ func _persos_a_dessiner(view_rect: Rect2) -> Array[Dictionary]:
 		if not visible_or_ghost:
 			continue
 		var pos: Vector2 = position_affichee(c)
-		if view_rect.intersects(Rect2(pos.x - 16.0, pos.y - 16.0, float(c.width + 32), float(c.height + 32))):
+		if view_rect.intersects(Rect2(pos.x - 66.0, pos.y - 112.0, float(c.width + 132), float(c.height + 116))):
 			liste.append({"pied": pos.y + float(c.height), "obj": c, "pos": pos})
 	# sort_custom is not stable: characters whose feet are level (several
 	# gathering the same resource) swapped every frame and blinked. Ties go
@@ -964,6 +965,8 @@ func _draw() -> void:
 
 	_dessiner_pieges(view_rect)
 	_dessiner_chutes(view_rect, true)
+	if not sim.sorts.is_empty():
+		GrimoireRendu.sol(self, view_rect)
 
 	# 7. Selection Box around Player's Occupied Building (Afficher_CadreSelection)
 	var p: VendettaCharacter = sim.get_player()
@@ -985,8 +988,14 @@ func _draw() -> void:
 				_cadre_batiment_occupe(Rect2(float(ocs.x), float(ocs.y), float(ocs.width), float(ocs.height)), sel_col)
 
 	# 8. Characters and projectiles (Afficher_Persos), over every building
+	var debout: Array = GrimoireRendu.debout(self, view_rect) if not sim.sorts.is_empty() else []
+	debout.sort_custom(func(a: Array, b: Array) -> bool: return a[0] < b[0])
 	for item in _persos_a_dessiner(view_rect):
+		while not debout.is_empty() and debout[0][0] < item["pied"]:   # flames, ice: among them
+			debout.pop_front()[1].call()
 		_draw_character_entity(item["obj"], p, font, item["pos"])
+	for d: Array in debout:
+		d[1].call()
 
 	# 9. Afficher_Etat_Travail (white progress bar above active player or occupied building)
 	if p != null:
@@ -1003,6 +1012,8 @@ func _draw() -> void:
 				draw_texture_rect_region(ftex, fr, Rect2(float(fm.step) * fr.size.x, 0.0, fr.size.x, fr.size.y))
 
 	_dessiner_chutes(view_rect, false)
+	if not sim.sorts.is_empty():
+		GrimoireRendu.dessus(self, view_rect)
 
 	# 10. Visual Effects
 	for ve in sim.effects:
@@ -1283,9 +1294,8 @@ func _draw_character_entity(c: VendettaCharacter, player: VendettaCharacter, _fo
 		if barque:
 			water_clip = roundi(water_clip * (1.0 - doux))
 
-	# Soft ground shadow (not for ghosts, projectiles, or feet in the water);
-	# a flying creature's shadow stays on the ground below it, smaller
-	if _effets and c.alive and not c.is_projectile and water_clip <= 0 and not barque:
+	# Soft ground shadow: the sheets have their own, a phoenix has none
+	if _effets and GrimoireRendu.phenix(c) and water_clip <= 0:
 		var vole: bool = c.effective_flying()
 		var rx: float = float(c.width) * (0.32 if vole else 0.42)
 		var centre: Vector2 = feet + Vector2(0.0, 14.0 if vole else 1.0)
@@ -1297,6 +1307,7 @@ func _draw_character_entity(c: VendettaCharacter, player: VendettaCharacter, _fo
 	var centre_anneau: Vector2 = Vector2(feet.x, pos.y + float(c.height - water_clip)) if dans_eau else feet
 	var ecrase: float = 0.45 if dans_eau or barque else 1.0
 	var large: float = 8.0 if barque else 0.0   # round the whole boat
+	var rayon: float = maxf(11.0, taille_affichee(c).x * 0.34) + large   # round a dragon too
 	if c.is_player:
 		var pcol := Color(1.0, 1.0, 1.0, 0.9)  # Idle = White
 		if c.is_in_combat():
@@ -1305,13 +1316,13 @@ func _draw_character_entity(c: VendettaCharacter, player: VendettaCharacter, _fo
 			pcol = Color(0.0, 0.15, 0.85, 0.95)  # Moving/Working = Blue
 		if barque:   # a mere trace: the boat shows well enough where the hero is
 			pcol.a *= 0.55 if c.is_in_combat() else 0.22
-		_anneau(centre_anneau, 11.0 + large, ecrase, pcol)
+		_anneau(centre_anneau, rayon, ecrase, pcol)
 	elif sim.est_ami(c):   # another player
-		_anneau(centre_anneau, 11.0 + large, ecrase, Color(COL_AMI, 0.45 if barque else 0.95))
+		_anneau(centre_anneau, rayon, ecrase, Color(COL_AMI, 0.45 if barque else 0.95))
 	elif ij != null and ij.armee_selectionnee and ij.soldats_selectionnes.has(c.id):
-		_anneau(centre_anneau, 10.0 + large, ecrase, Color(0.2, 0.9, 1.0, 0.9))
+		_anneau(centre_anneau, rayon - 1.0, ecrase, Color(0.2, 0.9, 1.0, 0.9))
 	elif player != null and player.action == VendettaCharacter.ACTION_ATTACK_CHAR and player.target_char_id == c.id:
-		_anneau(centre_anneau, 11.0 + large, ecrase, Color(1.0, 0.2, 0.2, 0.9))
+		_anneau(centre_anneau, rayon, ecrase, Color(1.0, 0.2, 0.2, 0.9))
 	if barque:
 		var avant: Vector2 = _pos_precedentes.get(c.get_instance_id(), Vector2(c.x, c.y))
 		_vie_eau.dessiner_sillage(self, c, feet, _temps, avant.distance_to(Vector2(c.x, c.y)) > 0.5, monte)
@@ -1329,13 +1340,16 @@ func _draw_character_entity(c: VendettaCharacter, player: VendettaCharacter, _fo
 		teinte *= TEINTE_GIVRE
 	if c.is_summon and c.race_idx == int(Sorts.races.get("gardien", -1)):
 		teinte *= TEINTE_GARDIEN
+	var esprit: Color = GrimoireRendu.teinte(c)
+	teinte *= Color(esprit.r, esprit.g, esprit.b)
+	alpha *= esprit.a
 	var repaire: Fief = RepairesMZ.fief_de(sim, c)
-	if FauneRendu.dessiner(self, sim, c, pos, alpha, water_clip, teinte):
+	if GrimoireRendu.dessiner(self, c, pos, alpha, water_clip, teinte) or FauneRendu.dessiner(self, composer, sim, c, pos, alpha, water_clip, teinte):
 		pass
 	elif repaire == null:
 		composer.draw_character(self, c, pos, alpha, water_clip, teinte, barque)
-	elif not RepairesMZ.dessiner(self, repaire, c, pos, alpha, water_clip, teinte):
-		composer.draw_character(self, c, pos, alpha, water_clip, teinte * RepairesMZ.TEINTE)
+	else:
+		composer.draw_character(self, c, pos, alpha, water_clip, teinte, false, RepairesMZ.image(repaire, c))
 	if barque:
 		_vie_eau.dessiner_barque(self, c.facing, feet, true, monte)
 	pos.y += VieEau.ASSISE * smoothstep(0.0, 1.0, monte)
@@ -1369,6 +1383,15 @@ func _dessiner_kraken(c: VendettaCharacter, player: VendettaCharacter, pos: Vect
 	MerRendu.dessiner_kraken(self, sim, c, pied, _temps, Color(1.0 + 1.6 * k, 1.0 + 0.8 * k, 1.0 + 0.8 * k))
 	if c.hp < float(c.bonus_max_hp):
 		_draw_hp_bar(pied.x - 28.0, pied.y + 20.0, 56.0, 4.0, c.hp, float(c.bonus_max_hp))
+
+
+## Size of the image of a character, its feet on the bottom of its box
+func taille_affichee(c: VendettaCharacter) -> Vector2:
+	var repaire: Fief = RepairesMZ.fief_de(sim, c)
+	var image: String = RepairesMZ.image(repaire, c) if repaire != null else GrimoireRendu.image(c)
+	if image == "":
+		image = FauneRendu.image(sim, c)
+	return composer.taille(c) if image == "" else AppearanceComposer.taille_image(image)
 
 
 ## A ring round a character's feet; flattened (ecrase < 1) on the water
@@ -1410,6 +1433,8 @@ func _dessiner_lueurs(couche: CanvasItem) -> void:
 	for h in sim.houses:
 		if Phares.est(h.building_type) and vue.grow(320.0).has_point(Vector2(h.x, h.y)) and _en_vue(h.x + h.width * 0.5, h.y + h.height * 0.5):
 			PharesRendu.eclairer(couche, _maillage_halo, h, _temps, nuit)
+	if not sim.sorts.is_empty():
+		GrimoireRendu.eclairer(self, couche, vue)
 	if _vie_eau != null:
 		_vie_eau.dessiner_meduses(couche, _maillage_halo, vue, _temps, Nuit.obscurite(sim), maxf(0.0, _neige))
 	for ve in sim.effects:

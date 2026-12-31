@@ -370,6 +370,8 @@ static func _particularites_objet(o: Dictionary, rl: String) -> String:
 			e = _ajout(e, rl, str(GameDB.resistances[j].get("full_name", "")) + " : " + ("+" if v > 0.0 else "") + _n(VB.csng(v) * 100.0) + _e("EtiquettePourcent"))
 	if int(o.get("duration", 0)) > 0:
 		e = _ajout(e, rl, _e("EtiquetteDuree") + " : " + str(int(o["duration"])) + " " + _e("EtiquetteUniteDuree"))
+	for c: Array in Grimoire.fiche(o):
+		e = _ajout(e, rl, "%s : %s" % c)
 	if int(o.get("cooldown", 0)) > 0:
 		e = _ajout(e, rl, _e("EtiquetteDureeRecharge") + " : " + str(int(o["cooldown"])) + " " + _e("EtiquetteUniteDuree"))
 		var rm: float = float(o.get("multiple_cooldowns", 0.0))

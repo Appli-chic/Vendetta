@@ -49,6 +49,9 @@ var _onglets_fichiers: TabContainer
 var _opt_apparence: Array[CheckBox] = []
 var _btn_apparence: Button
 var _lst_fichiers_apparence: ItemList
+var _boite_couches: VBoxContainer
+var _boutons_couches: HBoxContainer
+var _grille_couches: GridContainer
 var _opt_ia: Array[CheckBox] = []
 var _lst_ia: ItemList
 var _onglets_comp: TabContainer
@@ -389,12 +392,31 @@ func _construire_personnage(parent: Control) -> void:
 	pa.add_child(hap)
 	_opt_apparence = _radios(hap, [_t("ChoixPersonnaliserApparencePersonnage"), _t("ChoixFixerApparencePersonnage")],
 		func(i: int) -> void:
-			param.choisir_apparence(i == 1)
+			if i == 1:
+				param.choisir_apparence(true)
+			else:
+				param.changer_couche(-1, 0)   # a look of their own from the first moment
 			_rafraichir_fiche())
+	# "Personnalisée": the layers are chosen here, seen at once on the hero
+	_boite_couches = VBoxContainer.new()
+	pa.add_child(_boite_couches)
+	_grille_couches = GridContainer.new()
+	_grille_couches.columns = 2
+	_grille_couches.add_theme_constant_override("h_separation", 18)
+	_boite_couches.add_child(_grille_couches)
+	_boutons_couches = HBoxContainer.new()   # on the line of the choice: the height is counted
+	hap.add_child(_boutons_couches)
+	var en: bool = GameDB.lang_idx == 1
+	var alea := Button.new()
+	alea.text = "Random" if en else "Au hasard"
+	alea.pressed.connect(func() -> void:
+		param.changer_couche(-1, 0, true)
+		_rafraichir_fiche())
+	_boutons_couches.add_child(alea)
 	_btn_apparence = Button.new()
-	_btn_apparence.text = _t("BoutonPersonnaliserApparencePersonnage", "Personnaliser")
+	_btn_apparence.text = "See all" if en else "Tout voir"
 	_btn_apparence.pressed.connect(func() -> void: open_char_creator_requested.emit(param.nom))   # FrmApparence
-	hap.add_child(_btn_apparence)
+	_boutons_couches.add_child(_btn_apparence)
 	_lst_fichiers_apparence = _liste(pa)
 	_lst_fichiers_apparence.custom_minimum_size.y = hauteur_lignes(_lst_fichiers_apparence, LIGNES_FICHIERS)
 	_lst_fichiers_apparence.item_selected.connect(func(i: int) -> void:
@@ -1159,7 +1181,10 @@ func _rafraichir_fiche() -> void:
 		_opt_apparence[1].button_pressed = p.choose_appearance or imposee
 		_opt_apparence[0].disabled = imposee
 		_opt_apparence[1].disabled = imposee
-		_btn_apparence.disabled = _opt_apparence[1].button_pressed
+		_boite_couches.visible = _opt_apparence[0].button_pressed
+		_boutons_couches.visible = _boite_couches.visible
+		if _boite_couches.visible:
+			_remplir_couches()
 		var fichiers: Array[String] = param.fichiers_apparence()
 		_remplir_liste(_lst_fichiers_apparence, fichiers, fichiers.find(p.race_sprite_file))
 		_lst_fichiers_apparence.visible = _opt_apparence[1].button_pressed
@@ -1195,6 +1220,33 @@ func _rafraichir_fiche() -> void:
 		_lbl_fortune.text = "%s : %d\n%s : %d" % [GameDB.tr_ui("EtiquetteFortuneTotale"), f.x, GameDB.tr_ui("EtiquetteFortuneRestante"), f.y]
 		_apercu.queue_redraw()
 	_maj = false
+
+
+## One "Cheveux  ◀ 12 / 45 ▶" per layer of the hero's look
+func _remplir_couches() -> void:
+	for ch in _grille_couches.get_children():
+		_grille_couches.remove_child(ch)
+		ch.queue_free()
+	var couches: Array = param.couches_apparence()
+	for i in range(couches.size()):
+		var h := HBoxContainer.new()
+		h.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		_grille_couches.add_child(h)
+		_etiquette(h, couches[i][0]).size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		var fichiers: Array = couches[i][1]
+		var j: int = fichiers.find(param.perso.appearance_files[i] if i < param.perso.appearance_files.size() else "")
+		for pas: int in [-1, 1]:
+			var b := Button.new()
+			b.text = "◀" if pas < 0 else "▶"
+			b.disabled = fichiers.size() < 2
+			b.pressed.connect(func() -> void:
+				param.changer_couche(i, pas)
+				_rafraichir_fiche())
+			h.add_child(b)
+			if pas < 0:
+				var n: Label = _etiquette(h, "%d / %d" % [j + 1, fichiers.size()])
+				n.custom_minimum_size.x = 48
+				n.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 
 
 func _rafraichir_nouveau() -> void:
@@ -1346,5 +1398,8 @@ func _dessiner_apercu() -> void:
 	var p: VendettaCharacter = param.perso
 	p.facing = 3
 	p.walk_step = _pas_apercu
-	_apercu.draw_set_transform(Vector2(8, 4), 0.0, Vector2(2.0, 2.0))
-	_composer.draw_character(_apercu, p, Vector2.ZERO, 1.0, 0)
+	var place: Vector2 = _apercu.custom_minimum_size
+	var t: Vector2 = _composer.taille(p)
+	var k: float = minf(place.x / t.x, place.y / t.y)
+	_apercu.draw_set_transform(Vector2.ZERO, 0.0, Vector2(k, k))
+	_composer.draw_character(_apercu, p, Vector2(place.x / k * 0.5 - p.width * 0.5, place.y / k - p.height), 1.0, 0)

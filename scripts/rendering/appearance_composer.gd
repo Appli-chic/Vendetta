@@ -17,7 +17,7 @@ func get_tex(rel_path: String) -> Texture2D:
 		_tex_cache[k] = null
 		return null
 	var tex: Texture2D = load(res_p) as Texture2D
-	if tex != null and (tex.get_width() == 96 and k.begins_with("objets/") or k.begins_with("ressources/") or k.begins_with("boutons/ui/") or k == "decors/ressources" or k in ["decors/poissons", "decors/givre", "decors/pieges", "decors/tornade", "decors/astres"]):
+	if tex != null and (k.begins_with("persos/") or k.begins_with("apparences/") or tex.get_width() == 96 and k.begins_with("objets/") or k.begins_with("ressources/") or k.begins_with("boutons/ui/") or k.begins_with("boutons/construire/") or k == "decors/ressources" or k in ["decors/poissons", "decors/givre", "decors/pieges", "decors/tornade", "decors/astres"]):
 		var ct := CanvasTexture.new()
 		ct.diffuse_texture = tex
 		ct.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
@@ -70,8 +70,9 @@ func get_building_icon_atlas(b_type: int, state_row: int = 1) -> AtlasTexture:
 		return null
 	var atlas := AtlasTexture.new()
 	atlas.atlas = tex
-	var row: int = clampi(state_row, 0, maxi(0, (int(tex.get_height()) / 28) - 1))
-	atlas.region = Rect2(0, row * 28, mini(28, int(tex.get_width())), mini(28, int(tex.get_height())))
+	var cote: int = tex.get_width()   # squares, one under the other
+	var row: int = clampi(state_row, 0, maxi(0, int(tex.get_height()) / cote - 1))
+	atlas.region = Rect2(0, row * cote, cote, mini(cote, int(tex.get_height())))
 	return atlas
 
 
@@ -126,117 +127,318 @@ func get_decor_tex(decor_type: int) -> Texture2D:
 	return get_tex("Decors/" + str(GameDB.decors[decor_type].get("image", "")))
 
 
+## The sheets of characters: 3 steps by 4 directions (up, right, down, left), the
+## standing pose in the middle, FINESSE sheet pixels for one of the drawing. One
+## pixel of the drawing is one of the world for all of them, so a dwarf is small and
+## a dragon huge whatever the box they fight in (VendettaCharacter.width, height):
+## the frame stands on the middle of the bottom of that box.
+const FINESSE: int = 3
+const CADRE := Vector2(32.0, 40.0)     # the frame of people
+
+static func cadre(tex: Texture2D) -> Vector2:
+	return Vector2(tex.get_width() / (3.0 * FINESSE), tex.get_height() / (4.0 * FINESSE))
+
+
+## One layer, the middle of its feet at `pied`. Cut at the waterline: above it as
+## is, below it faint and blue. `haut`, `bas`: rows of the frame left out (the hair
+## under a helmet, the legs on a horse).
+static func _dessiner_couche(canvas: CanvasItem, tex: Texture2D, pied: Vector2, col: int, row: int, mod: Color, ligne_eau: float, haut: float = 0.0, bas: float = 0.0) -> void:
+	var c: Vector2 = cadre(tex)
+	var pos := Vector2(roundf(pied.x - c.x * 0.5), pied.y - c.y)
+	var fin: float = c.y - bas
+	var eau: float = clampf(ligne_eau - pos.y, haut, fin)
+	if eau > haut:
+		canvas.draw_texture_rect_region(tex, Rect2(pos.x, pos.y + haut, c.x, eau - haut), Rect2(col * c.x * FINESSE, (row * c.y + haut) * FINESSE, c.x * FINESSE, (eau - haut) * FINESSE), mod)
+	if fin > eau:
+		canvas.draw_texture_rect_region(tex, Rect2(pos.x, pos.y + eau, c.x, fin - eau), Rect2(col * c.x * FINESSE, (row * c.y + eau) * FINESSE, c.x * FINESSE, (fin - eau) * FINESSE),
+			Color(mod.r * 0.45, mod.g * 0.65, mod.b * 0.95, mod.a * 0.3))
+
+
+## Where the hands of those who are not built like a human are, from a human's:
+## towards their own side (front and back), down, forwards (in profile)
+const MAINS: Dictionary = {"nainsm": Vector3(1, 2, -1), "nainsf": Vector3(1, 2, -1), "colossesm": Vector3(2, -2, 0), "colossesf": Vector3(2, -2, 0),
+	"fees": Vector3(-3, -4, 1), "centauresm": Vector3(0, -22, 9), "centauresf": Vector3(0, -22, 9), "porcotaures": Vector3(9, -8, 9)}
+## Creatures with their weapon already in their hands, or none
+const SANS_ARME: Array[String] = ["cavaliers", "archimages", "acolytes", "magesruniques", "familiers", "mannequins", "automates"]
+const TETIERE: float = 20.0            # the hair above that row goes under a helmet
+const JAMBES: float = 6.0              # and the feet of a rider are hidden
+
+var _couches: Dictionary = {}          # [folder, file] -> Texture2D or null
+var _armes: Dictionary = {}            # object -> its sheet, held in the hand
+var _fixes: Dictionary = {}            # [race, female, file] -> [sheet, name of its folder]
+
+
+## The sheet of a weapon or shield held in the hand, null: not one
+func feuille_arme(objet: int) -> Texture2D:
+	if objet < 0:
+		return null
+	if not _armes.has(objet):
+		var o: Dictionary = GameDB.objects[objet]
+		var tex: Texture2D = get_tex("Apparences/Objets/Armes/" + str(o.get("image", ""))) if int(o.get("category", -1)) in [0, 1] else null
+		_armes[objet] = _teinter(tex, objet)
+	return _armes[objet]
+
+
+## A weapon to strike with, held in one hand: not a shield
+static func est_lame(objet: int) -> bool:
+	var o: Dictionary = GameDB.objects[objet]
+	return int(o.get("category", -1)) == 0 and float(o.get("bonus_attack", 0)) > 0.0
+
+
+const MAIN_GAUCHE := Vector2(6.0, -2.0)   # in profile, from the near hand: forwards, up
+
+## The weapon of the second hand: the other side of the body, seen from the front
+## or from behind; in profile the far hand, darker, in front of the near one
+func _dessiner_main_gauche(canvas: CanvasItem, tex: Texture2D, pied: Vector2, decal: Vector2, col: int, row: int, mod: Color, ligne_eau: float) -> void:
+	if row == 0 or row == 2:
+		var c: Vector2 = cadre(tex)
+		var x: float = roundf(pied.x - decal.x - c.x * 0.5)
+		var haut: float = pied.y + decal.y - c.y
+		var sec: float = clampf(ligne_eau - haut, 0.0, c.y)
+		if sec > 0.0:   # a negative width turns the picture over
+			canvas.draw_texture_rect_region(tex, Rect2(x, haut, -c.x, sec), Rect2(col * c.x * FINESSE, row * c.y * FINESSE, c.x * FINESSE, sec * FINESSE), mod)
+		return
+	var avant: float = MAIN_GAUCHE.x if row == 1 else -MAIN_GAUCHE.x
+	_dessiner_couche(canvas, tex, pied + decal + Vector2(avant, MAIN_GAUCHE.y), col, row, Color(mod.r * 0.78, mod.g * 0.78, mod.b * 0.84, mod.a), ligne_eau)
+
+
+static func _teinter(tex: Texture2D, objet: int) -> Texture2D:
+	if tex != null and Epiques.est(objet):
+		return lisser(Epiques.teindre(tex))
+	if tex != null and Alliages.est(objet):
+		return lisser(Alliages.teindre(tex, objet))
+	return tex
+
+
+static var _lisses: Dictionary = {}
+
+## A sheet made at run time (the colours of an alloy), as sharp as the others
+static func lisser(tex: Texture2D) -> Texture2D:
+	if not _lisses.has(tex):
+		var img: Image = tex.get_image()
+		img.generate_mipmaps()
+		var ct := CanvasTexture.new()
+		ct.diffuse_texture = ImageTexture.create_from_image(img)
+		ct.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+		_lisses[tex] = ct
+	return _lisses[tex]
+
+
+## The race's fixed sheet, and its folder
+func _feuille_fixe(c: VendettaCharacter, r: Dictionary) -> Array:
+	var cle: Array = [c.race_idx, c.female, c.race_sprite_file]
+	if not _fixes.has(cle):
+		var norm: String = str(r.get("appearance_path_f", "") if c.female else r.get("appearance_path_m", "")).replace("\\", "/")
+		var tex: Texture2D = null
+		if not norm.is_empty():
+			if not c.race_sprite_file.is_empty():
+				tex = get_tex((norm if norm.to_lower().begins_with("persos/") or norm.to_lower().begins_with("apparences/") else "Persos/" + norm) + "/" + c.race_sprite_file)
+			if tex == null:
+				if not norm.to_lower().begins_with("persos/"):
+					norm = "Persos/" + norm
+				var files: Array[String] = GameDB.list_appearance_files(norm)
+				if not files.is_empty():
+					tex = get_tex(norm + "/" + files[0])
+		_fixes[cle] = [tex, norm.trim_suffix("/").get_file().to_lower()]
+	return _fixes[cle]
+
+
+## Size of what is drawn for a character, mount included
+func taille(c: VendettaCharacter) -> Vector2:
+	var t := CADRE
+	var r: Dictionary = GameDB.races[c.race_idx] if c.race_idx >= 0 and c.race_idx < GameDB.races.size() else {}
+	if utilise_apparence_fixe(c):
+		var tex: Texture2D = _feuille_fixe(c, r)[0]
+		if tex != null:
+			t = cadre(tex)
+	if c.mount_obj_idx >= 0 and c.mount_obj_idx < GameDB.objects.size():
+		var monture: Texture2D = _feuille_monture(c)
+		if monture != null:
+			t = Vector2(maxf(t.x, cadre(monture).x), maxf(t.y, cadre(monture).y))
+	return t
+
+
+func _feuille_monture(c: VendettaCharacter) -> Texture2D:
+	var mo: Dictionary = GameDB.objects[c.mount_obj_idx]
+	var mf: String = str(mo["appearance_file_f"] if c.female else mo["appearance_file_m"])
+	return _resolve_overlay_tex(str(mo.get("appearance_path", "")), mf if mf != "" else str(mo.get("appearance_file_m", "")))
+
+
+static var _tailles: Dictionary = {}
+
+## Size of the frames of a sheet, for the simulation, which draws nothing
+static func taille_image(chemin: String) -> Vector2:
+	if not _tailles.has(chemin):
+		var res: String = GameDB.resolve_image(chemin)
+		var tex: Texture2D = load(res) as Texture2D if res != "" and ResourceLoader.exists(res) else null
+		_tailles[chemin] = cadre(tex) if tex != null else Vector2.ZERO
+	return _tailles[chemin]
+
+
+const FACE: int = 3              # looking at us
+const RETOURNEMENT: int = 220    # ms before who stops turns to us: between two legs of a way they do not
+var _marche: Dictionary = {}     # instance id -> [direction walked, when]
+
+
+## 1 up, 2 right, 3 down, 4 left. Not VB, which showed the back of whoever
+## stands still: they face us, or the one they are fighting
+func regard(c: VendettaCharacter) -> int:
+	if c.is_projectile:
+		return maxi(c.facing, 1)
+	if c.moving and c.facing > 0:
+		_marche[c.get_instance_id()] = [c.facing, Time.get_ticks_msec()]
+		return c.facing
+	if c.alive and c.is_in_combat() and VB.sim != null:
+		var but: Object = null
+		if c.action == VendettaCharacter.ACTION_ATTACK_CHAR and c.target_char_id >= 0 and c.target_char_id < VB.sim.characters.size():
+			but = VB.sim.characters[c.target_char_id]
+		elif c.action == VendettaCharacter.ACTION_ATTACK_HOUSE and c.target_house_id >= 0 and c.target_house_id < VB.sim.houses.size():
+			but = VB.sim.houses[c.target_house_id]
+		elif c.action == VendettaCharacter.ACTION_ATTACK_CASTLE and c.target_castle_id >= 0 and c.target_castle_id < VB.sim.castles.size():
+			but = VB.sim.castles[c.target_castle_id]
+		if but != null and but != c:
+			var v := Vector2(but.x + but.width * 0.5 - c.x - c.width * 0.5, but.y + but.height - c.y - c.height)
+			if absf(v.x) >= absf(v.y):
+				return 2 if v.x > 0.0 else 4
+			return FACE if v.y > 0.0 else 1
+	var m = _marche.get(c.get_instance_id())
+	if m != null:
+		if Time.get_ticks_msec() - m[1] < RETOURNEMENT:
+			return m[0]
+		_marche.erase(c.get_instance_id())
+	return FACE
+
+
 ## teinte: modulate of every layer (above 1 brightens, for the hit flash)
-## One sprite layer cut at the waterline: above it as is, below it faint and
-## blue (seen through the water)
-static func _dessiner_couche(canvas: CanvasItem, tex: Texture2D, pos: Vector2, src: Rect2, mod: Color, ligne_eau: float) -> void:
-	var hors_eau: float = clampf(ligne_eau - pos.y, 0.0, src.size.y)
-	if hors_eau > 0.0:
-		canvas.draw_texture_rect_region(tex, Rect2(pos, Vector2(src.size.x, hors_eau)), Rect2(src.position, Vector2(src.size.x, hors_eau)), mod)
-	var dessous: float = src.size.y - hors_eau
-	if dessous > 0.0:
-		var sous_eau := Color(mod.r * 0.45, mod.g * 0.65, mod.b * 0.95, mod.a * 0.3)
-		canvas.draw_texture_rect_region(tex, Rect2(pos + Vector2(0.0, hors_eau), Vector2(src.size.x, dessous)),
-			Rect2(src.position + Vector2(0.0, hors_eau), Vector2(src.size.x, dessous)), sous_eau)
-
-
-func draw_character(canvas: CanvasItem, c: VendettaCharacter, screen_pos: Vector2, alpha: float = 1.0, water_clip_y: int = 0, teinte: Color = Color.WHITE, immobile: bool = false) -> void:
-	var col: int = 1 if c.walk_step == 3 or immobile else clampi(c.walk_step, 0, 2)   # 1: standing
-	var row: int = clampi(c.facing - 1, 0, 3)
+## feuille: drawn instead of its race's; sens: the way it looks, instead of its own
+func draw_character(canvas: CanvasItem, c: VendettaCharacter, screen_pos: Vector2, alpha: float = 1.0, water_clip_y: int = 0, teinte: Color = Color.WHITE, immobile: bool = false, feuille: String = "", sens: int = 0) -> void:
+	var debout: bool = immobile or (not c.moving and not c.get_volant() and not c.is_projectile)
+	var col: int = 1 if c.walk_step == 3 or debout else clampi(c.walk_step, 0, 2)   # 1: standing
+	var row: int = clampi((sens if sens > 0 else regard(c)) - 1, 0, 3)
 	var mod := Color(teinte.r, teinte.g, teinte.b, alpha)
+	var pied := screen_pos + Vector2(c.width * 0.5, c.height)
 	# In the water: one waterline for every layer (mount, body, equipment);
 	# what is under it shows faintly, tinted by the water
-	var ligne_eau: float = screen_pos.y + float(c.height - water_clip_y) if water_clip_y > 0 else INF
+	var ligne_eau: float = pied.y - float(water_clip_y) if water_clip_y > 0 else INF
+	var r: Dictionary = GameDB.races[c.race_idx] if c.race_idx >= 0 and c.race_idx < GameDB.races.size() else {}
+	if c.is_projectile:   # around its middle
+		var trait_: Texture2D = _feuille_fixe(c, r)[0]
+		if trait_ != null:
+			_dessiner_couche(canvas, trait_, screen_pos + Vector2(c.width, c.height + cadre(trait_).y) * 0.5, col, row, mod, INF)
+		return
 
+	var fixe: bool = feuille != "" or utilise_apparence_fixe(c)
+	var corps: Texture2D = null
+	var dossier: String = ""
+	if fixe:
+		var f: Array = _feuille_fixe(c, r) if feuille == "" else [get_tex(feuille), feuille.get_base_dir().get_file().to_lower()]
+		corps = f[0]
+		dossier = f[1]
 	var mount_tex: Texture2D = null
 	var mount_fg: bool = false
-	var mount_w: int = c.width
-	var mount_h: int = c.height
-	var rider_dx: int = 0
-	var rider_dy: int = 0
-
-	if c.mount_obj_idx >= 0 and c.mount_obj_idx < GameDB.objects.size():
+	var jambes: float = 0.0
+	if c.mount_obj_idx >= 0 and c.mount_obj_idx < GameDB.objects.size() and (corps == null or cadre(corps).x <= 40.0):   # a horse rides nobody
 		var mo: Dictionary = GameDB.objects[c.mount_obj_idx]
-		var mf: String = str(mo["appearance_file_f"] if c.female else mo["appearance_file_m"])
-		if mf.is_empty():
-			mf = str(mo.get("appearance_file_m", ""))
-		var sub: String = str(mo.get("appearance_path", ""))
-		mount_tex = _resolve_overlay_tex(sub, mf)
+		mount_tex = _feuille_monture(c)
 		if mount_tex != null:
-			mount_w = maxi(24, int(mo.get("appearance_w", c.width)))
-			mount_h = maxi(32, int(mo.get("appearance_h", c.height)))
 			var fg_arr: Array = mo.get("appearance_fg", [])
-			var dx_arr: Array = mo.get("appearance_dx", [])
-			var dy_arr: Array = mo.get("appearance_dy", [])
-			# The direction of the sprite row: facing 0 (arrived) shows the "up"
-			# row, so the mount takes that row's offsets and plane too (slot 0
-			# is empty: the horse fell behind the rider, hidden by it)
-			var sens: int = row + 1
-			if sens < fg_arr.size():
-				mount_fg = bool(fg_arr[sens])
-			if sens < dx_arr.size():
-				rider_dx = int(dx_arr[sens])
-			if sens < dy_arr.size():
-				rider_dy = int(dy_arr[sens])
-
-	var draw_mount := func() -> void:
-		if mount_tex != null:
-			var m_pos := Vector2(screen_pos.x - float(mount_w - c.width) * 0.5, screen_pos.y - float(mount_h - c.height) * 0.5)
-			_dessiner_couche(canvas, mount_tex, m_pos, Rect2(float(col * mount_w), float(row * mount_h), float(mount_w), float(mount_h)), mod, ligne_eau)
-
+			# The direction of the sprite row, not c.facing: slot 0 is empty
+			# (the horse fell behind the rider, hidden by it)
+			if row + 1 < fg_arr.size():
+				mount_fg = bool(fg_arr[row + 1])
+	var pied_cavalier: Vector2 = pied
+	if mount_tex != null:
+		var mo: Dictionary = GameDB.objects[c.mount_obj_idx]
+		var dec := Vector2(float((mo.get("appearance_dx", [0, 0, 0, 0, 0]) as Array)[row + 1]), float((mo.get("appearance_dy", [0, 0, 0, 0, 0]) as Array)[row + 1]))
+		pied_cavalier += dec
+		if dec.y != 0.0:   # astride, not wings on their back
+			jambes = JAMBES
 	if mount_tex != null and not mount_fg:
-		draw_mount.call()
+		_dessiner_couche(canvas, mount_tex, pied, col, row, mod, ligne_eau)
 
-	var rider_pos := screen_pos + Vector2(float(rider_dx), float(rider_dy))
-	var rider_col: int = 1 if mount_tex != null else col
-	var r: Dictionary = GameDB.races[c.race_idx] if c.race_idx >= 0 and c.race_idx < GameDB.races.size() else {}
+	var rider_col: int = 1 if jambes > 0.0 else col
+	var armes: Array[Texture2D] = []
+	var gauche: Texture2D = null       # a second blade, in the other hand
+	var decal := Vector2.ZERO
+	if not (fixe and (corps == null or SANS_ARME.has(dossier) or cadre(corps) != CADRE and not MAINS.has(dossier))):
+		for i in range(mini(2, c.equipped.size())):
+			if c.equipped[i] >= 0 and not (i == 1 and c.equipped[0] == c.equipped[1] and int(GameDB.objects[c.equipped[1]].get("category", 0)) == 1):
+				var arme: Texture2D = feuille_arme(c.equipped[i])
+				if arme != null and i == 1 and not armes.is_empty() and est_lame(c.equipped[0]) and est_lame(c.equipped[1]):
+					gauche = arme
+				elif arme != null:
+					armes.append(arme)
+		if fixe and not armes.is_empty() and MAINS.has(dossier):
+			var m: Vector3 = MAINS[dossier]
+			decal = [Vector2(-m.x, m.y), Vector2(m.z, m.y), Vector2(m.x, m.y), Vector2(-m.z, m.y)][row]
+	if row == 0:   # seen from behind, they are in front of the body
+		for arme in armes:
+			_dessiner_couche(canvas, arme, pied_cavalier + decal, rider_col, row, mod, ligne_eau)
+	if gauche != null and row != 2:   # in profile it is the far hand, held further forward
+		_dessiner_main_gauche(canvas, gauche, pied_cavalier, decal, rider_col, row, mod, ligne_eau)
 
-	if not utilise_apparence_fixe(c):
-		var dirs: Array = r["appearance_dirs_f"] if c.female else r["appearance_dirs_m"]
-		for i in range(mini(dirs.size(), c.appearance_files.size())):
-			var fname: String = str(c.appearance_files[i])
-			if fname.is_empty():
-				continue
-			var tex: Texture2D = get_tex("Apparences/" + str(dirs[i]).replace("\\", "/") + "/" + fname)
-			if tex != null:
-				_dessiner_couche(canvas, tex, rider_pos, Rect2(float(rider_col * c.width), float(row * c.height), float(c.width), float(c.height)), mod, ligne_eau)
+	if fixe:
+		if corps != null:
+			_dessiner_couche(canvas, corps, pied_cavalier, rider_col, row, mod, ligne_eau, 0.0, jambes)
 	else:
-		var pdir: String = str(r.get("appearance_path_f", "") if c.female else r.get("appearance_path_m", ""))
-		var tex: Texture2D = null
-		if not pdir.is_empty() and not c.race_sprite_file.is_empty():
-			var norm: String = pdir.replace("\\", "/")
-			if not norm.to_lower().begins_with("persos/") and not norm.to_lower().begins_with("apparences/"):
-				norm = "Persos/" + norm
-			tex = get_tex(norm + "/" + c.race_sprite_file)
-		if tex == null and not pdir.is_empty():
-			var norm: String = pdir.replace("\\", "/")
-			if not norm.to_lower().begins_with("persos/"):
-				norm = "Persos/" + norm
-			var files: Array[String] = GameDB.list_appearance_files(norm)
-			if not files.is_empty():
-				tex = get_tex(norm + "/" + files[0])
-		if tex != null:
-			_dessiner_couche(canvas, tex, rider_pos, Rect2(float(rider_col * c.width), float(row * c.height), float(c.width), float(c.height)), mod, ligne_eau)
+		# Skin, clothes, what is worn over them, then the hair, hidden above the
+		# forehead by a helmet, then what is worn on the head or the back
+		var dirs: Array = r["appearance_dirs_f"] if c.female else r["appearance_dirs_m"]
+		var tetes: Array[Texture2D] = []
+		var cheveux: Array[Texture2D] = []
+		var corps_: Array[Texture2D] = []
+		var habits: Array[Texture2D] = []
+		var coiffe: bool = false
+		for i in range(mini(dirs.size(), c.appearance_files.size())):
+			var tex: Texture2D = _couche(str(dirs[i]), str(c.appearance_files[i]))
+			if tex == null:
+				continue
+			var d: String = str(dirs[i]).to_lower()
+			if d.contains("cheveux") or d.contains("felins"):
+				cheveux.append(tex)
+			elif d.contains("habits"):
+				habits.append(tex)
+			else:
+				corps_.append(tex)
+		for ov in c.appearance_overlays:
+			if bool(ov.get("is_mount", false)):
+				continue
+			var objet: int = int(ov.get("obj_idx", -1))
+			var tex: Texture2D = _teinter(_resolve_overlay_tex(str(ov.get("sub_dir", "")), str(ov.get("file", ""))), objet)
+			if tex == null:
+				continue
+			var categorie: int = int(VB.of(objet, "category", 2))
+			if categorie == 2:
+				habits.append(tex)
+			else:
+				tetes.append(tex)
+				coiffe = coiffe or categorie == 3 and couvre(str(ov.get("file", "")))
+		for tex in corps_:
+			_dessiner_couche(canvas, tex, pied_cavalier, rider_col, row, mod, ligne_eau, 0.0, jambes)
+		for tex in habits:
+			_dessiner_couche(canvas, tex, pied_cavalier, rider_col, row, mod, ligne_eau, 0.0, jambes)
+		for tex in cheveux:
+			_dessiner_couche(canvas, tex, pied_cavalier, rider_col, row, mod, ligne_eau, TETIERE if coiffe else 0.0)
+		for tex in tetes:
+			_dessiner_couche(canvas, tex, pied_cavalier, rider_col, row, mod, ligne_eau)
 
-	# Draw non-mount equipment overlays (hats, robes, etc.): AffApparence only,
-	# a fixed sprite (AffPerso) shows the sprite and the mount alone
-	if c.choose_appearance:
-		if mount_tex != null and mount_fg:
-			draw_mount.call()
-		return
-	for ov in c.appearance_overlays:
-		if bool(ov.get("is_mount", false)):
-			continue
-		var tex: Texture2D = _resolve_overlay_tex(str(ov.get("sub_dir", "")), str(ov.get("file", "")))
-		if Epiques.est(int(ov.get("obj_idx", -1))):
-			tex = Epiques.teindre(tex)
-		elif Alliages.est(int(ov.get("obj_idx", -1))):
-			tex = Alliages.teindre(tex, int(ov["obj_idx"]))
-		if tex != null:
-			_dessiner_couche(canvas, tex, rider_pos, Rect2(float(rider_col * c.width), float(row * c.height), float(c.width), float(c.height)), mod, ligne_eau)
-
+	if row != 0:
+		for arme in armes:
+			_dessiner_couche(canvas, arme, pied_cavalier + decal, rider_col, row, mod, ligne_eau)
+	if gauche != null and row == 2:
+		_dessiner_main_gauche(canvas, gauche, pied_cavalier, decal, rider_col, row, mod, ligne_eau)
 	if mount_tex != null and mount_fg:
-		draw_mount.call()
+		_dessiner_couche(canvas, mount_tex, pied, col, row, mod, ligne_eau)
+
+
+## A hat or a helmet that hides the hair under it: not a crown, a halo, fangs
+static func couvre(fichier: String) -> bool:
+	var f: String = fichier.to_lower()
+	return f != "" and not (f.begins_with("krone") or f.begins_with("heiligenschein"))
+
+
+func _couche(dossier: String, fichier: String) -> Texture2D:
+	return get_tex("Apparences/" + dossier.replace("\\", "/") + "/" + fichier) if fichier != "" else null
 
 
 ## Afficher_Persos: ChoisirApparence draws the race's fixed sprite sheet
@@ -252,6 +454,13 @@ static func utilise_apparence_fixe(c: VendettaCharacter) -> bool:
 func _resolve_overlay_tex(sub_dir: String, fname: String) -> Texture2D:
 	if fname.is_empty():
 		return null
+	var cle: Array = [sub_dir, fname]
+	if not _couches.has(cle):
+		_couches[cle] = _chercher_couche(sub_dir, fname)
+	return _couches[cle]
+
+
+func _chercher_couche(sub_dir: String, fname: String) -> Texture2D:
 	var sub: String = sub_dir.replace("\\", "/").strip_edges().trim_suffix("/")   # ".\Images\Persos\...\" ends with a separator
 	var candidates: Array[String] = []
 	if not sub.is_empty():

@@ -35,6 +35,9 @@ func perso_attaquer_perso(att: VendettaCharacter, def: VendettaCharacter, experi
 	var attaque: float = att.attack
 	if att.is_projectile and chef != null and attaque > chef.attack and att.force_sort == 0:
 		attaque = chef.attack
+	if att.is_projectile and chef != null and not S.sorts.is_empty() and Grimoire.renvoyer(S, chef, def):
+		Sorts.frapper(S, def, chef, attaque)
+		return
 	attaque *= Nuit.coef_attaque(S, chef if att.is_projectile and chef != null else att)
 	attaque *= Auberge.coef(S, chef if att.is_projectile and chef != null else att) / Auberge.coef(S, def)
 	var defense: float = def.defense
@@ -55,6 +58,7 @@ func perso_attaquer_perso(att: VendettaCharacter, def: VendettaCharacter, experi
 				temp2 = (attaque - defense) * cdp * res_def
 				if temp2 > def.hp:
 					temp2 = def.hp
+				temp2 = Grimoire.amortir(S, def, temp2)
 				def.set_vie(def.hp - temp2)
 				S.ajouter_degat(def.x + def.width / 2.0, def.y, temp2)
 			else:
@@ -66,6 +70,7 @@ func perso_attaquer_perso(att: VendettaCharacter, def: VendettaCharacter, experi
 				temp2 = (attaque * (lvl / spec0 + _cfg("crit_dmg_coef")) - defense) * cdp * res_def
 				if temp2 > def.hp:
 					temp2 = def.hp
+				temp2 = Grimoire.amortir(S, def, temp2)
 				def.set_vie(def.hp - temp2)
 				S.ajouter_degat(def.x + def.width / 2.0, def.y, temp2, 0, true)
 				var who: VendettaCharacter = chef if (att.is_projectile and chef != null) else att
@@ -170,6 +175,7 @@ func perso_attaquer_perso(att: VendettaCharacter, def: VendettaCharacter, experi
 ## Perso_Tuer_Perso
 func perso_tuer_perso(att: VendettaCharacter, def: VendettaCharacter, coup_detat: bool = false) -> void:
 	var S = VB.sim
+	Grimoire.noter_mort(S, def)
 	Primes.tuer(S, att, def)
 	Caravanes.tuer(S, att, def)
 	if Faune.depecer(S, att, def):

@@ -20,7 +20,7 @@ const RAPIDES: Array[String] = ["castles", "houses", "characters", "resources"]
 ## nopersos, victoire, interfaces stay local)
 const SCALAIRES: Array[String] = ["duree_partie", "temp_vitesse", "heures", "minutes", "temp_en_cours", "chrono", "chrono_label",
 	"paused", "speed_hz", "campagne", "victory_standard", "defeat_standard", "regles", "age_speed_coef",
-	"difficulty", "objectives", "stats", "evenement", "pieges", "chutes", "joueurs_reseau"]
+	"difficulty", "objectives", "stats", "evenement", "pieges", "chutes", "sorts", "joueurs_reseau"]
 
 ## Host signals the clients replay (world_sfx_requested is not one: a client
 ## plays an effect's sound from its own copy of the effect)

@@ -1,25 +1,20 @@
 class_name RepairesMZ
 extends RefCounted
-## The look of the monster lairs (Repaires): guards, bosses and camps drawn
-## from RPG Maker MZ sheets that nothing else in the game uses, so a lair is
-## never taken for a kingdom, even one of the same people. Like the other MZ
-## art the sheets stay on the owner's computer; without them the classic
-## images are drawn with TEINTE.
+## The look of the monster lairs (Repaires): guards and bosses from the sheets of
+## the creatures, whatever the people of the lair; the camps are put together from
+## RPG Maker MZ sheets, which stay on the owner's computer; without them the
+## classic castle is drawn with TEINTE.
 
 const TEINTE := Color(0.82, 0.52, 1.0)      # classic images of a lair, without the sheets
 
-const TAILLE_GARDE: float = 38.0            # world px, side of the square drawn
-const TAILLE_CHEF: float = 58.0             # a boss from a sheet of 48 px frames
-const TAILLE_GEANT: float = 84.0            # a boss from BigMonster1 / 2
 
-## A character: [sheet, index]. Sheets of 8 characters: index 0..7. BigMonster:
-## one creature per row (always seen from the front), index 0..3.
+## gardes, chef: sheets in Persos.
 ## "camp": layers back to front, [sheet, x, y, w, h of the region, x, y, w, h
 ## in a 128 x 128 box]
 const DESIGNS: Dictionary = {
 	2: {   # wild beasts: a den among bones
-		"gardes": [["Monster", 0], ["Monster", 4]], "noms": [["Harpie", "Harpy"], ["Renard démon", "Demon fox"]],
-		"chef": ["BigMonster1", 3], "nom_chef": ["Hydre", "Hydra"],
+		"gardes": ["Monstres/Crapautaures/Crapautaure", "Monstres/HommesSinges/HommeSinge"], "noms": [["Crapautaure", "Toad brute"], ["Homme-singe", "Ape-man"]],
+		"chef": "Monstres/DragonsVolants/DragonVolant", "nom_chef": ["Vouivre", "Wyvern"],
 		"camp": [
 			["Dungeon_B", 384, 432, 96, 96, 4, 0, 120, 104],
 			["World_B", 48, 96, 48, 48, 38, 48, 54, 54],
@@ -27,8 +22,8 @@ const DESIGNS: Dictionary = {
 			["Dungeon_B", 480, 672, 48, 48, 88, 84, 38, 38],
 		]},
 	8: {   # raiders: loot under their banners
-		"gardes": [["Evil", 0], ["Actor3", 4]], "noms": [["Brigand", "Bandit"], ["Coupe-jarret", "Cutthroat"]],
-		"chef": ["Evil", 1], "nom_chef": ["Chef des brigands", "Bandit chief"],
+		"gardes": ["Monstres/Pirates/Pirate", "Monstres/Assassins/Assassin"], "noms": [["Brigand", "Bandit"], ["Coupe-jarret", "Cutthroat"]],
+		"chef": "Monstres/Vikings/Viking", "nom_chef": ["Chef des brigands", "Bandit chief"],
 		"camp": [
 			["World_B", 720, 48, 48, 48, 30, 4, 68, 68],
 			["Dungeon_C", 672, 576, 48, 96, 2, 14, 30, 60],
@@ -37,8 +32,8 @@ const DESIGNS: Dictionary = {
 			["Dungeon_B", 576, 528, 96, 96, 72, 72, 54, 54],
 		]},
 	3: {   # undead: a sealed crypt
-		"gardes": [["SF_Monster", 2], ["Monster", 3]], "noms": [["Ombre damnée", "Damned shade"], ["Chevalier maudit", "Cursed knight"]],
-		"chef": ["Monster", 6], "nom_chef": ["Roi squelette", "Skeleton king"],
+		"gardes": ["Monstres/Spectres/Spectre", "Monstres/Squelettes/Squelette"], "noms": [["Ombre damnée", "Damned shade"], ["Chevalier maudit", "Cursed knight"]],
+		"chef": "Monstres/SquelettesDragons/Squelette dragon", "nom_chef": ["Dragon d'os", "Bone dragon"],
 		"camp": [
 			["Dungeon_B", 96, 384, 144, 96, 4, 4, 120, 80],
 			["Dungeon_B", 0, 384, 48, 96, 0, 28, 34, 68],
@@ -48,8 +43,8 @@ const DESIGNS: Dictionary = {
 			["Dungeon_B", 480, 720, 48, 48, 96, 92, 34, 34],
 		]},
 	5: {   # beastmen: huts behind stakes, a trophy
-		"gardes": [["Monster", 1], ["Monster", 2]], "noms": [["Ogre", "Ogre"], ["Homme-loup", "Wolfman"]],
-		"chef": ["BigMonster1", 1], "nom_chef": ["Ancien de la forêt", "Forest elder"],
+		"gardes": ["Monstres/Porcotaures/Porcotaure", "GarousM/Garou-M2"], "noms": [["Porcotaure", "Boar brute"], ["Homme-loup", "Wolfman"]],
+		"chef": "Monstres/Treants/Treant", "nom_chef": ["Ancien de la forêt", "Forest elder"],
 		"camp": [
 			["World_B", 144, 48, 48, 48, 0, 0, 58, 58],
 			["World_B", 144, 48, 48, 48, 70, 0, 58, 58],
@@ -59,8 +54,8 @@ const DESIGNS: Dictionary = {
 			["Dungeon_B", 288, 720, 48, 48, 86, 82, 44, 44],
 		]},
 	4: {   # sorcerers: a circle of crystals
-		"gardes": [["Evil", 2], ["Evil", 7]], "noms": [["Sorcier noir", "Dark wizard"], ["Cultiste", "Cultist"]],
-		"chef": ["BigMonster2", 2], "nom_chef": ["Horreur des abysses", "Horror of the deep"],
+		"gardes": ["Monstres/MagesRuniques/Mage runique", "Monstres/Acolytes/Acolyte"], "noms": [["Sorcier noir", "Dark wizard"], ["Cultiste", "Cultist"]],
+		"chef": "Monstres/Horreurs/Horreur", "nom_chef": ["Horreur des abysses", "Horror of the deep"],
 		"camp": [
 			["Dungeon_C", 144, 480, 144, 144, 0, 0, 128, 128],
 			["Dungeon_B", 240, 384, 144, 96, 22, 4, 84, 56],
@@ -69,8 +64,8 @@ const DESIGNS: Dictionary = {
 			["Dungeon_B", 240, 240, 48, 48, 47, 94, 34, 34],
 		]},
 	10: {   # demons: a throne between the gargoyles
-		"gardes": [["Monster", 7], ["Monster", 5]], "noms": [["Diable ailé", "Winged devil"], ["Faucheur", "Reaper"]],
-		"chef": ["BigMonster1", 0], "nom_chef": ["Seigneur démon", "Demon lord"],
+		"gardes": ["Monstres/Demons/Demon", "Monstres/Succubes/Succube"], "noms": [["Diable ailé", "Winged devil"], ["Succube", "Succubus"]],
+		"chef": "Monstres/DemonsRoi/DemonRoi", "nom_chef": ["Seigneur démon", "Demon lord"],
 		"camp": [
 			["Dungeon_B", 96, 288, 48, 96, 4, 0, 36, 72],
 			["Dungeon_B", 96, 288, 48, 96, 88, 0, 36, 72],
@@ -80,8 +75,8 @@ const DESIGNS: Dictionary = {
 			["Dungeon_B", 96, 240, 48, 48, 47, 92, 34, 34],
 		]},
 	12: {   # dragons: the hoard
-		"gardes": [["Evil", 6], ["Actor3", 6]], "noms": [["Garde du dragon", "Dragon guard"], ["Chevalier-dragon", "Dragon knight"]],
-		"chef": ["BigMonster2", 0], "nom_chef": ["Dragon rouge", "Red dragon"],
+		"gardes": ["Drakes/Drake-04", "Drakes/Drake-01"], "noms": [["Garde du dragon", "Dragon guard"], ["Chevalier-dragon", "Dragon knight"]],
+		"chef": "Monstres/DragonsAnciens/DragonAncien", "nom_chef": ["Dragon rouge", "Red dragon"],
 		"camp": [
 			["World_B", 480, 432, 96, 96, 14, 0, 100, 100],
 			["World_B", 0, 96, 48, 48, 42, 48, 46, 46],
@@ -90,9 +85,6 @@ const DESIGNS: Dictionary = {
 			["Dungeon_B", 384, 672, 96, 96, 72, 80, 48, 48],
 		]},
 }
-
-## Row of an MZ sheet (down, left, right, up) for `facing` - 1 (up, right, down, left)
-const RANGEES: Array[int] = [3, 2, 0, 1]
 
 static var _feuilles: Dictionary = {}   # name -> Texture2D or null
 static var _camps: Dictionary = {}      # "people WxH" -> Texture2D or null
@@ -134,33 +126,12 @@ static func nom(f: Fief, c: VendettaCharacter) -> String:
 	return str(l[1 if GameDB.lang_idx == 1 else 0])
 
 
-## False when the sheet is missing: the caller draws the classic sprite
-static func dessiner(canvas: CanvasItem, f: Fief, c: VendettaCharacter, pos: Vector2, alpha: float, eau: int, teinte: Color) -> bool:
+## Its sheet, "" for a people without a design: it keeps its own
+static func image(f: Fief, c: VendettaCharacter) -> String:
 	if not DESIGNS.has(f.people_idx):
-		return false
+		return ""
 	var d: Dictionary = DESIGNS[f.people_idx]
-	var chef: bool = c.id == f.repaire_chef
-	var s: Array = d["chef"] if chef else d["gardes"][_rang(f, c)]
-	var tex: Texture2D = _feuille(s[0])
-	if tex == null:
-		return false
-	var geant: bool = str(s[0]).begins_with("BigMonster")
-	var cote: float = float(tex.get_width()) / (3.0 if geant else 12.0)
-	var col: int = 1 if c.walk_step == 3 else clampi(c.walk_step, 0, 2)
-	var src := Rect2(col * cote, int(s[1]) * cote, cote, cote)
-	if not geant:   # facing 0: standing still, it looks at us
-		src.position = Vector2((int(s[1]) % 4 * 3 + col) * cote, (int(s[1]) / 4 * 4 + (RANGEES[clampi(c.facing - 1, 0, 3)] if c.facing > 0 else 0)) * cote)
-	var t: float = TAILLE_GEANT if geant else (TAILLE_CHEF if chef else TAILLE_GARDE)
-	var dst := Rect2(pos.x + c.width * 0.5 - t * 0.5, pos.y + c.height - t, t, t)
-	var mod := Color(teinte.r, teinte.g, teinte.b, alpha)
-	# in the water: the part below the waterline is faint and blue
-	var sous: float = clampf(float(eau), 0.0, t)
-	var k: float = (t - sous) / t
-	canvas.draw_texture_rect_region(tex, Rect2(dst.position, Vector2(t, t * k)), Rect2(src.position, Vector2(cote, cote * k)), mod)
-	if sous > 0.0:
-		canvas.draw_texture_rect_region(tex, Rect2(dst.position + Vector2(0, t * k), Vector2(t, sous)),
-			Rect2(src.position + Vector2(0, cote * k), Vector2(cote, cote * (1.0 - k))), Color(mod.r * 0.45, mod.g * 0.65, mod.b * 0.95, alpha * 0.3))
-	return true
+	return "Persos/" + str(d["chef"] if c.id == f.repaire_chef else d["gardes"][_rang(f, c)])
 
 
 ## The camp, twice as large as its footprint (sharp when zoomed in); null

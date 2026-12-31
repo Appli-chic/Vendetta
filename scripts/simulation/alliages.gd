@@ -124,6 +124,114 @@ const LISTE: Array[Dictionary] = [
 		"desc_fr": "Un tourbillon enfermé sous une dalle. Il blesse et projette en l'air pendant 3 secondes tous les ennemis proches.",
 		"desc_en": "A whirlwind locked under a slab. It wounds every enemy near it and throws them into the air for 3 seconds.",
 		"plus": {"craft_duration": 600, "piege": {"image": 4, "force": 36, "retient": 0.0, "rayon": 60, "envol": true, "effet": 13}}},
+	# the schools (Grimoire): what their spells leave on somebody...
+	{"base": 160, "fr": "Galvanisé", "en": "Galvanized", "image": "Etendard de guerre", "bat": "", "age": -1, "prix": {}, "pour": [],
+		"plus": {"secret": true, "bonus_speed": 0.0, "duration": 4, "marque": "galvanise", "bonus_attack": 8, "bonus_defense": 4}},
+	{"base": 160, "fr": "Maudit", "en": "Cursed", "image": "Malediction", "bat": "", "age": -1, "prix": {}, "pour": [],
+		"plus": {"secret": true, "bonus_speed": 0.0, "duration": 4, "marque": "maudit", "bonus_attack": -10, "attack_resistance": -1}},
+	{"base": 160, "fr": "Ébranlé", "en": "Shaken", "image": "Seisme", "bat": "", "age": -1, "prix": {}, "pour": [],
+		"plus": {"secret": true, "bonus_speed": -2.0, "duration": 4, "marque": "ebranle", "attack_resistance": -1}},
+	# ...and the spells
+	{"base": 85, "fr": "Cercle de guérison", "en": "Healing circle", "image": "Cercle de guerison", "bat": "SANCTUAIRE", "age": 2, "prix": {34: 4, 0: 8}, "pour": [],
+		"desc_fr": "Sort réutilisable : un cercle de lumière soigne chaque seconde les alliés qui s'y tiennent, pendant 10 secondes.",
+		"desc_en": "Reusable spell: a circle of light heals every second the allies who stand in it, for 10 seconds.",
+		"plus": {"skill_idx": 22, "craft_duration": 600, "cost_magic": 7.0, "cooldown": 20, "attack_resistance": -1, "ia": "soin",
+			"magie": {"genre": "cercle", "soin": 2, "rayon": 72, "duree": 10}}},
+	{"base": 85, "fr": "Purification", "en": "Purification", "image": "Purification", "bat": "SANCTUAIRE", "age": 2, "prix": {34: 3, 0: 6}, "pour": [],
+		"desc_fr": "Sort réutilisable : libère les alliés proches des poisons, du givre, des malédictions et des entraves.",
+		"desc_en": "Reusable spell: frees the allies nearby from poisons, frost, curses and traps.",
+		"plus": {"skill_idx": 22, "craft_duration": 500, "cost_magic": 4.0, "cooldown": 12, "attack_resistance": -1, "ia": "soin",
+			"magie": {"genre": "purification", "soin": 3, "rayon": 110}}},
+	{"base": 85, "fr": "Étendard de guerre", "en": "War banner", "image": "Etendard de guerre", "bat": "SANCTUAIRE", "age": 2, "prix": {34: 4, 4: 8, 29: 2}, "pour": [],
+		"desc_fr": "Sort réutilisable : plante une bannière. Pendant 20 secondes, les alliés proches gagnent 8 en attaque et 4 en défense, et reprennent courage.",
+		"desc_en": "Reusable spell: plants a banner. For 20 seconds the allies nearby gain 8 attack and 4 defence, and take heart.",
+		"plus": {"skill_idx": 22, "craft_duration": 600, "cost_magic": 8.0, "cooldown": 40, "attack_resistance": -1, "ia": "soin",
+			"magie": {"genre": "etendard", "rayon": 130, "duree": 20}}},
+	{"base": 85, "fr": "Lien de vie", "en": "Life bond", "image": "Lien de vie", "bat": "SANCTUAIRE", "age": 3, "prix": {34: 5, 18: 3, 30: 2}, "pour": [],
+		"desc_fr": "Sort réutilisable : vous lie 15 secondes à l'allié le plus proche. Chacun prend la moitié des dégâts de l'autre.",
+		"desc_en": "Reusable spell: bonds you to the nearest ally for 15 seconds. Each takes half of the other's damage.",
+		"plus": {"skill_idx": 22, "craft_duration": 1000, "cost_magic": 7.0, "cooldown": 30, "attack_resistance": -1, "ia": "soin",
+			"magie": {"genre": "lien", "portee": 160, "duree": 15}}},
+	{"base": 85, "fr": "Bouclier runique", "en": "Rune shield", "image": "Bouclier runique", "bat": "SANCTUAIRE", "age": 3, "prix": {34: 5, 30: 4}, "pour": [],
+		"desc_fr": "Sort réutilisable : des runes tournent autour de vous et absorbent les dégâts à votre place.",
+		"desc_en": "Reusable spell: runes turn round you and take the damage in your place.",
+		"plus": {"skill_idx": 22, "craft_duration": 1000, "cost_magic": 7.0, "cooldown": 30, "attack_resistance": -1, "ia": "mage",
+			"magie": {"genre": "bouclier", "absorbe": 25, "duree": 20}}},
+	{"base": 85, "fr": "Miroir", "en": "Mirror", "image": "Miroir", "bat": "SANCTUAIRE", "age": 4, "prix": {34: 8, 17: 10, 31: 4}, "pour": [],
+		"desc_fr": "Sort réutilisable : renvoie à son auteur le prochain projectile ou le prochain sort qui vous vise.",
+		"desc_en": "Reusable spell: sends the next shot or spell aimed at you back to its author.",
+		"plus": {"skill_idx": 22, "craft_duration": 1300, "cost_magic": 9.0, "cooldown": 30, "attack_resistance": -1, "ia": "mage",
+			"magie": {"genre": "miroir", "duree": 15}}},
+	{"base": 85, "fr": "Racines", "en": "Roots", "image": "Racines", "bat": "ACADEMIE", "age": 2, "prix": {34: 4, 2: 8, 0: 4}, "pour": [],
+		"desc_fr": "Sort réutilisable : des racines jaillissent du sol, blessent votre adversaire et ceux qui l'entourent et les retiennent 3 secondes.",
+		"desc_en": "Reusable spell: roots burst out of the ground, wound your opponent and those around and hold them for 3 seconds.",
+		"plus": {"skill_idx": 27, "craft_duration": 600, "cost_magic": 6.0, "cooldown": 16, "attack_resistance": -1, "ia": "mage",
+			"magie": {"genre": "racines", "force": 28, "retient": 3, "portee": 150, "rayon": 56}}},
+	{"base": 85, "fr": "Foudre bondissante", "en": "Leaping lightning", "image": "Foudre bondissante", "bat": "ACADEMIE", "age": 3, "prix": {34: 6, 19: 6, 30: 3}, "pour": [],
+		"desc_fr": "Sort réutilisable : la foudre frappe votre adversaire puis bondit sur trois autres ennemis. Elle saute deux fois plus loin depuis l'eau.",
+		"desc_en": "Reusable spell: lightning strikes your opponent, then leaps to three more enemies. It leaps twice as far from the water.",
+		"plus": {"skill_idx": 27, "craft_duration": 1200, "cost_magic": 8.0, "cooldown": 12, "attack_resistance": -1, "ia": "mage",
+			"magie": {"genre": "eclair", "force": 46, "sauts": 4, "saut": 90, "portee": 170, "resistance": 7}}},
+	{"base": 85, "fr": "Mur de flammes", "en": "Wall of flames", "image": "Mur de flammes", "bat": "ACADEMIE", "age": 3, "prix": {34: 6, 25: 10}, "pour": [],
+		"desc_fr": "Sort réutilisable : dresse 8 secondes une barrière de feu qui brûle les ennemis qui la traversent.",
+		"desc_en": "Reusable spell: raises for 8 seconds a barrier of fire that burns the enemies who cross it.",
+		"plus": {"skill_idx": 20, "craft_duration": 1200, "cost_magic": 8.0, "cooldown": 20, "attack_resistance": -1, "ia": "mage",
+			"magie": {"genre": "mur_feu", "force": 30, "portee": 170, "devant": 80, "longueur": 130, "duree": 8, "resistance": 2}}},
+	{"base": 85, "fr": "Mur de glace", "en": "Wall of ice", "image": "Mur de glace", "bat": "ACADEMIE", "age": 3, "prix": {34: 6, 17: 10}, "pour": [],
+		"desc_fr": "Sort réutilisable : dresse 10 secondes un mur que personne ne traverse. Il faut le contourner ou voler.",
+		"desc_en": "Reusable spell: raises for 10 seconds a wall nobody walks through. One must go round it or fly.",
+		"plus": {"skill_idx": 27, "craft_duration": 1200, "cost_magic": 9.0, "cooldown": 25, "attack_resistance": -1, "ia": "mage",
+			"magie": {"genre": "mur_glace", "portee": 170, "devant": 60, "longueur": 140, "duree": 10}}},
+	{"base": 85, "fr": "Séisme", "en": "Earthquake", "image": "Seisme", "bat": "ACADEMIE", "age": 4, "prix": {34: 8, 12: 15, 31: 4}, "pour": [],
+		"desc_fr": "Sort réutilisable : la terre tremble autour de vous. Les ennemis sont blessés et ralentis, leurs bâtiments frappés huit fois.",
+		"desc_en": "Reusable spell: the earth shakes around you. Enemies are wounded and slowed, their buildings struck eight times.",
+		"plus": {"skill_idx": 23, "craft_duration": 1500, "cost_magic": 14.0, "cooldown": 35, "attack_resistance": -1, "ia": "tecto",
+			"magie": {"genre": "seisme", "force": 34, "coups": 8, "rayon": 150, "duree": 4}}},
+	{"base": 85, "fr": "Blizzard", "en": "Blizzard", "image": "Blizzard", "bat": "ACADEMIE", "age": 4, "prix": {34: 8, 17: 12, 31: 4}, "pour": [],
+		"desc_fr": "Sort réutilisable : une tempête de neige blesse et ralentit les ennemis pendant 7 secondes, puis gèle sur place ceux qui y restent.",
+		"desc_en": "Reusable spell: a snowstorm wounds and slows the enemies for 7 seconds, then freezes those who stay in it.",
+		"plus": {"skill_idx": 27, "craft_duration": 1500, "cost_magic": 13.0, "cooldown": 35, "attack_resistance": -1, "ia": "mage",
+			"magie": {"genre": "blizzard", "force": 26, "givre": true, "gele": 1.5, "portee": 200, "rayon": 92, "duree": 7, "resistance": 3}}},
+	{"base": 85, "fr": "Trou noir", "en": "Black hole", "image": "Trou noir", "bat": "ACADEMIE", "age": 5, "prix": {34: 10, 19: 12, 32: 8}, "pour": [],
+		"desc_fr": "Sort réutilisable : aspire 3 secondes les ennemis vers son centre, puis explose. Les géants résistent.",
+		"desc_en": "Reusable spell: draws the enemies to its centre for 3 seconds, then bursts. Giants hold out.",
+		"plus": {"skill_idx": 27, "craft_duration": 2000, "cost_magic": 18.0, "cooldown": 45, "attack_resistance": -1, "ia": "mage",
+			"magie": {"genre": "trou_noir", "force": 64, "aspire": 46, "portee": 210, "rayon": 120, "duree": 3}}},
+	{"base": 85, "fr": "Drain de vie", "en": "Life drain", "image": "Drain de vie", "bat": "OSSUAIRE", "age": 2, "prix": {34: 4, 25: 4}, "pour": [],
+		"desc_fr": "Sort réutilisable : arrache la vie de votre adversaire et vous rend tout ce qu'il perd.",
+		"desc_en": "Reusable spell: tears the life out of your opponent and gives you all that they lose.",
+		"plus": {"skill_idx": 21, "craft_duration": 600, "cost_magic": 5.0, "cooldown": 8, "attack_resistance": -1, "ia": "necro",
+			"magie": {"genre": "drain", "force": 38, "rend": 1.0, "portee": 140}}},
+	{"base": 85, "fr": "Malédiction", "en": "Curse", "image": "Malediction", "bat": "OSSUAIRE", "age": 3, "prix": {34: 5, 25: 6}, "pour": [],
+		"desc_fr": "Sort réutilisable : pendant 10 secondes, votre adversaire perd 10 en attaque et rien ne peut le soigner.",
+		"desc_en": "Reusable spell: for 10 seconds your opponent loses 10 attack and nothing can heal them.",
+		"plus": {"skill_idx": 21, "craft_duration": 1000, "cost_magic": 7.0, "cooldown": 20, "attack_resistance": -1, "ia": "necro",
+			"magie": {"genre": "malediction", "portee": 170, "duree": 10}}},
+	{"base": 85, "fr": "Relever les tombés", "en": "Raise the fallen", "image": "Relever les tombes", "bat": "OSSUAIRE", "age": 3, "prix": {34: 6, 19: 4, 30: 2}, "pour": [],
+		"desc_fr": "Sort réutilisable : relève à vos côtés, pendant une minute, jusqu'à trois personnes tombées près d'ici il y a moins d'une minute.",
+		"desc_en": "Reusable spell: raises by your side, for a minute, up to three people who fell near here less than a minute ago.",
+		"plus": {"skill_idx": 21, "craft_duration": 1200, "cost_magic": 10.0, "cooldown": 45, "attack_resistance": -1, "ia": "necro",
+			"magie": {"genre": "releve", "race": "leve", "nombre": 3, "rayon": 180, "duree": 60}}},
+	{"base": 85, "fr": "Explosion de cadavre", "en": "Corpse explosion", "image": "Explosion de cadavre", "bat": "OSSUAIRE", "age": 4, "prix": {34: 8, 25: 12, 31: 3}, "pour": [],
+		"desc_fr": "Sort réutilisable : fait exploser un mort récent au milieu des ennemis.",
+		"desc_en": "Reusable spell: blows up a recent body in the midst of the enemies.",
+		"plus": {"skill_idx": 21, "craft_duration": 1300, "cost_magic": 9.0, "cooldown": 10, "attack_resistance": -1, "ia": "necro",
+			"magie": {"genre": "cadavre", "force": 56, "portee": 220, "rayon": 74}}},
+	{"base": 85, "fr": "Meute spectrale", "en": "Spectral pack", "image": "Meute spectrale", "bat": "INVOCATEURS", "age": 3, "prix": {34: 6, 11: 6, 19: 4}, "pour": [],
+		"desc_fr": "Sort réutilisable : appelle trois loups fantômes, rapides, qui chassent avec vous. Une seule meute à la fois.",
+		"desc_en": "Reusable spell: calls three swift ghost wolves that hunt with you. Only one pack at a time.",
+		"plus": {"skill_idx": 23, "craft_duration": 1200, "cost_magic": 10.0, "cooldown": 45, "attack_resistance": -1, "ia": "invocateur",
+			"magie": {"genre": "invocation", "race": "loup_spectral", "nombre": 3}}},
+	{"base": 85, "fr": "Tréant", "en": "Treant", "image": "Treant", "bat": "INVOCATEURS", "age": 4, "prix": {34: 8, 28: 4, 31: 4}, "pour": [],
+		"desc_fr": "Sort réutilisable : éveille un arbre géant, lent et solide, qui craint le feu. Il faut être près d'un arbre.",
+		"desc_en": "Reusable spell: awakens a giant tree, slow and sturdy, that fears fire. You must be near a tree.",
+		"plus": {"skill_idx": 23, "craft_duration": 1500, "cost_magic": 14.0, "cooldown": 60, "attack_resistance": -1, "ia": "invocateur",
+			"magie": {"genre": "invocation", "race": "treant", "foret": true}}},
+	{"base": 85, "fr": "Phénix", "en": "Phoenix", "image": "Phenix", "bat": "INVOCATEURS", "age": 5, "prix": {34: 10, 25: 12, 32: 8}, "pour": [],
+		"desc_fr": "Sort réutilisable : appelle un oiseau de feu qui brûle ce qu'il survole et renaît une fois de ses cendres.",
+		"desc_en": "Reusable spell: calls a bird of fire that burns what it flies over and rises once from its ashes.",
+		"plus": {"skill_idx": 23, "craft_duration": 2000, "cost_magic": 18.0, "cooldown": 60, "attack_resistance": -1, "ia": "invocateur",
+			"magie": {"genre": "invocation", "race": "phenix", "force": 30, "rayon": 40, "resistance": 2}}},
 ]
 
 ## Dark, middle and light colours of the objects worn, per alloy
@@ -155,6 +263,7 @@ static func creer() -> void:
 	Sorts.creer()
 	Faune.creer()
 	Phares.creer()
+	Grimoire.creer()
 
 
 static func _ameliorer(o: Dictionary, l: Dictionary) -> void:
@@ -184,7 +293,9 @@ static func _ameliorer(o: Dictionary, l: Dictionary) -> void:
 		o["summon_race"] = -1
 		o["summon_raw"] = ""
 		o["attack_effect"] = -1
-	if o.has("sort"):   # cast, not held: the bonuses of the weapon it is copied from go
+	if o.has("magie"):   # nothing of the spell it is copied from
+		o.merge({"create_obj": -1, "create_obj_ally": -1, "create_obj_enemy": -1, "duration": 0, "qty": 0.0, "aoe_radius": 0}, true)
+	if o.has("sort") or o.has("magie"):   # cast, not held: the bonuses of the weapon it is copied from go
 		o.merge({"usable": true, "single_use": false, "xp": 2.0, "bonus_attack": 0, "bonus_range": 0, "use_range": 0,
 			"projectile_race": -1, "projectile_raw": "", "attack_cause_effect": -1, "attack_effect": -1}, true)
 
@@ -199,7 +310,7 @@ static func est(objet: int) -> bool:
 
 
 static func est_materiau(ressource: int) -> bool:
-	return ressource >= BOIS_RENFORCE and ressource <= QUINTESSENCE
+	return (ressource >= BOIS_RENFORCE and ressource <= QUINTESSENCE) or ressource == Grimoire.VELIN
 
 
 ## The castle neither starts with it nor swaps for it, nobody eats it by chance
@@ -209,7 +320,12 @@ static func hors_echange(ressource: int) -> bool:
 
 ## A shop that works several materials together, the inn too
 static func est_atelier(type_batiment: int) -> bool:
-	return Auberge.est_auberge(type_batiment) or type_batiment >= 0 and ATELIERS.any(func(id: String) -> bool: return int(GameDB.building_id_map.get(id, -1)) == type_batiment)
+	return Auberge.est_auberge(type_batiment) or Grimoire.est_scriptorium(type_batiment) or type_batiment >= 0 and ATELIERS.any(func(id: String) -> bool: return int(GameDB.building_id_map.get(id, -1)) == type_batiment)
+
+
+## The buildings of the custom worlds only, which nobody takes up by chance
+static func a_part(type_batiment: int) -> bool:
+	return est_atelier(type_batiment) or Grimoire.est_ecole(type_batiment)
 
 
 ## What a resource is made of: [[resource, quantity], ...], one at most in VB
@@ -272,7 +388,7 @@ static func maison_voulue(S: GameSimulation, p: VendettaCharacter, type_batiment
 		return type_batiment
 	if not actifs:
 		return METIER_DE_SECOURS
-	if Auberge.est_auberge(type_batiment):
+	if Auberge.est_auberge(type_batiment) or Grimoire.est_scriptorium(type_batiment):
 		return type_batiment
 	var k: int = ATELIERS.find(str(GameDB.buildings[type_batiment]["id"]))
 	if k > 0 and p.joueur <= 0 and _rang(S, p) % 2 == 1:
@@ -304,7 +420,7 @@ static func matiere_voulue(S: GameSimulation, p: VendettaCharacter, type_batimen
 				mini_part = part
 				manque = m[0]
 		return manque
-	if (S.duree_partie / 600 + p.id) % 3 != 0:
+	if (S.duree_partie / 600 + p.id) % 3 != 0 and not Grimoire.est_ecole(type_batiment):
 		return -1
 	var o: int = objet_vise(S, p, type_batiment)
 	if o >= 0:
@@ -477,10 +593,7 @@ static func teindre(tex: Texture2D, objet: int) -> Texture2D:
 	var cle: Array = [tex, alliage]
 	if not _images.has(cle):
 		var t: Array = TEINTES[alliage]
-		var img: Image = tex.get_image()
-		if img.is_compressed():
-			img.decompress()
-		img.convert(Image.FORMAT_RGBA8)
+		var img: Image = Epiques.image_nette(tex, AppearanceComposer.FINESSE)
 		for y in range(img.get_height()):
 			for x in range(img.get_width()):
 				var c: Color = img.get_pixel(x, y)
@@ -488,5 +601,6 @@ static func teindre(tex: Texture2D, objet: int) -> Texture2D:
 					var l: float = sqrt(c.get_luminance())
 					var v: Color = (t[0] as Color).lerp(t[1], l * 2.0) if l < 0.5 else (t[1] as Color).lerp(t[2], l * 2.0 - 1.0)
 					img.set_pixel(x, y, Color(c.lerp(v, 0.8), c.a))
+		img.resize(img.get_width() * AppearanceComposer.FINESSE, img.get_height() * AppearanceComposer.FINESSE, Image.INTERPOLATE_NEAREST)
 		_images[cle] = ImageTexture.create_from_image(img)
 	return _images[cle]

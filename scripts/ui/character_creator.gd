@@ -88,10 +88,10 @@ func _p(cle: String, defaut: String = "") -> String:
 
 func _image() -> TextureRect:
 	var t := TextureRect.new()
-	t.custom_minimum_size = Vector2(144, 256)   # a 72x128 sheet at twice its size
+	t.custom_minimum_size = Vector2(144, 256)   # a sheet of 96x160, enlarged
 	t.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	t.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-	t.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	t.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
 	return t
 
 
@@ -166,17 +166,13 @@ func actualiser_apercu() -> void:
 		var t: Texture2D = _texture(i, _choisi(i))
 		if t == null:
 			continue
-		var img: Image = t.get_image()
-		if img == null:
-			continue
-		img = img.duplicate()
-		if img.is_compressed():
-			img.decompress()
-		img.convert(Image.FORMAT_RGBA8)
+		var img: Image = Epiques.image_nette(t)
 		if fond == null:
 			fond = Image.create(img.get_width(), img.get_height(), false, Image.FORMAT_RGBA8)
 			fond.fill(Color.BLACK)
 		fond.blend_rect(img, Rect2i(Vector2i.ZERO, img.get_size()), Vector2i.ZERO)
+	if fond != null:
+		fond.generate_mipmaps()
 	_apercu.texture = ImageTexture.create_from_image(fond) if fond != null else null
 
 

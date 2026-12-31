@@ -480,10 +480,23 @@ static func objet_de_butin(niveau: int) -> int:
 	return -1 if choix.is_empty() else choix[mini(int(VB.rnd() * choix.size()), choix.size() - 1)]
 
 
-## A boss is drawn much larger than the box it fights with: pointing anywhere
-## at its image must find it
-static func touche_chef(S: GameSimulation, q: VendettaCharacter, x: int, y: int, l: int, h: int) -> bool:
-	if q.fief_id < 0 or q.fief_id >= S.fiefs.size() or S.fiefs[q.fief_id].repaire_chef != q.id:
+## Creatures are drawn much larger than the box they fight with: pointing at the
+## image must find them too
+static func touche_image(S: GameSimulation, q: VendettaCharacter, x: int, y: int, l: int, h: int) -> bool:
+	if l > 1 or h > 1 or q.is_projectile:   # a house looking for its place
 		return false
-	var t: float = RepairesMZ.TAILLE_CHEF
-	return Rect2(q.x + q.width * 0.5 - t * 0.5, q.y + q.height - t, t, t).intersects(Rect2(x, y, maxi(l, 1), maxi(h, 1)))
+	var f: Fief = RepairesMZ.fief_de(S, q)
+	var image: String = RepairesMZ.image(f, q) if f != null else ""
+	if image == "":
+		image = GrimoireRendu.image(q)
+	if image == "":
+		image = FauneRendu.image(S, q)
+		if image.ends_with("Caravane"):
+			return FauneRendu.cadre_convoi(q, Vector2(q.x, q.y)).has_point(Vector2(x, y))
+	if image == "":
+		var r: Dictionary = VB.race(q.race_idx)
+		if int(r.get("appearance_categories", 0)) > 0 or q.race_sprite_file == "":
+			return false
+		image = "Persos/%s/%s" % [str(r.get("appearance_path_f" if q.female else "appearance_path_m", "")).replace("\\", "/"), q.race_sprite_file]
+	var t: Vector2 = AppearanceComposer.taille_image(image) * Vector2(0.7, 0.85)   # without the empty edges
+	return Rect2(q.x + q.width * 0.5 - t.x * 0.5, q.y + q.height - t.y, t.x, t.y).intersects(Rect2(x, y, maxi(l, 1), maxi(h, 1)))

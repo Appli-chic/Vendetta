@@ -42,6 +42,7 @@ func _run_all() -> void:
 	_test_peche()
 	_test_alliages()
 	_test_sorts()
+	_test_grimoire()
 	_test_epiques()
 	_test_interface_joueur()
 	_test_messages_et_scripts()
@@ -103,8 +104,55 @@ func _test_gamedb_fr_en() -> void:
 	var comp := AppearanceComposer.new()
 	var b0_ico: Texture2D = comp.get_building_icon(0)
 	var dem_ico: Texture2D = comp.get_demolish_icon()
-	_assert(b0_ico != null and b0_ico.get_width() == 28 and b0_ico.get_height() == 84, "get_building_icon(0) is 28x84")
-	_assert(dem_ico != null and dem_ico.get_width() == 28 and dem_ico.get_height() == 84, "get_demolish_icon() is 28x84")
+	_assert(b0_ico != null and b0_ico.get_width() == 84 and b0_ico.get_height() == 252, "get_building_icon(0) is 84x252")
+	_assert(dem_ico != null and dem_ico.get_width() == 84 and dem_ico.get_height() == 252, "get_demolish_icon() is 84x252")
+	# Every sheet holds 3 steps by 4 directions, FINESSE pixels for one of the drawing
+	var pas_f: int = 3 * AppearanceComposer.FINESSE
+	var rang_f: int = 4 * AppearanceComposer.FINESSE
+	var mauvaises: Array[String] = []
+	for r in GameDB.races:
+		if r.is_empty() or Grimoire.races.values().has(r.get("id", -1)):   # the called spirits draw themselves
+			continue
+		var dossiers: Array = [r.get("appearance_path_m", ""), r.get("appearance_path_f", "")] if int(r.get("appearance_categories", 0)) <= 0 else (r["appearance_dirs_m"] as Array) + (r["appearance_dirs_f"] as Array)
+		for d in dossiers:
+			var dossier: String = str(d).replace("\\", "/")
+			if dossier == "" or dossier.ends_with("Orbes de givre"):   # the orb's other sizes draw themselves
+				continue
+			if int(r.get("appearance_categories", 0)) <= 0:
+				dossier = "Persos/" + dossier.trim_prefix("Persos/")
+			else:
+				dossier = "Apparences/" + dossier.trim_prefix("Apparences/")
+			for f in GameDB.list_appearance_files(dossier):
+				var t: Texture2D = comp.get_tex(dossier + "/" + f)
+				if t == null or t.get_width() % pas_f != 0 or t.get_height() % rang_f != 0:
+					mauvaises.append(dossier + "/" + f)
+	_assert(mauvaises.is_empty(), "Character sheets hold whole frames (%s)" % str(mauvaises.slice(0, 5)))
+	for arme in ["Epee", "Arc long", "Bouclier", "Hallebarde d orichalque"]:
+		var no_arme: int = GameDB.objects.find_custom(func(o: Dictionary) -> bool: return str(o.get("image", "")) == arme)
+		var en_main: Texture2D = comp.feuille_arme(no_arme)
+		_assert(en_main != null and AppearanceComposer.cadre(en_main) == AppearanceComposer.CADRE, "%s is shown in the hand" % arme)
+	# who stands faces us, who walks looks where they go
+	var debout := VendettaCharacter.new()
+	debout.hp = 10.0
+	_assert(comp.regard(debout) == AppearanceComposer.FACE, "Standing: seen from the front")
+	debout.facing = 4
+	debout.moving = true
+	_assert(comp.regard(debout) == 4, "Walking left: seen from the left")
+	# a dagger in each hand, both count; a shield is not a blade
+	var no_objet := func(image: String) -> int: return GameDB.objects.find_custom(func(o: Dictionary) -> bool: return str(o.get("image", "")) == image)
+	var dague: int = no_objet.call("Dague")
+	_assert(AppearanceComposer.est_lame(dague) and not AppearanceComposer.est_lame(no_objet.call("Bouclier")) and not AppearanceComposer.est_lame(no_objet.call("Hache")), "One-handed blades are told from shields and two-handed weapons")
+	var assassin := VendettaCharacter.new()
+	assassin.init(0)
+	assassin.objet_ajouter_inventaire(dague)
+	assassin.objet_ajouter_inventaire(dague)
+	for i in range(assassin.inventory.size()):
+		if assassin._inv_actif(i):
+			assassin.objet_equiper(i)
+	if assassin._inv_actif(0):   # two of them on one place
+		assassin.objet_equiper(0)
+	_assert(assassin.equipped[0] == dague and assassin.equipped[1] == dague, "A dagger in each hand (%s)" % str(assassin.equipped.slice(0, 2)))
+	_assert(comp.feuille_arme(GameDB.objects.find_custom(func(o: Dictionary) -> bool: return str(o.get("image", "")) == "Casque")) == null, "A helmet is not held")
 	_assert(GameDB.world_sizes.size() == 8, "world_sizes == 8 (got %d)" % GameDB.world_sizes.size())
 	_assert(GameDB.default_terrain_idx == 1, "default_terrain_idx == 1 (Plaines)")
 	_assert(int(GameDB.world_presets[0].get("road_terrain", -1)) == 0, "Classique road_terrain == 0")
@@ -287,8 +335,8 @@ func _test_scenarios_and_campaigns() -> void:
 	var comp := AppearanceComposer.new()
 	var b0_ico: Texture2D = comp.get_building_icon(0)
 	var dem_ico: Texture2D = comp.get_demolish_icon()
-	_assert(b0_ico != null and b0_ico.get_width() == 28 and b0_ico.get_height() == 84, "get_building_icon(0) is 28x84")
-	_assert(dem_ico != null and dem_ico.get_width() == 28 and dem_ico.get_height() == 84, "get_demolish_icon() is 28x84")
+	_assert(b0_ico != null and b0_ico.get_width() == 84 and b0_ico.get_height() == 252, "get_building_icon(0) is 84x252")
+	_assert(dem_ico != null and dem_ico.get_width() == 84 and dem_ico.get_height() == 252, "get_demolish_icon() is 84x252")
 	_assert(GameDB.world_sizes.size() == 8, "world_sizes == 8 (got %d)" % GameDB.world_sizes.size())
 	_assert(GameDB.default_terrain_idx == 1, "default_terrain_idx == 1 (Plaines)")
 	_assert(int(GameDB.world_presets[0].get("road_terrain", -1)) == 0, "Classique road_terrain == 0")
@@ -2312,6 +2360,220 @@ func _verifier_mer(sim: GameSimulation) -> void:
 	_assert(TerrainMZ._miroir(Rect2(10, 0, 4, 4)).position.x == 10.0, "A mirrored drawing stays in place")
 
 
+func _test_grimoire() -> void:
+	print("[5a12] The spells of the four schools...")
+	var vb_avant = VB.sim
+	var avant: Dictionary = {}
+	for k in ["world_width", "world_height", "resource_count", "use_premade_map", "repaires", "fief_configs", "starting_age"]:
+		avant[k] = GameConfig.get(k)
+	GameConfig.use_premade_map = false
+	GameConfig.world_width = 60
+	GameConfig.world_height = 60
+	GameConfig.resource_count = 40
+	GameConfig.repaires = 0
+	GameConfig.starting_age = 4
+	var royaumes: Array[Dictionary] = [{"people_idx": 0, "team_id": 1, "citizens": 6, "name": "A"}, {"people_idx": 0, "team_id": 2, "citizens": 14, "name": "B"}]
+	GameConfig.fief_configs = royaumes
+	var sim := GameSimulation.new()
+	sim.setup_custom_world(GameConfig)
+	VB.sim = sim
+	sim.speed_hz = 10
+	# the chain: vellum from the scriptorium, spells from the schools
+	var sorts: Array = range(Alliages.premier, GameDB.objects.size()).filter(func(o: int) -> bool: return GameDB.objects[o].has("magie"))
+	_assert(sorts.size() == 20, "Twenty spells")
+	var faits: Array = []
+	for id: String in Grimoire.ECOLES:
+		var b: Dictionary = GameDB.buildings[int(GameDB.building_id_map[id])]
+		faits.append_array(b["crafted_objects"])
+		_assert(Alliages.a_part(int(GameDB.building_id_map[id])) and not Alliages.est_atelier(int(GameDB.building_id_map[id])), "%s: a school" % id)
+	for o: int in sorts:
+		var od: Dictionary = GameDB.objects[o]
+		_assert(faits.count(o) == 1 and int((od["price_resources"] as Dictionary).get(Grimoire.VELIN, 0)) > 0, "%s: made in one school, of vellum" % od["name"])
+		_assert(float(od["cost_magic"]) > 0.0 and int(od["cooldown"]) > 0 and Grimoire.fiche(od).size() > 0 or od["magie"]["genre"] == "invocation", "%s: costs magic, has a card" % od["name"])
+	_assert(not faits.any(func(o: int) -> bool: return Grimoire.effets.values().has(o)), "The effects are not goods")
+	var scr: Dictionary = GameDB.buildings[int(GameDB.building_id_map[Grimoire.SCRIPTORIUM])]
+	_assert(int(scr["crafted_resource"]) == Grimoire.VELIN and Alliages.matieres(Grimoire.VELIN).size() == 3 and Alliages.est_materiau(Grimoire.VELIN), "The scriptorium makes the vellum of three things")
+	_assert(not Alliages.matieres(Grimoire.VELIN).any(func(m: Array) -> bool: return (scr["price_resources"] as Dictionary).has(m[0])), "... and is not built with them")
+	for f: String in [Grimoire.IA_COPISTE, Grimoire.IA_ENCHANTEUR]:
+		_assert(GameDB.ai_player_list.has(f), "%s is offered" % f)
+
+	var nous: Array = sim.characters.filter(func(c: VendettaCharacter) -> bool: return c.fief_id == 0)
+	var eux: Array = sim.characters.filter(func(c: VendettaCharacter) -> bool: return c.fief_id == 1)
+	# those on foot first: roots, quakes and flames let who flies go
+	eux = eux.filter(func(c: VendettaCharacter) -> bool: return not c.get_volant()) + eux.filter(func(c: VendettaCharacter) -> bool: return c.get_volant())
+	var a: VendettaCharacter = nous[0]
+	var ami: VendettaCharacter = nous[1]
+	var c0 := Vector2.ZERO
+	for r in sim.resources:   # a treant wants a tree
+		if r.appearance == 1 or r.appearance == 2:
+			c0 = Vector2(r.x + 50, r.y)
+			break
+	var pret := func() -> void:
+		sim.sorts = []
+		sim.corps = []
+		for c: VendettaCharacter in sim.characters:
+			if c.is_summon:
+				if c.is_alive():
+					c.set_vivant(false)
+				continue
+			if not c.is_alive():
+				c.set_vivant(true)
+			c.is_ai = false
+			c.arreter()
+			c.set_visible(false)
+			c.temp_effects.clear()
+			c.entrave_fin = 0
+			c.actualiser_bonus()
+			c.max_hp = ceili(90.0 / c.coef_race_hp)   # citizens may be of a frailer people
+			c.actualiser_bonus()
+			c.hp = 80
+			c.defense = 0
+			c.attack = c.get_max_attaque()
+		for k in range(6):
+			var q: VendettaCharacter = ([a, ami] + eux)[k]
+			q.set_visible(true)
+			q.width = mini(q.width, 32)   # nor giants
+			q.height = mini(q.height, 32)
+			q.in_own_house = false
+			q.in_own_castle = false
+			q.x = int(c0.x) + [0, -30, 60, 72, 84, 96][k]
+			q.y = int(c0.y) + (k % 3) * 18
+			q.dir_x = q.x
+			q.dir_y = q.y
+	var num := func(en: String) -> int:
+		for k in range(Alliages.LISTE.size()):
+			if Alliages.LISTE[k]["en"] == en:
+				return Alliages.premier + k
+		return -1
+	var lance := func(p: VendettaCharacter, en: String) -> bool:
+		var od: Dictionary = GameDB.objects[num.call(en)]
+		if not Sorts.utilisable(sim, p, od):
+			return false
+		Grimoire.lancer(sim, p, num.call(en))
+		return true
+	var passe := func(ticks: int) -> void:
+		for _t in range(ticks):
+			sim.duree_partie += 1
+			Grimoire.actualiser(sim)
+			sim.deplacer_persos()
+	var perdu := func(k: int) -> float: return 80.0 - eux[k].hp
+
+	pret.call()
+	# through the bag: never spent, costs magic
+	var cercle: int = num.call("Healing circle")
+	a.inventory.assign(range(32).map(func(_i: int) -> Dictionary: return {"obj_idx": -1, "qty": 0}))
+	a.objet_ajouter_inventaire(cercle, true)
+	a.magic = a.get_max_magie()
+	var magie: float = a.magic
+	for i in range(a.inventory.size()):
+		if a._inv_actif(i):
+			a.objet_equiper(i)
+			break
+	sim.capacities.gestion_utilisation_speciale()
+	_assert(sim.sorts.size() == 1 and a.objet_nombre_type(cercle) == 1 and is_equal_approx(magie - a.magic, float(GameDB.objects[cercle]["cost_magic"])), "Cast from the bag, kept, paid in magic")
+	passe.call(40)
+	_assert(ami.hp > 80.0, "The circle heals who stands in it")
+	passe.call(80)
+	_assert(sim.sorts.is_empty(), "... then fades")
+	pret.call()
+	_assert(not lance.call(a, "Purification"), "Nobody to purify")
+	ami.entrave_fin = sim.duree_partie + 500
+	_assert(lance.call(a, "Purification") and not Sorts.retenu(sim, ami), "Purification frees")
+	pret.call()
+	lance.call(a, "War banner")
+	passe.call(1)
+	_assert(Grimoire.a_effet(ami, "galvanise"), "The banner strengthens")
+	pret.call()
+	lance.call(a, "Life bond")
+	a.set_vie(a.hp - Grimoire.amortir(sim, a, 20.0))
+	_assert(is_equal_approx(a.hp, 70.0) and is_equal_approx(ami.hp, 70.0), "The bond shares")
+	pret.call()
+	lance.call(a, "Rune shield")
+	_assert(Grimoire.amortir(sim, a, 10.0) == 0.0 and Grimoire.amortir(sim, a, 500.0) > 400.0, "The shield takes so much, no more")
+	passe.call(2)
+	_assert(sim.sorts.is_empty(), "... and breaks")
+	pret.call()
+	lance.call(a, "Mirror")
+	lance.call(eux[0], "Life drain")
+	_assert(a.hp == 80.0 and eux[0].hp < 80.0, "The mirror sends back")
+	pret.call()
+	lance.call(a, "Curse")
+	_assert(Grimoire.maudit(eux[0]), "Cursed")
+	eux[0].hp = 10.0
+	Grimoire._soigner(sim, eux[0], 5.0)
+	_assert(eux[0].hp == 10.0, "... and beyond healing")
+	pret.call()
+	lance.call(a, "Leaping lightning")
+	_assert(range(4).all(func(k: int) -> bool: return perdu.call(k) > 0.0), "The lightning strikes four")
+	pret.call()
+	lance.call(a, "Roots")
+	_assert(perdu.call(0) > 0.0 and Sorts.retenu(sim, eux[0]) and Sorts.retenu(sim, eux[1]), "The roots hold a group")
+	pret.call()
+	lance.call(a, "Wall of flames")
+	passe.call(20)
+	_assert(perdu.call(0) > 0.0 and a.hp == 80.0, "The flames burn enemies only")
+	pret.call()
+	lance.call(a, "Wall of ice")
+	var z: Dictionary = sim.sorts[0]
+	var mur := [Vector2(z["x"], z["y"]), Vector2(z["x2"], z["y2"])]
+	var pied: Vector2 = Sorts._pieds(eux[0])
+	var de := Vector2(eux[0].x, eux[0].y)
+	eux[0].x = a.x   # one big step through
+	eux[0].y = a.y
+	Grimoire.buter(eux[0], de, Grimoire.murs(sim))
+	_assert(Geometry2D.segment_intersects_segment(pied, Sorts._pieds(eux[0]), mur[0], mur[1]) == null, "Nobody walks through the ice")
+	pret.call()
+	lance.call(a, "Earthquake")
+	_assert(perdu.call(0) > 0.0 and Grimoire.a_effet(eux[0], "ebranle") and ami.hp == 80.0, "The earth shakes")
+	pret.call()
+	lance.call(a, "Blizzard")
+	passe.call(35)
+	_assert(perdu.call(0) > 0.0 and Sorts.givre(eux[0]) and Sorts.retenu(sim, eux[0]), "The blizzard freezes")
+	pret.call()
+	lance.call(a, "Black hole")
+	var loin: float = eux[3].x - eux[0].x
+	passe.call(25)
+	_assert(eux[3].x - eux[0].x < loin and perdu.call(3) == 0.0, "The black hole draws in")
+	passe.call(10)
+	_assert(perdu.call(3) > 0.0, "... then bursts")
+	pret.call()
+	a.hp = 20.0
+	lance.call(a, "Life drain")
+	_assert(perdu.call(0) > 0.0 and is_equal_approx(a.hp - 20.0, perdu.call(0)), "The drain gives what it takes")
+	pret.call()
+	_assert(not lance.call(a, "Raise the fallen") and not lance.call(a, "Corpse explosion"), "Nobody has fallen yet")
+	for k in range(4, 7):
+		eux[k].set_visible(true)
+		eux[k].x = eux[0].x
+		eux[k].y = eux[0].y
+		sim.combat.perso_tuer_perso(a, eux[k])
+	_assert(sim.corps.size() == 3 and lance.call(a, "Corpse explosion") and perdu.call(0) > 0.0 and sim.corps.size() == 2, "A body blows up")
+	_assert(lance.call(a, "Raise the fallen") and sim.corps.is_empty(), "The others rise")
+	var appeles := func() -> int: return sim.characters.filter(func(c: VendettaCharacter) -> bool: return c.is_summon and c.master_id == a.id and c.is_alive()).size()
+	_assert(appeles.call() == 2, "... two of them")
+	# saved in the middle, loaded, over at the same time
+	var copie: Dictionary = JSON.parse_string(JSON.stringify({"sorts": sim.sorts}))
+	Grimoire.charger(sim, copie["sorts"])
+	_assert(sim.sorts.size() > 0 and sim.sorts.any(func(s: Dictionary) -> bool: return s["genre"] == "releve" and s["gens"][0] is int), "Saved and loaded")
+	passe.call(610)
+	_assert(appeles.call() == 0, "... for a minute")
+	pret.call()
+	_assert(lance.call(a, "Spectral pack") and appeles.call() == 3 and not lance.call(a, "Spectral pack"), "One pack of three")
+	pret.call()
+	_assert(lance.call(a, "Treant") and appeles.call() == 1, "A treant near a tree")
+	pret.call()
+	_assert(lance.call(a, "Phoenix") and appeles.call() == 1, "A phoenix")
+	for fois in range(2):
+		for c: VendettaCharacter in sim.characters:
+			if c.is_summon and c.is_alive():
+				c.set_vivant(false)
+		passe.call(40)
+		_assert(appeles.call() == 1 - fois, "It rises once from its ashes" if fois == 0 else "... and once only")
+	for k in avant:
+		GameConfig.set(k, avant[k])
+	VB.sim = vb_avant
+
+
 func _test_sorts() -> void:
 	print("[5a11] Frost, tornado and traps...")
 	var vb_avant = VB.sim
@@ -2585,8 +2847,8 @@ func _test_alliages() -> void:
 	for k in range(Alliages.LISTE.size()):
 		var o: Dictionary = GameDB.objects[Alliages.premier + k]
 		var b: Dictionary = GameDB.objects[int(Alliages.LISTE[k]["base"])]
-		if o.has("givre") or o.has("envol") or o.has("sort") or o.has("piege") or o.has("ia"):
-			continue   # of Sorts: see _test_sorts
+		if o.has("givre") or o.has("envol") or o.has("sort") or o.has("piege") or o.has("ia") or o.has("magie") or o.has("marque"):
+			continue   # of Sorts and Grimoire: see _test_sorts, _test_grimoire
 		var force := func(d: Dictionary) -> float:
 			return float(d["bonus_attack"]) + float(d["bonus_defense"]) + float(d["bonus_armor"]) + float(d["bonus_hp"]) + float(d["bonus_magic"])
 		_assert(force.call(o) > force.call(b) and float(o["craft_duration"]) > float(b["craft_duration"]) \
@@ -2755,7 +3017,7 @@ func _test_peche() -> void:
 		and VendettaWindows._constr_res_sous(VendettaWindows._constr_res_rect(Peche.POISSON_FUME).get_center()) == -1, "Build window: a fish filter, none for the smoked fish")
 	_assert(VendettaWindows.batiment_lie_a_ressource(GameDB.buildings[bt], Peche.POISSON), "The fish filter finds the hut")
 	_assert(GameDB.ai_player_list.has("Pecheur.ia"), "The fisherman is among the AIs offered to heroes and villagers")
-	_assert(bt == int(GameDB.building_id_map["RENFORT"]) - 1 and int(GameDB.building_id_map[Phares.PHARE]) == GameDB.buildings.size() - 1 and int(GameDB.building_id_map[Auberge.AUBERGE]) == GameDB.buildings.size() - 3, "The fishing hut comes after the VB buildings, before the alloy workshops; the inn then the two towers are the last")
+	_assert(bt == int(GameDB.building_id_map["RENFORT"]) - 1 and int(GameDB.building_id_map["INVOCATEURS"]) == GameDB.buildings.size() - 1 and int(GameDB.building_id_map[Phares.PHARE]) == GameDB.buildings.size() - 6 and int(GameDB.building_id_map[Auberge.AUBERGE]) == GameDB.buildings.size() - 8, "The fishing hut comes after the VB buildings, before the alloy workshops; the inn, the two towers, the scriptorium and the schools are the last")
 	_assert(int(GameDB.resources[Peche.POISSON]["terrain_res_type"]) == Peche.BANC and bool(GameDB.resources[Peche.POISSON]["harvestable"]), "Fish is caught in the schools")
 	_assert(int(GameDB.buildings[bt]["crafted_resource"]) == Peche.POISSON_FUME and int(GameDB.resources[Peche.POISSON_FUME]["raw_material"]) == Peche.POISSON, "The hut smokes it")
 	var sim := GameSimulation.new()
@@ -3380,6 +3642,43 @@ func _test_interface_joueur() -> void:
 				break
 		_assert(lieu.x >= 0.0, "Found a valid building spot")
 		_assert(int(ij.calculer_curseur(lieu, 12.0, false)[0]) == 2, "Cursor 2 on a valid spot")
+		# who or what stands there does not matter, but the buildings of others do
+		var pose: Vector2i = ij.position_batiment(lieu, 12.0)
+		var passant: VendettaCharacter = null
+		for c: VendettaCharacter in sim.characters:
+			if c.team_id != p.team_id and c.is_alive():
+				passant = c
+				break
+		if passant != null:
+			var ou := Vector2i(passant.x, passant.y)
+			passant.x = pose.x + 10
+			passant.y = pose.y + 10
+			_assert(ij.emplacement_valide(lieu, 12.0), "An enemy or an animal there does not forbid to build")
+			passant.x = ou.x
+			passant.y = ou.y
+		var gis: ResourceNode = sim.resources[0]
+		var gis_ou := Vector2i(gis.x, gis.y)
+		gis.x = pose.x
+		gis.y = pose.y
+		_assert(ij.emplacement_valide(lieu, 12.0) and not sim.ai.batissable(p.id, bt, pose.x, pose.y, true), "Nor does a deposit; the computer keeps off it")
+		gis.x = gis_ou.x
+		gis.y = gis_ou.y
+		for proprio: int in [p.id, (p.id + 1) % sim.houses.size()]:
+			var m_: VendettaBuilding = sim.houses[proprio]
+			var avant_m: Array = [m_.x, m_.y, m_.width, m_.height, m_.hp, m_.built]
+			m_.x = pose.x + 5
+			m_.y = pose.y + 5
+			m_.width = 40
+			m_.height = 40
+			m_.hp = 10.0
+			m_.built = true
+			_assert(m_.is_visible() and ij.emplacement_valide(lieu, 12.0) == (proprio == p.id), "One's own old house gives way, another's does not")
+			m_.x = avant_m[0]
+			m_.y = avant_m[1]
+			m_.width = avant_m[2]
+			m_.height = avant_m[3]
+			m_.hp = avant_m[4]
+			m_.built = avant_m[5]
 		_assert(ij.placer_batiment(lieu, 12.0, false, true) and ij.no_batiment == bt, "Shift keeps the placement cursor")
 		_assert(_cmds(sim, GameSimulation.C_CREER_MAISON_COORDONNEES) == 1, "Cmd_Perso_Creer_Maison queued")
 		ij.placer_batiment(lieu, 12.0, false, false)
@@ -4129,7 +4428,7 @@ func _test_audio_system() -> void:
 func _test_gameplay_fixes() -> void:
 	print("[5c] Testing resource icons...")
 	var comp := AppearanceComposer.new()
-	_assert(GameDB.resources.size() == 34, "26 VB resources, 2 of fish, 5 alloys and the meal defined")
+	_assert(GameDB.resources.size() == 35, "26 VB resources, 2 of fish, 5 alloys, the meal and the vellum defined")
 	for ri in range(GameDB.resources.size()):
 		var rtex: Texture2D = comp.get_resource_icon(ri)
 		_assert(rtex != null and rtex.get_width() == 64 and rtex.get_height() == 64, "Resource %d icon resolved as 64x64" % ri)
@@ -4420,6 +4719,15 @@ func _test_menu_principal() -> void:
 	if iz >= 0:
 		pr.cliquer_perso(iz)
 		var nc: int = int(VB.race(pr.perso.race_idx).get("appearance_categories", 0))
+		if nc > 0:   # the layers, chosen on the hero's sheet
+			pr.changer_couche(-1, 0)
+			m._setup_panel.refresh_all()
+			var avant: Array = pr.perso.appearance_files.duplicate()
+			_assert(avant.size() == nc and not avant.has("") and m._setup_panel._boite_couches.visible and m._setup_panel._grille_couches.get_child_count() == nc, "Personnalisée shows one choice per layer")
+			pr.changer_couche(0, 1)
+			_assert(pr.perso.appearance_files[0] != avant[0] and pr.perso.appearance_files.slice(1) == avant.slice(1), "The arrow changes that layer only")
+			pr.changer_couche(0, -1)
+			_assert(Array(pr.perso.appearance_files) == avant, "And back")
 		m._open_char_creator()
 		var fa: CharacterCreator = m._char_creator
 		_assert(fa.visible and not m._setup_panel.visible and fa._listes.size() == nc, "FrmApparence hides FrmParam and shows one list per appearance category")
@@ -6019,6 +6327,24 @@ func _test_scenes_instantiation() -> void:
 		var lay_flip: Dictionary = vhud._tooltip_layout(tt_font, "Attaquer ses alliés (H)", flip_origin)
 		var r_flip: Rect2 = lay_flip["rect"]
 		_assert(r_flip.position.x >= 4.0 and r_flip.position.y >= 4.0 and r_flip.end.x <= vhud._vp_w() - 4.0 and r_flip.end.y <= vhud._vp_h() - 4.0 and r_flip.end.x < flip_origin.x - 24.0 and r_flip.end.y < flip_origin.y - 20.0, "Tooltip flips left and above cursor near viewport edge")
+		# Long lines go on below: no tooltip wider than its limit, taller than the smallest view
+		var tt_p: VendettaCharacter = gw_inst.sim.get_player()
+		var tt_mal: Array[String] = []
+		var tt_textes: Dictionary = {}
+		for bi in range(GameDB.buildings.size()):
+			tt_textes[str(GameDB.buildings[bi]["name"])] = vhud.windows.format_build_tooltip(bi, tt_p)
+		for oi in range(GameDB.objects.size()):
+			tt_textes[str(GameDB.objects[oi]["name"])] = vhud.windows.format_object_tooltip(oi, tt_p, true)
+			tt_textes["+" + str(GameDB.objects[oi]["name"])] = vhud.windows.info_bulle_fabriquer(oi, tt_p)
+		for nom_tt: String in tt_textes:
+			var lay_tt: Dictionary = vhud._tooltip_layout(tt_font, tt_textes[nom_tt], Vector2(120.0, 120.0))
+			if not lay_tt.is_empty() and ((lay_tt["rect"] as Rect2).size.x > VendettaHUD.BULLE_MAX + 22.0 or (lay_tt["rect"] as Rect2).size.y > 664.0):
+				tt_mal.append("%s %s" % [nom_tt, (lay_tt["rect"] as Rect2).size])
+		_assert(tt_mal.is_empty(), "Every tooltip fits (%s)" % ", ".join(tt_mal))
+		for b_tt: Dictionary in GameDB.buildings:   # the production card has room for four lines
+			if int(b_tt.get("crafted_resource", -1)) >= 0:
+				var n_tt: int = VendettaWindows._wrap_text(tt_font, str(b_tt.get("description", "")), 280.0, 10).size()
+				_assert(n_tt <= 4, "%s: its description fits its window (%d lines)" % [b_tt["name"], n_tt])
 		# Redesigned left Deplacement dock: Hotbar clearance, pull-tab hover, expanded tooltips/clicks, army sub-dock
 		_assert(VendettaHUD._depl_dock_rect(0.0).end.x <= VendettaHUD.HOTBAR_DOCK_RECT.position.x, "Deplacement dock clears Hotbar horizontally when expanded")
 		var dp_p: VendettaCharacter = gw_inst.sim.get_player()

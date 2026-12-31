@@ -782,7 +782,7 @@ static func _metier_voulu(S: GameSimulation, f: Fief) -> String:
 
 
 static func _special(metier: String) -> bool:
-	return metier in [Alliages.IA_MAITRE, Peche.IA_PECHEUR, Chasse.IA_CHASSEUR, Auberge.IA_AUBERGISTE]
+	return metier in [Alliages.IA_MAITRE, Peche.IA_PECHEUR, Chasse.IA_CHASSEUR, Auberge.IA_AUBERGISTE, Grimoire.IA_COPISTE, Grimoire.IA_ENCHANTEUR]
 
 
 static func _fait(metier: String, age: int) -> Array:

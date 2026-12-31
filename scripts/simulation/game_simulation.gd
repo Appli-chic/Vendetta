@@ -285,6 +285,9 @@ var tactique: Dictionary = {}     # Tactique: the fights of the moment, never sa
 var pieges: Array = []
 ## Meteors and stars on their way down (Sorts)
 var chutes: Array = []
+## (not in VB) The spells at work, and the recent dead (Grimoire)
+var sorts: Array = []
+var corps: Array = []
 
 ## The heroes people play in this network game (character indexes, the host's
 ## too), kept by the host; empty in a solo game
@@ -1027,6 +1030,8 @@ func step_tick() -> void:
 		Sorts.actualiser_pieges(self)
 	if not chutes.is_empty():
 		Sorts.actualiser_chutes(self)
+	if not sorts.is_empty():
+		Grimoire.actualiser(self)
 	temp_vitesse += 1
 	if temp_vitesse >= 10:
 		temp_vitesse = 0
@@ -1237,6 +1242,7 @@ func deplacer_persos() -> void:
 	world.preparer_vitesses()
 	type_pecherie = int(GameDB.building_id_map.get(Peche.PECHERIE, -2))
 	var n: int = characters.size()
+	var murs: Array = Grimoire.murs(self) if not sorts.is_empty() else []
 	for i in range(n):
 		var p: VendettaCharacter = characters[i]
 		no_commentaire = -1
@@ -1254,8 +1260,11 @@ func deplacer_persos() -> void:
 		var mh: VendettaBuilding = houses[k] if k >= 0 and k < houses.size() else null
 		k = p.target_castle_id
 		var ch: VendettaBuilding = castles[k] if k >= 0 and k < castles.size() else null
+		var de := Vector2(p.x, p.y)
 		p.deplacement1(pc, mh, ch)
 		p.deplacement2(pc, mh, ch)
+		if not murs.is_empty():
+			Grimoire.buter(p, de, murs)
 		if not p.moving:
 			p.travailler(_at(resources, p.target_resource_id), mh, ch, _at(fiefs, p.fief_id))
 		if no_commentaire >= 0:
@@ -1818,6 +1827,8 @@ func reset_empty() -> void:
 	evenement = {}
 	pieges = []
 	chutes = []
+	sorts = []
+	corps = []
 	Alliages.synchroniser(self)
 	_derniere_erreur_script = ""
 	interfaces.clear()
@@ -2135,6 +2146,7 @@ func _commencer_fin(cfg, monde_ou_bataille: bool, bataille: bool) -> void:
 		Alliages.recruter(self)
 		Chasse.recruter(self)
 		Auberge.recruter(self)
+		Grimoire.recruter(self)
 	_charger_heros(cfg)
 	for i in range(nombre_joueurs):
 		characters[nopersos[i]].is_ai = false
@@ -2492,6 +2504,7 @@ func to_save_dict() -> Dictionary:
 		"evenement": evenement.duplicate(true),
 		"pieges": pieges.duplicate(true),
 		"chutes": chutes.duplicate(true),
+		"sorts": sorts.duplicate(true),
 		"brouillards": Brouillard.sauver(self),
 	}
 
@@ -2537,6 +2550,7 @@ func from_save_dict(d: Dictionary, heros_local: bool = true) -> bool:
 	heros_distants.assign(d.get("heros_distants", []))
 	EvenementsMonde.charger(self, d.get("evenement", {}))
 	Sorts.charger(self, d.get("pieges", []), d.get("chutes", []))
+	Grimoire.charger(self, d.get("sorts", []))
 	if int(evenement.get("peche", 1)) == 0:
 		Peche.placer(self)   # a world saved before there were fish
 		evenement["peche"] = 1

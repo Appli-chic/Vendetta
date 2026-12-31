@@ -94,10 +94,10 @@ const CONSTR_SCROLL_DOWN_RECT := Rect2(294.0, 303.0 + CONSTR_DY, 12.0, 16.0)
 const CONSTR_DEMOLISH_RECT := Rect2(12.0, 330.0 + CONSTR_DY, 152.0, 26.0)
 const CONSTR_SEARCH_RECT := Rect2(10.0, 43.0, 300.0, 22.0)
 const CONSTR_SEARCH_CLEAR_RECT := Rect2(290.0, 46.0, 16.0, 16.0)
-const CONSTR_RES_COLS: int = 16
+const CONSTR_RES_COLS: int = 17
 const CONSTR_RES_CADRE := Rect2(10.0, 99.0, 300.0, 50.0)
-const CONSTR_RES_CELL: float = 17.8
-const CONSTR_RES_STEP := Vector2(18.4, 21.0)
+const CONSTR_RES_CELL: float = 16.8
+const CONSTR_RES_STEP := Vector2(17.3, 21.0)
 const CONSTR_RES_ICONE: float = 15.0
 const CONSTR_SEARCH_MAX: int = 32
 
@@ -1893,6 +1893,12 @@ func format_object_tooltip(obj_idx: int, p: VendettaCharacter, en_sac: bool = fa
 	if float(o.get("gain_energy", 0.0)) > 0.0: lines.append("Gain Énergie : +%s" % nombre(float(o["gain_energy"])))
 	if float(o.get("gain_magic", 0.0)) > 0.0: lines.append("Gain Magie : +%s" % nombre(float(o["gain_magic"])))
 	if float(o.get("gain_morale", 0.0)) > 0.0: lines.append("Gain Moral : +%s" % nombre(float(o["gain_morale"])))
+	if o.has("magie") or o.has("sort"):
+		lines.append("%s : %s   %s : %d s" % ["Magic cost" if GameDB.lang_idx == 1 else "Coût en magie", nombre(float(o.get("cost_magic", 0.0))),
+			"Recharge", int(o.get("cooldown", 0))])
+		var chiffres: Array = Grimoire.fiche(o).map(func(c: Array) -> String: return "%s : %s" % c)
+		for k in range(0, chiffres.size(), 2):
+			lines.append("   ".join(chiffres.slice(k, k + 2)))
 	if p != null:
 		lines.append("%s : %d" % [GameDB.tr_ui("EtiquettePrix", "Prix"), int(o.get("sell_price", 10))])
 	var desc: String = str(o.get("description", "")).strip_edges()
@@ -2446,8 +2452,13 @@ func _draw_icone_prime(canvas: CanvasItem, b: Dictionary, r: Rect2) -> void:
 	_boite(canvas, r, Color(0.04, 0.05, 0.08, 0.92), Color(ThemeFactory.COL_GOLD_DIM, 0.65), 4)
 	if b["g"] == Primes.LIVRER:
 		_draw_inv_item_icon(canvas, composer.get_resource_icon(b["c"]), r.grow(-5.0))
-	elif Primes.CHASSES.has(b["g"]) and FauneRendu.feuille() != null:
-		canvas.draw_texture_rect_region(FauneRendu.feuille(), r.grow(-2.0), Rect2((int(b["c"]) * 3 + 1) * 48.0, 48.0, 48.0, 48.0))
+	elif Primes.CHASSES.has(b["g"]):
+		var bete: Texture2D = composer.get_tex("Persos/Monstres/" + FauneRendu.IMAGES[int(b["c"])])
+		if bete != null:   # standing, in profile, as large as it fits
+			var t := Vector2(bete.get_width() / 3.0, bete.get_height() / 4.0)
+			var place: Rect2 = r.grow(-3.0)
+			var l: Vector2 = t * minf(place.size.x / t.x, place.size.y / t.y)
+			canvas.draw_texture_rect_region(bete, Rect2(place.get_center() - l * 0.5, l), Rect2(t.x, t.y, t.x, t.y))
 	else:   # crossed swords
 		_draw_inv_item_icon(canvas, composer.get_item_icon(13), r.grow(-5.0))
 
@@ -3701,7 +3712,7 @@ func _constructions_list(p: VendettaCharacter) -> Array[int]:
 	for bi in GameDB.buildings_sorted:
 		if bi < 0 or bi >= GameDB.buildings.size():
 			continue
-		if (Peche.est_pecherie(bi) and not Peche.il_y_en_a(sim)) or (Alliages.est_atelier(bi) and not Alliages.actifs) or (Chasse.est_cabane(bi) and not Chasse.possible(sim)) or (Phares.est(bi) and not Phares.possible(sim, bi)):
+		if (Peche.est_pecherie(bi) and not Peche.il_y_en_a(sim)) or (Alliages.a_part(bi) and not Alliages.actifs) or (Chasse.est_cabane(bi) and not Chasse.possible(sim)) or (Phares.est(bi) and not Phares.possible(sim, bi)):
 			continue
 		var bd: Dictionary = GameDB.buildings[bi]
 		match constructions_filter:
@@ -3902,10 +3913,11 @@ static func _draw_cropped_build_icon(canvas: CanvasItem, tex: Texture2D, dst: Re
 		return
 	var tw: float = tex.get_width()
 	var th: float = tex.get_height()
-	if tw >= 28.0 and th >= 56.0:
-		canvas.draw_texture_rect_region(tex, dst, Rect2(3.0, 31.0, 22.0, 22.0), mod)
-	elif tw >= 28.0 and th >= 28.0:
-		canvas.draw_texture_rect_region(tex, dst, Rect2(3.0, 3.0, 22.0, 22.0), mod)
+	var bord: float = tw * 3.0 / 28.0   # without its frame
+	if th >= tw * 2.0:
+		canvas.draw_texture_rect_region(tex, dst, Rect2(bord, tw + bord, tw - 2.0 * bord, tw - 2.0 * bord), mod)
+	elif th >= tw:
+		canvas.draw_texture_rect_region(tex, dst, Rect2(bord, bord, tw - 2.0 * bord, tw - 2.0 * bord), mod)
 	else:
 		canvas.draw_texture_rect(tex, dst, false, mod)
 
@@ -4122,6 +4134,15 @@ func _draw_win_objectives(canvas: CanvasItem, font: Font, wp: Vector2) -> void:
 		canvas.draw_string(font, wp + Vector2(32.0, y + 12.0), sim.objectives[i - 1], HORIZONTAL_ALIGNMENT_LEFT, 260, 11, COL_INK)
 		if i < n:
 			canvas.draw_line(wp + Vector2(32.0, y + 8.0), wp + Vector2(32.0 + 260.0, y + 8.0), Color.BLACK, 1.0)
+
+
+## A button of Boutons/Construire (its states are squares, one under the other)
+static func _draw_build_button(canvas: CanvasItem, tex: Texture2D, pos: Vector2, row: int) -> void:
+	if tex == null:
+		return
+	var cote: float = tex.get_width()
+	var r: int = clampi(row, 0, maxi(1, int(tex.get_height() / cote)) - 1)
+	canvas.draw_texture_rect_region(tex, Rect2(pos, Vector2(28.0, 28.0)), Rect2(0.0, r * cote, cote, cote))
 
 
 static func _draw_sprite(canvas: CanvasItem, tex: Texture2D, pos: Vector2, col: int, row: int, w: int, h: int, alpha: float = 1.0) -> void:

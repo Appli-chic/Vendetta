@@ -103,13 +103,13 @@ const TOUR_RONDE := Rect2i(384, 288, 96, 240)
 const COLONNE := Rect2i(96, 0, 48, 96)
 # Nature (character frames, 48x48): the dog
 const CHIEN_GAUCHE := Rect2i(480, 48, 48, 48)
-# Belier (the game's, 24x32 frames)
-const MOUTON_GAUCHE := Rect2i(24, 32, 24, 32)
-const MOUTON_FACE := Rect2i(24, 64, 24, 32)
-const MOUTON_DROITE := Rect2i(24, 96, 24, 32)
+# Belier (the game's, 48x64 frames)
+const MOUTON_GAUCHE: int = 1
+const MOUTON_FACE: int = 2
+const MOUTON_DROITE: int = 3
 # Vache (the game's, same layout)
-const VACHE_GAUCHE := Rect2i(24, 32, 24, 32)
-const VACHE_FACE := Rect2i(24, 64, 24, 32)
+const VACHE_GAUCHE: int = 1
+const VACHE_FACE: int = 2
 
 # Objects: [sheet, region]. Inside_B (IB) / Inside_C (IC) furniture and
 # trade goods, Outside_C (C) palace pieces, Nature (N) animals.
@@ -310,10 +310,10 @@ const OR := Color(0.98, 0.8, 0.25)
 # Outside_A4: a rocky cliff (top autotile, face)
 const FALAISE_HAUT := Vector2i(576, 480)
 const FALAISE_MUR := Vector2i(576, 624)
-# Cheval (the game's, 24x32 frames)
-const CHEVAL_DROITE := Rect2i(24, 32, 24, 32)
-const CHEVAL_FACE := Rect2i(24, 64, 24, 32)
-const CHEVAL_GAUCHE := Rect2i(24, 96, 24, 32)
+# Cheval (the game's, 48x64 frames)
+const CHEVAL_DROITE: int = 1
+const CHEVAL_FACE: int = 2
+const CHEVAL_GAUCHE: int = 3
 
 ## Buildings with an MZ design (image name): a drawing function of their
 ## own, or a shop described by data (see _boutique). A shop's "meubles" are
@@ -368,6 +368,34 @@ const DESSINS: Dictionary = {
 			[IC_SABLIER, Vector2i(110, 6)], [IC_LIVRE_OUVERT, Vector2i(120, 112)], [IC_CAISSE_POTIONS, Vector2i(6, 112)],
 			[IC_BOULE_CRISTAL, Vector2i(166, 108)]],
 		"chantier": [IB_CAISSES], "stock": [IC_POTION_VIOLETTE, IC_BOULE_CRISTAL], "decor": [IB_JARRE]},
+	"Scriptorium": {"taille": Vector2i(192, 192), "mur": MUR_LATTES, "toit": TOIT_ARDOISE, "sol": SOL_LATTES,
+		"icone": ICONE_ROULEAU, "fenetre_d": FENETRE_ARC,
+		"meubles": [[IB_BIBLIO, Vector2i(0, -20)], [IC_ROULEAUX, Vector2i(48, 4)], [IB_ETAGERE_POTIONS, Vector2i(96, -20)],
+			[IB_TABLE_LONGUE, Vector2i(24, 62)], [IC_PARCHEMIN, Vector2i(26, 50)], [IC_PLUME, Vector2i(66, 50)],
+			[IC_CAISSE_ROULEAUX, Vector2i(2, 112)], [IC_TISSU, Vector2i(96, 114)]],
+		"chantier": [IB_PLANCHES], "stock": [IC_CAISSE_ROULEAUX, IC_ROULEAUX], "decor": [IB_JARRE]},
+	"Sanctuaire": {"taille": Vector2i(264, 192), "mur": MUR_PIERRE_BLANCHE, "toit": TOIT_OR, "sol": SOL_DAMIER,
+		"icone": ICONE_COEUR, "fenetre_g": B_VITRAIL, "fenetre_d": B_VITRAIL, "porte": PORTE_ARC,
+		"meubles": [[IC_STATUE_DAME, Vector2i(0, -20)], [IC_AUTEL, Vector2i(40, 0)], [IC_STATUE_ANGE_OR, Vector2i(168, -20)],
+			[IC_GRIMOIRE, Vector2i(88, 62)], [IB_BANC, Vector2i(40, 112)], [IB_BANC, Vector2i(120, 112)], [IC_POTION_VERTE, Vector2i(6, 100)]],
+		"chantier": [IB_BRIQUES], "stock": [C_STATUE_PRIERE, IC_CAISSE_POTIONS], "decor": [C_STATUE_PRIERE]},
+	"Academie elementaire": {"taille": Vector2i(264, 192), "mur": MUR_PIERRE_MAUVE, "toit": TOIT_GLACE, "sol": SOL_DALLES,
+		"icone": ICONE_CRISTAL, "fenetre_g": FENETRE_ARC, "fenetre_d": FENETRE_ARC, "porte": PORTE_ARC,
+		"meubles": [[IB_BIBLIO_LARGE, Vector2i(0, -20)], [IB_POELE, Vector2i(104, -20)], [IC_STATUE_MAGE, Vector2i(168, -20)],
+			[IC_BOULE_CRISTAL, Vector2i(60, 64)], [IC_LIVRE_OUVERT, Vector2i(110, 70)], [IC_POTION_BLEUE, Vector2i(10, 100)], [IC_POTION_ROUGE, Vector2i(160, 100)]],
+		"chantier": [IB_BRIQUES], "stock": [C_STATUE_MAGE, IC_LIVRES], "decor": [C_STATUE_MAGE]},
+	"Ossuaire": {"taille": Vector2i(192, 216), "mur": MUR_PIERRE_SOMBRE, "toit": TOIT_GRIS, "sol": SOL_PAVE,
+		"porte": PORTE_ARC, "sans_fenetres": true,
+		"meubles": [[IB_MIROIR_CRANE, Vector2i(0, -20)], [IC_STELE, Vector2i(50, 4)], [IC_STATUE_SOMBRE, Vector2i(96, -20)],
+			[IC_PENTACLE, Vector2i(48, 66)], [C_SQUELETTE, Vector2i(2, 118)], [C_CRANE, Vector2i(96, 118)]],
+		"exterieur": [[C_CRANE, Vector2i(6, 158)], [C_CRANE, Vector2i(92, 158)]],
+		"chantier": [IB_BRIQUES], "stock": [C_STATUE_DEMONE, C_SQUELETTE], "decor": [C_STATUE_DEMONE]},
+	"Cercle des invocateurs": {"taille": Vector2i(264, 192), "mur": MUR_MOUSSE, "toit": TOIT_VERT, "sol": SOL_DALLES,
+		"porte": PORTE_ARC, "fenetre_g": FENETRE_PETITE, "fenetre_d": FENETRE_PETITE, "icone": ICONE_OEUF,
+		"meubles": [[IC_OBELISQUE, Vector2i(0, -20)], [IC_STATUE_DRAGON, Vector2i(60, -20)], [IC_OBELISQUE, Vector2i(168, -20)],
+			[IC_PENTACLE, Vector2i(84, 78)], [IC_GRIMOIRE, Vector2i(20, 88)], [IC_CAISSE_ROULEAUX, Vector2i(150, 104)]],
+		"exterieur": [[C_ROCHERS, Vector2i(2, 146)]],
+		"chantier": [IB_BRIQUES], "stock": [IC_OBELISQUE, IC_PENTACLE], "decor": [IC_OBELISQUE]},
 	"Pecherie": {"taille": Vector2i(192, 192), "mur": MUR_RONDINS, "toit": TOIT_ARDOISE, "sol": SOL_PLANCHES,
 		"icone": ICONE_POISSON, "fenetre_d": FENETRE_PETITE,
 		"meubles": [[IB_BAQUET_EAU, Vector2i(0, 4)], [IB_POELE, Vector2i(48, -20)], [CAISSE_POISSONS, Vector2i(96, 6)],
@@ -1137,9 +1165,9 @@ static func _elevage(e: int, n: int) -> Image:
 		_tuile(c, PORTE_BOIS, Vector2i(5 * Q + 12, 4 * T - 50))
 		# one drinking at the trough as soon as it is finished, a second
 		# facing out when there are some to sell
-		_tuile(c, VACHE_GAUCHE, Vector2i(30, 44), Color.WHITE, "Vache", 3)
+		_bete(c, VACHE_GAUCHE, Vector2i(30, 44), "Vache")
 		if e > fini:
-			_tuile(c, VACHE_FACE, Vector2i(60, 84), Color.WHITE, "Vache", 3)
+			_bete(c, VACHE_FACE, Vector2i(60, 84), "Vache")
 	_enclos(c, Vector2i(0, T), Vector2i(3, 3), _parmi(t, 0.0, 1.0, 8))
 	return c
 
@@ -1165,7 +1193,7 @@ static func _bergerie(e: int, n: int) -> Image:
 		if e > fini:
 			moutons += [[MOUTON_GAUCHE, Vector2i(198, 34)], [MOUTON_DROITE, Vector2i(124, 120)]]
 		for m in moutons:
-			_tuile(c, m[0], m[1], Color.WHITE, "Belier", 3)
+			_bete(c, m[0], m[1], "Belier")
 		_tuile(c, CHIEN_GAUCHE, Vector2i(164, 204), Color.WHITE, "Nature")
 	_enclos(c, Vector2i(2 * T, 0), Vector2i(4, 6), _parmi(t, 0.0, 1.0, 16))
 	return c
@@ -1257,9 +1285,9 @@ static func _ecurie(e: int, n: int) -> Image:
 	# (a horse fills about x 6..66, y 24..90 of its 72x96 frame): one once
 	# it is finished, a second when there are some to sell
 	if e >= fini:
-		_tuile(c, CHEVAL_GAUCHE, Vector2i(3 * T + 18, 0), Color.WHITE, "Cheval", 3)
+		_bete(c, CHEVAL_GAUCHE, Vector2i(3 * T + 18, 0), "Cheval")
 	if e > fini:
-		_tuile(c, CHEVAL_FACE, Vector2i(4 * T + 12, 40), Color.WHITE, "Cheval", 3)
+		_bete(c, CHEVAL_FACE, Vector2i(4 * T + 12, 40), "Cheval")
 	if t >= 0.3:
 		_tuile(c, SEAU_EAU, Vector2i(3 * T + 22, 3 * T - 26))
 	if e >= fini:
@@ -1463,9 +1491,18 @@ static func _nid(e: int, n: int) -> Image:
 	return c
 
 
-static func _tuile(c: Image, src: Rect2i, pos: Vector2i, teinte: Color = Color.WHITE, feuille: String = "Outside_B", echelle: int = 1) -> void:
+## An animal of the game standing in the frame of 72 x 96 at `pos`; `rang`: row of its sheet
+static func _bete(c: Image, rang: int, pos: Vector2i, feuille: String) -> void:
 	var f: Image = _feuilles[feuille]
-	if teinte == Color.WHITE and echelle == 1:
+	var t := Vector2i(f.get_width() / 3, f.get_height() / 4)
+	var m: Image = f.get_region(Rect2i(t.x, rang * t.y, t.x, t.y))
+	m.resize(roundi(t.x * 1.3 / AppearanceComposer.FINESSE), roundi(t.y * 1.3 / AppearanceComposer.FINESSE), Image.INTERPOLATE_BILINEAR)
+	c.blend_rect(m, Rect2i(Vector2i.ZERO, m.get_size()), pos + Vector2i(36 - m.get_width() / 2, 92 - m.get_height()))
+
+
+static func _tuile(c: Image, src: Rect2i, pos: Vector2i, teinte: Color = Color.WHITE, feuille: String = "Outside_B", echelle: float = 1.0) -> void:
+	var f: Image = _feuilles[feuille]
+	if teinte == Color.WHITE and echelle == 1.0:
 		c.blend_rect(f, src, pos)
 		return
 	var m: Image = f.get_region(src)
@@ -1474,8 +1511,8 @@ static func _tuile(c: Image, src: Rect2i, pos: Vector2i, teinte: Color = Color.W
 			for x in range(m.get_width()):
 				var p: Color = m.get_pixel(x, y)
 				m.set_pixel(x, y, Color(p.r * teinte.r, p.g * teinte.g, p.b * teinte.b, p.a))
-	if echelle != 1:   # small game sprites: whole pixels, as the map shows them
-		m.resize(m.get_width() * echelle, m.get_height() * echelle, Image.INTERPOLATE_NEAREST)
+	if echelle != 1.0:   # the game's own animals, smaller than the MZ ones
+		m.resize(roundi(m.get_width() * echelle), roundi(m.get_height() * echelle), Image.INTERPOLATE_BILINEAR)
 	c.blend_rect(m, Rect2i(Vector2i.ZERO, m.get_size()), pos)
 
 

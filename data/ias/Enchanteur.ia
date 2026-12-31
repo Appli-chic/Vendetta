@@ -1,0 +1,34 @@
+#IA officielle. Un villageois qui écrit des sorts dans une des écoles.
+Equiper_0
+
+Age_1
+#Travaille le bois en attendant.
+ChangerMode_1
+Batiment_3
+Travailler
+
+Age_2
+#Un villageois qui écrit des sorts dans une des écoles.
+ChangerMode_1
+Batiment_SANCTUAIRE
+Travailler
+
+Age_3
+#Un villageois qui écrit des sorts dans une des écoles.
+ChangerMode_1
+Batiment_SANCTUAIRE
+Travailler
+
+Age_4
+#Un villageois qui écrit des sorts dans une des écoles.
+ChangerMode_1
+Batiment_SANCTUAIRE
+Travailler
+
+Age_5
+#Un villageois qui écrit des sorts dans une des écoles.
+ChangerMode_1
+Batiment_SANCTUAIRE
+Travailler
+
+#Fin

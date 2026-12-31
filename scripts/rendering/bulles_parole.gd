@@ -127,7 +127,7 @@ func dessiner(hud: VendettaHUD, font: Font, sim: GameSimulation, renderer: World
 	var places: Array[Rect2] = []
 	for b in _bulles:
 		var c: VendettaCharacter = sim.characters[b["id"]]
-		var pointe: Vector2 = renderer.world_to_screen(renderer.position_affichee(c) + Vector2(c.width * 0.5, 0.0)) - Vector2(0.0, 18.0 if sim.est_ami(c) else 3.0)
+		var pointe: Vector2 = renderer.world_to_screen(renderer.position_affichee(c) + Vector2(c.width * 0.5, minf(0.0, c.height + 2.0 - renderer.taille_affichee(c).y))) - Vector2(0.0, 18.0 if sim.est_ami(c) else 3.0)
 		var r := Rect2((pointe - Vector2(b["taille"].x * 0.5, b["taille"].y + 7.0)).round(), b["taille"])
 		if not placer(r, places, b["bavard"]):
 			b["fin"] = minf(b["fin"], t + 0.25)   # no room left: it gives way
@@ -142,7 +142,7 @@ func _nommer_amis(hud: VendettaHUD, font: Font, sim: GameSimulation, renderer: W
 		var c: VendettaCharacter = sim.characters[i] if i < sim.characters.size() else null
 		if c == null or not sim.est_ami(c) or not c.is_visible() or not vue.has_point(Vector2(c.x + c.width * 0.5, c.y)) or not renderer.voit_perso(c):
 			continue
-		var tete: Vector2 = renderer.world_to_screen(renderer.position_affichee(c) + Vector2(c.width * 0.5, 0.0)).round()
+		var tete: Vector2 = renderer.world_to_screen(renderer.position_affichee(c) + Vector2(c.width * 0.5, minf(0.0, c.height + 2.0 - renderer.taille_affichee(c).y))).round()
 		var l: float = font.get_string_size(c.name, HORIZONTAL_ALIGNMENT_LEFT, -1, 11).x
 		hud._boite(Rect2(tete.x - l * 0.5 - 5.0, tete.y - 17.0, l + 10.0, 15.0), Color(0.03, 0.05, 0.04, 0.55), Color.TRANSPARENT, 4)
 		hud._texte_ombre(font, Vector2(tete.x - l * 0.5, tete.y - 5.5), c.name, HORIZONTAL_ALIGNMENT_LEFT, -1.0, 11, WorldRenderer.COL_AMI)

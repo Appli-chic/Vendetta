@@ -41,6 +41,9 @@ const IA_MAGES: Array[String] = ["Magicien.ia", "Magicien offensif.ia", "Pyromag
 const IA_METIERS: Dictionary = {
 	"mage": IA_MAGES,
 	"soin": ["Clerc.ia", "Pretre.ia", "Guerisseur.ia"],
+	"necro": ["Necromancien.ia", "Necromancien offensif.ia"],
+	"tecto": ["Tecto-mage.ia", "Elementaliste offensif.ia"],
+	"invocateur": ["Tecto-mage.ia", "Magicien.ia", "Elementaliste offensif.ia", "Necromancien offensif.ia"],
 	"gardien": ["Tecto-mage.ia", "Magicien.ia", "Magicien offensif.ia", "Elementaliste offensif.ia"],
 }
 
@@ -226,6 +229,8 @@ static func utilisable(S: GameSimulation, p: VendettaCharacter, od: Dictionary) 
 		return true
 	if p.envol_fin > S.duree_partie:
 		return false
+	if od.has("magie"):
+		return Grimoire.utilisable(S, p, od)
 	if od.has("sort"):
 		if not p.is_alive() or not p.is_visible():
 			return false
@@ -337,8 +342,15 @@ static func _declencher(S: GameSimulation, t: Dictionary, p: VendettaCharacter) 
 ## The same sums as a blow (CombatSystem.perso_attaquer_perso), by nobody there.
 ## `coup`: the entry `piege` or `sort` of the object
 static func _blesser(S: GameSimulation, auteur: VendettaCharacter, p: VendettaCharacter, coup: Dictionary, objet: int) -> void:
+	if not coup.has("image") and not S.sorts.is_empty() and Grimoire.renvoyer(S, auteur, p):   # not a trap
+		var lanceur: VendettaCharacter = auteur
+		auteur = p
+		p = lanceur
+		if not p.is_attackable():
+			return
 	var force: float = auteur.objet_equipe_bonus_sup(auteur.get_niveau_comp_objets(int(GameDB.objects[objet]["skill_idx"])), float(coup["force"]))
-	var degats: float = minf(p.hp, maxf(1.0, (force - p.defense) * float(GameDB.combat_cfg.get("coef_dmg_char", 1.0))))
+	var degats: float = minf(p.hp, maxf(1.0, (force - p.defense) * float(GameDB.combat_cfg.get("coef_dmg_char", 1.0)) * p.get_resistance(int(coup.get("resistance", -1)))))
+	degats = Grimoire.amortir(S, p, degats)
 	S.ajouter_degat(p.x + p.width / 2.0, p.y, degats)
 	p.set_defense(p.defense - force)
 	p.set_vie(p.hp - degats)
@@ -358,6 +370,19 @@ static func _blesser(S: GameSimulation, auteur: VendettaCharacter, p: VendettaCh
 		var e: int = effets["givre"]
 		p.effet_temp_ajouter(e, int(GameDB.objects[e]["duration"]), int(GameDB.objects[e]["duration"]), auteur.id)
 		S.ajouter_texte(p.x + p.width / 2.0, p.y, GameDB.get_object_effect_name(e, p.female))
+
+
+## A shot sent back to who fired it, with the strength it had
+static func frapper(S: GameSimulation, auteur: VendettaCharacter, p: VendettaCharacter, force: float) -> void:
+	if not p.is_attackable():
+		return
+	var degats: float = Grimoire.amortir(S, p, minf(p.hp, maxf(1.0, (force - p.defense) * float(GameDB.combat_cfg.get("coef_dmg_char", 1.0)))))
+	S.ajouter_degat(p.x + p.width / 2.0, p.y, degats)
+	p.set_defense(p.defense - force)
+	p.set_vie(p.hp - degats)
+	if not p.is_alive():
+		auteur.kills_chars += 1
+		S.combat.perso_tuer_perso(auteur, p)
 
 
 # ================================================================ the computer's purchases
