@@ -1022,8 +1022,8 @@ func changer_reglage(reglage: Array, pas: int) -> void:
 
 ## The next (pas 1) or previous (-1) file of a layer, round and round; a layer
 ## without a file yet takes its first, except one added since the hero was made
-## (the eyes: the body has its own). couche -1: only that; hasard: any of each
-func changer_couche(couche: int, pas: int, hasard: bool = false) -> void:
+## (the eyes: the body has its own). couche -1: only that
+func changer_couche(couche: int, pas: int) -> void:
 	var couches: Array = couches_apparence()
 	var choix: Array[String] = []
 	for i in range(couches.size()):
@@ -1031,10 +1031,7 @@ func changer_couche(couche: int, pas: int, hasard: bool = false) -> void:
 		var porte: String = perso.appearance_files[i] if i < perso.appearance_files.size() else ""
 		var teinte: String = Coiffures.teinte(porte)   # stays when the cut changes
 		var j: int = fichiers.find(Coiffures.coupe(porte))
-		if hasard:
-			j = randi() % maxi(1, fichiers.size())
-			teinte = Coiffures.choix().pick_random() if couches[i][0] in ["Cheveux", "Hair"] else ""
-		elif i == couche and j >= 0:
+		if i == couche and j >= 0:
 			j = posmod(j + pas, fichiers.size())
 		elif i != couche and i >= perso.appearance_files.size() and not perso.appearance_files.is_empty():
 			choix.append("")

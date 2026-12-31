@@ -4785,29 +4785,6 @@ func _test_menu_principal() -> void:
 			var yeux_3: String = pr.perso.appearance_files[nc - 1]
 			_assert(yeux_3.get_slice(" ", 0) == yeux_2.get_slice(" ", 0) and yeux_3.get_slice(" ", 1) != yeux_2.get_slice(" ", 1) and yeux_3 in pr.couches_apparence()[nc - 1][1], "Another colour, the same shape")
 			pr.perso.appearance_files.assign(avant)
-		m._open_char_creator()
-		var fa: CharacterCreator = m._char_creator
-		_assert(fa.visible and not m._setup_panel.visible and fa._listes.size() == nc, "FrmApparence hides FrmParam and shows one list per appearance category")
-		if nc > 0 and fa._listes[0].item_count > 1:
-			var dernier: int = fa._listes[0].item_count - 1
-			fa._listes[0].select(dernier)
-			fa._cliquer(0, dernier)
-			_assert(not fa._timer.is_stopped() and fa._choix()[0] == fa._listes[0].get_item_text(dernier), "The preview walks, with the file just clicked")
-			var attendu: String = fa._listes[0].get_item_text(dernier)
-			fa.aleatoire()
-			var ok_alea := true
-			for l in fa._listes:
-				if l.get_selected_items().is_empty():
-					ok_alea = false
-			_assert(ok_alea, "Apparence aléatoire selects a file in every list")
-			fa._listes[0].select(dernier)
-			fa._cliquer(0, dernier)
-			m._open_races_modal()   # another window: FrmApparence unloads first
-			var d: Dictionary = SaveManager.load_character("Zzwizard")
-			var af: Array = d.get("appearance_files", [])
-			_assert(not fa.visible and m._setup_panel.visible and af.size() == nc and str(af[0]) == attendu, "Unload saves the chosen files and FrmParam comes back")
-			_assert(not bool(d.get("choose_appearance", true)), "Then OptionApparence_Click 0: the hero is on Personnaliser")
-			m._races_modal.hide()
 	# VB: a race without EffetAttaque / AttaqueResistance keeps 0, not -1
 	var ini_r := VendettaIni.load_file(GameDB.DONNEES_DIR + "Parametres_Races.ini")
 	var r_sans: int = -1
@@ -4837,18 +4814,7 @@ func _test_scenes_instantiation() -> void:
 		_assert(is_instance_valid(main_inst), "MainMenu instantiated cleanly")
 		_assert(ProjectSettings.get_setting("display/window/stretch/aspect") == "expand", "Stretch aspect is expand")
 		_assert(main_inst.find_children("*", "MenuButton", true, false).is_empty(), "No redundant top MenuButton bar on MainMenu")
-		# Closing FrmApparence saves the selected hero (and switches it to
-		# Personnalisée, as VB): keep the player's own hero file as it was
-		var nom_heros: String = main_inst._setup_panel.param.nom
-		var fichier_heros: String = SaveManager.CHARS_DIR + "/" + nom_heros + ".json"
-		var octets_heros: PackedByteArray = FileAccess.get_file_as_bytes(fichier_heros) if nom_heros != "" and FileAccess.file_exists(fichier_heros) else PackedByteArray()
-		main_inst._open_char_creator()
 		main_inst._open_races_modal()
-		if not octets_heros.is_empty():
-			var f_heros := FileAccess.open(fichier_heros, FileAccess.WRITE)
-			f_heros.store_buffer(octets_heros)
-			f_heros.close()
-			main_inst._setup_panel.param.cliquer_perso(main_inst._setup_panel.param.persos.find(nom_heros))
 		main_inst._open_options_modal()
 		await get_tree().process_frame
 		var opt_rect: Rect2 = main_inst._options_modal.get_rect()

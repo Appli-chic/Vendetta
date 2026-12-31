@@ -10,7 +10,6 @@ const VERSION_APPLICATION: String = "3.0"         # App.Major & "." & App.Minor
 var _composer: AppearanceComposer = AppearanceComposer.new()
 var _setup_panel: GameSetupPanel
 var _fond: TextureRect
-var _char_creator: CharacterCreator
 var _races_modal: InfoRacesWindow
 var _options_modal: OptionsWindow
 var _multijoueur: FenetreMultijoueur
@@ -80,7 +79,6 @@ func _build_ui() -> void:
 	_setup_panel.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	_setup_panel.visibility_changed.connect(func() -> void: defil.visible = _setup_panel.visible)
 	_setup_panel.launch_requested.connect(_on_launch_game)
-	_setup_panel.open_char_creator_requested.connect(_open_char_creator)
 	_setup_panel.open_races_requested.connect(_open_races_modal)
 	_setup_panel.open_options_requested.connect(_open_options_modal)
 	_setup_panel.open_multiplayer_requested.connect(_open_multijoueur)
@@ -96,15 +94,7 @@ func _build_ui() -> void:
 	_barre.add_child(_setup_panel.creer_barre_menus())
 	add_child(_barre)
 
-	# FrmApparence and the other windows
-	_char_creator = CharacterCreator.new()   # FrmApparence
-	_char_creator.visible = false
-	_char_creator.closed.connect(func() -> void:   # Form_Unload: FrmParam.Show
-		_setup_panel.show()
-		_setup_panel.refresh_all())
-	add_child(_char_creator)
-	_center_modal(_char_creator)
-
+	# The other windows
 	_races_modal = InfoRacesWindow.new()   # FrmInfoRaces
 	_races_modal.visible = false
 	# LstRaces_Click: FrmParam.LstRaces.ListIndex follows
@@ -187,7 +177,6 @@ func _recenter_modal(p: Control) -> void:
 
 
 func _hide_modals() -> void:
-	_char_creator.quitter()   # Form_Unload (saves, FrmParam back)
 	_multijoueur.hide()
 	_races_modal.hide()
 	_options_modal.hide()
@@ -199,16 +188,6 @@ func _hide_modals() -> void:
 func _open_setup(tab_idx: int) -> void:
 	_hide_modals()
 	_setup_panel.open_tab(tab_idx)
-
-
-## CmdApparence_Click: FrmApparence.Show (its Form_Load hides FrmParam)
-func _open_char_creator(_cname: String = "") -> void:
-	_hide_modals()
-	if _setup_panel.param.perso == null:
-		return
-	_setup_panel.hide()
-	_char_creator.ouvrir(_setup_panel.param)
-	call_deferred("_recenter_modal", _char_creator)
 
 
 ## MenuAideRaces (F6) / CmdInfoRace: the race FrmParam shows on its "Nouveau" tab

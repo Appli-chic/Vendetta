@@ -8,7 +8,6 @@ extends PanelContainer
 ## FrmParam's PopupMenu calls do.
 
 signal launch_requested()
-signal open_char_creator_requested(selected_name: String)
 signal open_races_requested()
 signal open_options_requested()
 signal open_multiplayer_requested()
@@ -48,10 +47,8 @@ var _pas_apercu: int = 0
 var _temps_apercu: float = 0.0
 var _onglets_fichiers: TabContainer
 var _opt_apparence: Array[CheckBox] = []
-var _btn_apparence: Button
 var _lst_fichiers_apparence: ItemList
 var _boite_couches: VBoxContainer
-var _boutons_couches: HBoxContainer
 var _grille_couches: GridContainer
 var _opt_ia: Array[CheckBox] = []
 var _lst_ia: ItemList
@@ -413,19 +410,6 @@ func _construire_personnage(parent: Control) -> void:
 	_grille_couches.columns = 2
 	_grille_couches.add_theme_constant_override("h_separation", 18)
 	_boite_couches.add_child(_grille_couches)
-	_boutons_couches = HBoxContainer.new()   # on the line of the choice: the height is counted
-	hap.add_child(_boutons_couches)
-	var en: bool = GameDB.lang_idx == 1
-	var alea := Button.new()
-	alea.text = "Random" if en else "Au hasard"
-	alea.pressed.connect(func() -> void:
-		param.changer_couche(-1, 0, true)
-		_rafraichir_fiche())
-	_boutons_couches.add_child(alea)
-	_btn_apparence = Button.new()
-	_btn_apparence.text = "See all" if en else "Tout voir"
-	_btn_apparence.pressed.connect(func() -> void: open_char_creator_requested.emit(param.nom))   # FrmApparence
-	_boutons_couches.add_child(_btn_apparence)
 	_lst_fichiers_apparence = _liste(pa)
 	_lst_fichiers_apparence.custom_minimum_size.y = hauteur_lignes(_lst_fichiers_apparence, LIGNES_FICHIERS)
 	_lst_fichiers_apparence.item_selected.connect(func(i: int) -> void:
@@ -1191,7 +1175,6 @@ func _rafraichir_fiche() -> void:
 		_opt_apparence[0].disabled = imposee
 		_opt_apparence[1].disabled = imposee
 		_boite_couches.visible = _opt_apparence[0].button_pressed
-		_boutons_couches.visible = _boite_couches.visible
 		if _boite_couches.visible:
 			_remplir_couches()
 		var fichiers: Array[String] = param.fichiers_apparence()
