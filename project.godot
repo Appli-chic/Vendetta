@@ -36,6 +36,7 @@ window/vsync/vsync_mode=0
 [gui]
 
 common/auto_focus_strategy=1
+theme/custom_font="res://assets/polices/FiraSans-Medium.ttf"
 
 [importer_defaults]
 

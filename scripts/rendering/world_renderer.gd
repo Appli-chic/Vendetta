@@ -809,19 +809,6 @@ func compute_cursor_target(wpos: Vector2, ctrl_held: bool, _army_selected: bool 
 	return out
 
 
-var _police_degats_cache: Font
-
-
-## FrmChargement.LblFontDegats / LblFontCritique: Arial, Weight 700
-func _police_degats() -> Font:
-	if _police_degats_cache == null:
-		var sf := SystemFont.new()
-		sf.font_names = PackedStringArray(["Arial", "Liberation Sans", "Arimo", "Helvetica", "sans-serif"])
-		sf.font_weight = 700
-		_police_degats_cache = sf
-	return _police_degats_cache
-
-
 ## The castles and houses to draw, back to front. VB draws them in one pass
 ## (Afficher_Batiments) before any character; the port also orders them by
 ## their bottom edge so a tall roof never cuts the building behind it.
@@ -1003,7 +990,7 @@ func _draw() -> void:
 			_dessiner_gisement(gisements[ig])
 			ig += 1
 		if b.is_castle:
-			_draw_castle(b, font)
+			_draw_castle(b)
 		else:
 			_draw_house(b, font)
 	while ig < gisements.size():
@@ -1123,26 +1110,9 @@ func _draw() -> void:
 				position_affichee(p) + Vector2(p.width, p.height) * 0.5), Color(1.0, 1.0, 1.0, nuit))
 
 	# 11. Floating Combat/Gold Text
-	# AffDegat.Afficher_Degats: Arial bold at TailleNormale / TailleCritique
-	# points, drawn from the top-left (X already holds the centring); a text
-	# whose origin is not strictly inside the view is skipped
+	# AffDegat.Afficher_Degats; a text whose origin is not in the view is skipped
 	if bool(GameSimulation.cfg_degats.get("afficher", true)):  # AffDegat.AfficherDegats
-		var ecran: Rect2 = get_view_world_rect()
-		var couleurs: Array = GameSimulation.cfg_degats.get("couleurs", [Color.RED, Color.BLUE, Color.YELLOW])
-		var police: Font = _police_degats()
-		for ft in sim.floating_texts:
-			var x: float = float(ft["x"])
-			var y: float = float(ft["y"])
-			if not (x > ecran.position.x and x < ecran.end.x and y > ecran.position.y and y < ecran.end.y) or not _en_vue(x, y):
-				continue
-			var pt: int = int(GameSimulation.cfg_degats.get("taille_critique" if bool(ft.get("critical", false)) else "taille_normale", 8))
-			var px: int = roundi(float(pt) * 96.0 / 72.0)
-			var ou := Vector2(x, y + police.get_ascent(px))
-			var teinte: Color = couleurs[clampi(int(ft.get("color_type", 0)), 0, couleurs.size() - 1)]
-			if teinte.get_luminance() < 0.3:   # VB's pure red and blue are lost on the ground
-				teinte = teinte.lerp(Color.WHITE, 0.5 if teinte.b > teinte.r else 0.28)
-			draw_string_outline(police, ou, str(ft["text"]), HORIZONTAL_ALIGNMENT_LEFT, -1, px, 4, Color(0.05, 0.03, 0.06))
-			draw_string(police, ou, str(ft["text"]), HORIZONTAL_ALIGNMENT_LEFT, -1, px, teinte)
+		TextesFlottants.dessiner(self)
 
 	# 12. Build placement (Afficher_Surface_A_Batir)
 	if ij != null and ij.no_batiment >= 0 and p != null and p.alive:
@@ -1182,7 +1152,7 @@ func _dessiner_effet(tex: Texture2D, r: Rect2, etape: int) -> void:
 	draw_texture_rect_region(tex, r, Rect2(etape * r.size.x * k, 0.0, r.size.x * k, r.size.y * k))
 
 
-func _draw_castle(cs: VendettaBuilding, font: Font) -> void:
+func _draw_castle(cs: VendettaBuilding) -> void:
 	var fief: Fief = sim.fiefs[cs.fief_id]
 	# the image of the fief's people (building_type is always 0 on a castle:
 	# every castle was drawn as the Humans' one), its row the fief's age
@@ -1208,7 +1178,7 @@ func _draw_castle(cs: VendettaBuilding, font: Font) -> void:
 		var prog: float = fief.progression_epoque()
 		draw_rect(Rect2(float(cs.x + cs.width + 2), float(cs.y), 5.0, float(cs.height)), Color(0.1, 0.1, 0.1, 0.8), true)
 		draw_rect(Rect2(float(cs.x + cs.width + 2), float(cs.y) + float(cs.height) * (1.0 - prog), 5.0, float(cs.height) * prog), Color(0.95, 0.85, 0.25), true)
-	draw_string(font, Vector2(float(cs.x), float(cs.y - 4)), fief.name, HORIZONTAL_ALIGNMENT_LEFT, -1, 11, Color(0.90, 0.72, 1.0) if fief.repaire else Color(1.0, 0.92, 0.65))
+	TextesFlottants.ecrire(self, TextesFlottants.police(), Vector2(cs.x + cs.width * 0.5, cs.y - 4.0), fief.name, 15.0, Color(0.90, 0.72, 1.0) if fief.repaire else Color(1.0, 0.92, 0.65), 2.6, _densite_ecran())
 
 
 ## World to the window's real pixels. get_screen_transform() leaves out the

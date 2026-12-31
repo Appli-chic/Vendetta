@@ -43,6 +43,7 @@ func _run_all() -> void:
 	_test_alliages()
 	_test_souffles()
 	_test_panoplies()
+	_test_textes_flottants()
 	_test_sorts()
 	_test_grimoire()
 	_test_epiques()
@@ -2911,6 +2912,32 @@ func _test_panoplies() -> void:
 	VB.sim = vb_avant
 	for k in avant:
 		GameConfig.set(k, avant[k])
+
+
+func _test_textes_flottants() -> void:
+	print("[5a11d] The figures above the fighters...")
+	var f: Font = TextesFlottants.police()
+	_assert(f != null and ThemeDB.fallback_font.resource_path.ends_with("FiraSans-Medium.ttf"), "The game has its own fonts")
+	for t: String in ["0123456789", "+-!'%", "éèêàâîïôûùçœÉÀÇ", "Apprivoisé"]:
+		for k in range(t.length()):
+			_assert(f.has_char(t.unicode_at(k)) and ThemeDB.fallback_font.has_char(t.unicode_at(k)), "%s can be written" % t[k])
+	var txt := func(t: String, genre: int, critique: bool) -> Array:
+		return TextesFlottants.aspect({"text": t, "color_type": genre, "critical": critique})
+	_assert(txt.call("18", 1, false)[0] == "+18" and txt.call("18", 1, false)[1] == TextesFlottants.SOIN, "Healing is green, with a plus")
+	_assert(txt.call("18", 0, false)[1] == TextesFlottants.COUPE and txt.call("18", 2, false)[1] == TextesFlottants.VENTE, "A wound is red, money is gold")
+	_assert(txt.call("18", 0, true)[2] > txt.call("18", 0, false)[2] and txt.call("18", 0, true)[1] == TextesFlottants.CRITIQUE, "A critical blow is larger, in orange")
+	_assert(txt.call("Affaibli", 0, false)[1] == TextesFlottants.ETAT, "A state is not a wound")
+	# Three at the same place: none covers another
+	var l: Array = []
+	for t in ["9", "27", "138"]:
+		var d: Dictionary = {"x": 100.0, "y": 50.0, "text": t}
+		l.append(d)
+		d["vu"] = [100.0, 20.0, 12.0, TextesFlottants._place(l, d, 100.0, 20.0, 12.0)]
+	var hauts: Array = l.map(func(d: Dictionary) -> float: return d["vu"][3])
+	_assert(hauts == [0.0, 12.0, 24.0], "One above the other: %s" % str(hauts))
+	var loin: Dictionary = {"x": 200.0, "y": 50.0, "text": "5"}
+	l.append(loin)
+	_assert(TextesFlottants._place(l, loin, 200.0, 20.0, 12.0) == 0.0, "Farther away, it stays where it is")
 
 
 func _test_sorts() -> void:
