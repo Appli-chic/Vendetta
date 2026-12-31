@@ -24,8 +24,8 @@ const TAUX_PIERRES: float = 0.05       # of the shore cells
 const GRAND_CASES: int = 350           # cells of a large water...
 const GRAND_FOND: float = 5.0          # ... with some this far from the land
 const BLOC: int = 14                   # cells: at most one spot of animals in each such square
-const TAILLE: float = 22.0             # world px of a case
-const FLOTTAISON: float = 6.0          # the water line of a duck, under the middle of its case
+const TAILLE: float = 18.0             # world px of a case
+const FLOTTAISON: float = 5.0          # the water line of a duck, under the middle of its case
 const ALTITUDE: float = 34.0
 const DUREE_SAUT: float = 0.75         # s
 
@@ -213,11 +213,11 @@ func _canard(ci: CanvasItem, qui: int, pos: Vector2, cap: Vector2, t: float, de:
 	elif absf(cap.y) > absf(cap.x):
 		colonne = (4 if cap.y > 0.0 else 6) + int(t * 2.0) % 2
 	var y: float = roundf(sin(t * 2.0) * 0.8) * 0.5
-	var l: float = 4.5 if qui == 2 else 7.5
+	var l: float = 3.7 if qui == 2 else 6.2
 	ci.draw_set_transform(pos - Vector2(0.0, 1.0), 0.0, Vector2(1.0, 0.4))
 	ci.draw_arc(Vector2.ZERO, l + (2.0 * fposmod(t, 1.0) if plonge else 0.0), 0.0, TAU, 20, Color(0.85, 0.95, 1.0, 0.45 * teinte.a), 1.2, true)
 	ci.draw_set_transform(Vector2.ZERO)
-	_bete(ci, RANG_CANARD + qui, colonne, pos + Vector2(0.0, y - FLOTTAISON + 2.0), teinte, cap.x > 0.0 and colonne < 4)
+	_bete(ci, RANG_CANARD + qui, colonne, pos + Vector2(0.0, y - FLOTTAISON + 1.7), teinte, cap.x > 0.0 and colonne < 4)
 
 
 ## A fish leaps from time to time: a ring where it leaves the water, one where it falls

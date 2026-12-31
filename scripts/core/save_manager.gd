@@ -163,13 +163,35 @@ func save_settings() -> void:
 	apply_display_settings()
 
 
-func apply_display_settings() -> void:
-	Engine.max_fps = maxi(0, int(settings.get("max_fps", 0)))
+## Behind another window, the system may hand out one image a second to a game
+## that waits for the screen (V-Sync on X11), and the world moves with the
+## images: it seemed paused. In the background nothing waits for the screen,
+## and the images are counted instead.
+const FPS_EN_FOND: int = 60
+var en_fond: bool = false
+
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_APPLICATION_FOCUS_OUT or what == NOTIFICATION_APPLICATION_FOCUS_IN:
+		en_fond = what == NOTIFICATION_APPLICATION_FOCUS_OUT
+		_appliquer_cadence()
+
+
+func _appliquer_cadence() -> void:
+	var fps: int = maxi(0, int(settings.get("max_fps", 0)))
+	if en_fond:
+		fps = FPS_EN_FOND if fps == 0 else mini(fps, FPS_EN_FOND)
+	Engine.max_fps = fps
 	if DisplayServer.get_name() == "headless":
 		return
-	DisplayServer.window_set_vsync_mode(
-		DisplayServer.VSYNC_ENABLED if bool(settings.get("vsync", false)) else DisplayServer.VSYNC_DISABLED
-	)
+	var attendre: bool = bool(settings.get("vsync", false)) and not en_fond
+	DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_ENABLED if attendre else DisplayServer.VSYNC_DISABLED)
+
+
+func apply_display_settings() -> void:
+	_appliquer_cadence()
+	if DisplayServer.get_name() == "headless":
+		return
 	var win: Window = get_window()
 	if win == null:
 		return
