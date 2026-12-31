@@ -481,10 +481,12 @@ func _build_map_texture() -> void:
 		Color(0.94, 0.96, 0.98),  # 10: Neige
 		Color(0.14, 0.44, 0.72),  # 11: Eau
 	]
+	var forets: PackedByteArray = sim.world.forets() if Foret.actives(sim) else PackedByteArray()
 	for ty in range(h):
 		for tx in range(w):
 			var t: int = clampi(sim.world.terrain_type[ty * w + tx], 0, pal.size() - 1)
-			img.set_pixel(tx, ty, pal[t])
+			var bois: bool = forets.size() > 0 and forets[ty * w + tx] > 0
+			img.set_pixel(tx, ty, pal[t] if not bois else (Color(0.55, 0.68, 0.62) if t == WorldMap.T_NEIGE else Color(0.09, 0.32, 0.12)))
 	_map_terrain_tex = ImageTexture.create_from_image(img)
 
 

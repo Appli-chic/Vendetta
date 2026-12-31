@@ -38,6 +38,7 @@ func _run_all() -> void:
 	_test_eclaireurs()
 	_test_nuit()
 	_test_lumieres()
+	_test_forets()
 	_test_saisons()
 	_test_mode_auto()
 	_test_peche()
@@ -2008,6 +2009,83 @@ func _test_faune() -> void:
 
 
 ## What gives light at night (LumieresRendu): on every building, castle and lair
+func _test_forets() -> void:
+	seed(11)
+	GameConfig.use_premade_map = false
+	GameConfig.world_width = 200
+	GameConfig.world_height = 200
+	GameConfig.world_preset_idx = 1
+	GameConfig.repaires = 2
+	GameConfig.resource_count = 150
+	var l: Array[Dictionary] = []
+	for i in range(3):
+		l.append({"people_idx": i, "team_id": i + 1, "citizens": 12, "name": "V%d" % i})
+	GameConfig.fief_configs = l
+	var S := GameSimulation.new()
+	S.setup_custom_world(GameConfig)
+	VB.sim = S
+	var W: WorldMap = S.world
+	var m: PackedByteArray = W.forets()
+	_assert(Foret.existent(W) and m.size() - m.count(0) < W.width * W.height / 3, "There are woods, and room between them")
+	var mal: int = 0
+	for i in range(m.size()):
+		if m[i] > 0 and not Foret.SEUILS.has(W.terrain_type[i]):
+			mal += 1
+	_assert(mal == 0, "No tree in the water, on a road or a mountain")
+	var copie := WorldMap.new()
+	copie.from_dict(W.to_dict())
+	_assert(copie.forets() == m, "The same woods for the other players and after a save")
+	var bois: int = 0
+	var au_bois: int = 0
+	var pommes: int = 0
+	for r in S.resources:
+		var pres: bool = Foret.pres(W, Vector2(r.x + 16.0, r.y + 16.0))
+		if r.appearance == 2:
+			bois += 1
+			au_bois += int(pres)
+		elif r.appearance == 1:
+			pommes += int(pres)
+	_assert(au_bois * 10 >= bois * 8 and pommes <= 2, "Wood is gathered by the woods (%d/%d), apples elsewhere (%d)" % [au_bois, bois, pommes])
+	var F: ForetRendu = ForetRendu.creer(S, ImageTexture.create_from_image(Image.create(2160, 384, false, Image.FORMAT_RGBA8)))
+	_assert(F != null and F.pieds.size() > 200 and F._coupes.size() >= bois, "The trees are planted, the wood to gather has its logs")
+	# a house in the heart of a wood: its trees are felled, then grow again
+	var coeur: int = 0
+	for i in range(F.pieds.size()):
+		if F.debout[i] == 1 and F._dans(Rect2(F.pieds[i] - Vector2(60, 60), Vector2(120, 120))).size() > F._dans(Rect2(F.pieds[coeur] - Vector2(60, 60), Vector2(120, 120))).size():
+			coeur = i
+	var avant: PackedByteArray = F.debout.duplicate()
+	var h: VendettaBuilding = S.houses[0]
+	h.set_type_batiment(0)
+	h.width = int(GameDB.buildings[0].width)
+	h.height = int(GameDB.buildings[0].height)
+	h.x = int(F.pieds[coeur].x) - h.width / 2
+	h.y = int(F.pieds[coeur].y) - h.height / 2
+	h.max_hp = 100
+	h.hp = 100.0
+	h.built = true
+	_assert(S.ai.batissable(0, 0, h.x, h.y), "A wood does not forbid to build")
+	F._regarder(S)
+	var dessus: int = 0
+	for i in F._dans(Rect2(h.x, h.y, h.width, h.height)):
+		dessus += F.debout[i]
+	_assert(dessus == 0 and F.debout.count(1) < avant.count(1), "The trees are felled where a house stands")
+	h.hp = 0.0
+	h.built = false
+	F._regarder(S)
+	_assert(F.debout == avant, "They grow again once it is gone")
+	# somebody behind a tree is seen through that one only
+	var p: VendettaCharacter = S.characters[1]
+	while F.debout[coeur] == 0 or F.genres[coeur] >= ForetRendu.BUISSONS[0]:
+		coeur += 1
+	var pos: Vector2 = F.pieds[coeur] - Vector2(p.width * 0.5, p.height + 14.0)
+	var gens: Array[Dictionary] = [{"pied": pos.y + p.height, "obj": p, "pos": pos}]
+	_assert(F.devant(gens).size() == 1, "One tree hides who walks behind it")
+	S.evenement = {}
+	_assert(ForetRendu.creer(S, F.texture) == null, "No forest in the campaigns")
+	for b in F.bandes:
+		b.free()
+
+
 func _test_lumieres() -> void:
 	print("[5a6b] The lights of the night...")
 	var sans: Array = []

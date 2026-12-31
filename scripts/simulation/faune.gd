@@ -208,10 +208,13 @@ static func _place(S: GameSimulation, espece: int) -> Vector2:
 	var debut: bool = EvenementsMonde.minutes(S) < 1.0
 	var mieux := Vector2(-1, -1)
 	var ecart_mieux: float = -1.0
-	for _e in range(120):
+	var bois: bool = Foret.existent(W)
+	for e in range(120):
 		var v := Vector2(80.0 + VB.rnd() * (W.width * W.tile_w - 160.0), 80.0 + VB.rnd() * (W.height * W.tile_h - 160.0))
 		var t: int = W.terrain_type[floori(v.y / W.tile_h) * W.width + floori(v.x / W.tile_w)]
 		if not (t == WorldMap.T_PLAINE or t == WorldMap.T_HERBES or (t == WorldMap.T_NEIGE and espece == LOUP)):
+			continue
+		if bois and e < 80 and Foret.en(W, v) != (espece != LAPIN):   # rabbits on the meadows, the others in the woods
 			continue
 		if not W.constructible(int(v.x) - 48, int(v.y) - 48, 96, 96) or Iles.sur(W, v, 32.0) or (not debut and _vu(S, v)):
 			continue

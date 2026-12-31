@@ -1558,6 +1558,7 @@ const AFFINITE_RESSOURCES: Array = [
 	[0.05, 0.0, 0.5, 0.8, 0.2, 1.0, 0.0],  # gold
 	[0.05, 0.0, 0.6, 1.0, 0.0, 0.5, 0.0],  # sulphur
 ]
+const AFFINITE_FORET: Array[float] = [0.0, -2.0, 1.4, -0.5, -0.5, -0.5, -0.5, -0.5]   # in a wood or by it: apples elsewhere, wood there
 const COLONNE_TERRAIN: Dictionary = {WorldMap.T_PLAINE: 0, WorldMap.T_HERBES: 1, WorldMap.T_TERRE: 2, WorldMap.T_DESERT: 3, WorldMap.T_NEIGE: 4}
 const ESSAIS_PAR_RESSOURCE: int = 40
 const ECART_VOULU: float = 0.7         # x the spacing of a type spread evenly over the map
@@ -1609,6 +1610,7 @@ func _placer_par_affinite(liste: Array[ResourceNode]) -> void:
 	var reguliere: float = sqrt(lw * lh * AFFINITE_RESSOURCES.size() / maxf(1.0, resources.size()))
 	var ecart: float = minf(reguliere * ECART_VOULU, ECART_MAX)
 	var ecart_min: float = ecart * ECART_MIN / ECART_VOULU
+	var bois: bool = Foret.existent(world)
 	for r in liste:
 		var type_r: int = clampi(r.appearance, 0, AFFINITE_RESSOURCES.size() - 1)
 		var aff: Array = AFFINITE_RESSOURCES[type_r]
@@ -1631,6 +1633,8 @@ func _placer_par_affinite(liste: Array[ResourceNode]) -> void:
 				score += float(aff[5])
 			if d_eau[i] <= DISTANCE_PROCHE:
 				score += float(aff[6])
+			if bois and Foret.pres(world, Vector2(x + AFF_RES_W / 2.0, y + AFF_RES_H / 2.0)):
+				score += float(AFFINITE_FORET[type_r])
 			var proche: float = ecart   # the nearest of its kind
 			for q: Vector2 in memes:
 				proche = minf(proche, q.distance_to(Vector2(x, y)))

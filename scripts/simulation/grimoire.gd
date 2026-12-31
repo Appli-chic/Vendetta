@@ -197,6 +197,8 @@ static func _compagnon(S: GameSimulation, p: VendettaCharacter, race: String) ->
 
 
 static func _pres_foret(S: GameSimulation, ici: Vector2) -> bool:
+	if Foret.actives(S) and Foret.pres(S.world, ici, int(PRES_FORET / S.world.tile_w)):
+		return true
 	return S.resources.any(func(r: ResourceNode) -> bool:
 		return r.qty > 0.0 and (r.appearance == 1 or r.appearance == 2) and ici.distance_to(Vector2(r.x + 16.0, r.y + 24.0)) < PRES_FORET)
 

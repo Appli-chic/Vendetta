@@ -65,6 +65,7 @@ var _pieges_tex: Texture2D             # 40x40 each: the traps as Alliages numbe
 var _embarques: Dictionary = {}        # instance id -> {"k": 0 (on foot) to 1 (in the boat), "pied", "sens": the boat}
 var _delta: float = 0.0
 const DUREE_EMBARQUER: float = 0.4     # s
+var _foret: ForetRendu                # null: no forest
 var _vie_eau: VieEau                  # animals, jetties and boats, null without the MZ terrain
 var _poissons_tex: Texture2D           # a school of fish, POISSONS_ETAPES frames in a row
 const POISSONS_ETAPES: int = 32
@@ -302,6 +303,11 @@ func bind_simulation(p_sim: GameSimulation) -> void:
 	_embarques.clear()
 	interp_alpha = 1.0
 	_bake_terrain_chunks()
+	_foret = ForetRendu.creer(sim, composer.get_tex(ForetRendu.IMAGE)) if _terrain_mz != null else null
+	if _foret != null:
+		for b in _foret.bandes:
+			_couches_terrain.append(b)
+			add_child(b)
 	_vie_eau = VieEau.creer(sim.world) if _terrain_mz != null and sim != null else null
 	if camera != null and sim != null and sim.world.pixel_w > 0 and sim.world.pixel_h > 0:
 		camera.limit_left = 0
@@ -629,6 +635,8 @@ func _process(delta: float) -> void:
 	_temps += delta
 	_delta = delta
 	_suivre_neige()
+	if _foret != null:
+		_foret.suivre(sim, delta)
 	_suivre_flashs(delta)
 	_suivre_gestes()
 	_gestes.avancer(delta)
@@ -650,6 +658,7 @@ func _suivre_neige() -> void:
 		_neige = n
 		TerrainMZ.materiau().set_shader_parameter("neige", n)
 		TerrainMZ.materiau_plantes().set_shader_parameter("neige", n)
+		ForetRendu.materiau().set_shader_parameter("neige", maxf(0.0, n))
 
 
 func _suivre_flashs(delta: float) -> void:
@@ -1057,10 +1066,19 @@ func _draw() -> void:
 	if not sim.souffles.is_empty():
 		debout.append_array(SoufflesRendu.debout(self))
 	debout.sort_custom(func(a: Array, b: Array) -> bool: return a[0] < b[0])
-	for item in _persos_a_dessiner(view_rect):
+	var persos: Array[Dictionary] = _persos_a_dessiner(view_rect)
+	var arbres := PackedInt32Array() if _foret == null else _foret.devant(persos)
+	var ia: int = 0
+	for item in persos:
+		while ia < arbres.size() and _foret.pieds[arbres[ia]].y < item["pied"]:
+			_foret.voiler(self, arbres[ia], maxf(0.0, _neige))
+			ia += 1
 		while not debout.is_empty() and debout[0][0] < item["pied"]:   # flames, ice: among them
 			debout.pop_front()[1].call()
 		_draw_character_entity(item["obj"], p, font, item["pos"])
+	while ia < arbres.size():
+		_foret.voiler(self, arbres[ia], maxf(0.0, _neige))
+		ia += 1
 	for d: Array in debout:
 		d[1].call()
 

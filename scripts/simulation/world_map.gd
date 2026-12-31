@@ -17,6 +17,7 @@ var world_preset_idx: int = 0        # TypeTerrain
 var terrain_type: PackedInt32Array = PackedInt32Array()        # TerrainCategorie
 var terrain_appearance: PackedInt32Array = PackedInt32Array()  # TerrainApparence
 var iles: Array[Dictionary] = []     # Iles (not in VB)
+var _forets := PackedByteArray()     # the same for the woods
 var _barques: Barques = null         # what follows from the shape of the waters
 
 
@@ -647,6 +648,14 @@ func barques() -> Barques:
 
 func oublier_eaux() -> void:
 	_barques = null
+	_forets = PackedByteArray()
+
+
+## Foret.creer
+func forets() -> PackedByteArray:
+	if _forets.size() != width * height:
+		_forets = Foret.creer(self)
+	return _forets
 
 
 func terrain_index(px: int, py: int) -> int:
@@ -917,7 +926,7 @@ func to_dict() -> Dictionary:
 
 
 func from_dict(d: Dictionary) -> void:
-	_barques = null
+	oublier_eaux()
 	init_size(int(d.get("width", 100)), int(d.get("height", 75)), int(d.get("preset", 0)))
 	for ile in d.get("iles", []):
 		iles.append({"x": int(ile["x"]), "y": int(ile["y"]), "r": int(ile["r"]), "repaire": bool(ile["repaire"])})
