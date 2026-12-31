@@ -41,6 +41,8 @@ func _run_all() -> void:
 	_test_mode_auto()
 	_test_peche()
 	_test_alliages()
+	_test_souffles()
+	_test_panoplies()
 	_test_sorts()
 	_test_grimoire()
 	_test_epiques()
@@ -1823,6 +1825,8 @@ func _test_brouillard() -> void:
 			q.set_vivant(false)
 	var en_vol: bool = false
 	var eclats: Array[int] = [0, 0]   # ticks when both neighbours are hit, spheres thrown
+	for q: VendettaCharacter in sim.characters:
+		q.souffle_pret = 1 << 30   # only the spheres: a guard who whirls hits both neighbours too
 	for _i in range(200):
 		for v: Array in places:
 			var q: VendettaCharacter = v[0]
@@ -2632,6 +2636,283 @@ func _test_grimoire() -> void:
 	VB.sim = vb_avant
 
 
+func _test_souffles() -> void:
+	print("[5a11b] What the monsters breathe...")
+	var vb_avant = VB.sim
+	var avant: Dictionary = {}
+	for k in ["world_width", "world_height", "resource_count", "use_premade_map", "repaires", "fief_configs", "starting_age"]:
+		avant[k] = GameConfig.get(k)
+	GameConfig.use_premade_map = false
+	GameConfig.world_width = 60
+	GameConfig.world_height = 60
+	GameConfig.resource_count = 10
+	GameConfig.repaires = 0
+	var royaumes: Array[Dictionary] = [{"people_idx": 0, "team_id": 1, "citizens": 5, "name": "A"}, {"people_idx": 0, "team_id": 2, "citizens": 5, "name": "B"}, {"people_idx": 0, "team_id": 3, "citizens": 3, "name": "C"}]
+	GameConfig.fief_configs = royaumes
+	var sim := GameSimulation.new()
+	sim.setup_custom_world(GameConfig)
+	VB.sim = sim
+	sim.speed_hz = 10
+	var race := func(dossier: String) -> int:
+		for r in range(GameDB.races.size()):
+			if str(GameDB.races[r].get("appearance_path_m", "")).replace("\\", "/").get_file() == dossier:
+				return r
+		return -1
+	var chef: VendettaCharacter = sim.characters.filter(func(c: VendettaCharacter) -> bool: return c.fief_id == 0)[0]
+	var ennemis: Array = sim.characters.filter(func(c: VendettaCharacter) -> bool: return c.fief_id == 1)
+	var tiers: VendettaCharacter = sim.characters.filter(func(c: VendettaCharacter) -> bool: return c.fief_id == 2)[0]
+	var placer := func(c: VendettaCharacter, x: float, y: float) -> void:
+		c.arreter()
+		c.set_visible(true)
+		c.is_ai = false
+		c.x = int(x)
+		c.y = int(y)
+		c.hp = 500.0
+		c.defense = 0.0
+	var appeler := func(dossier: String) -> VendettaCharacter:
+		var m: VendettaCharacter = sim.characters[sim.capacities.creer_invocation(race.call(dossier), 1.0, chef.id, 45)]
+		placer.call(m, 800, 800)
+		return m
+	# Every kind there is can be drawn, and leaves from somewhere
+	for d: String in Souffles.LISTE:
+		var e: Array = Souffles.LISTE[d]
+		_assert(SoufflesRendu.POINTES.has(e[0]) if e[1] == Souffles.CHOC else SoufflesRendu.RANGS.has(e[0]), "The breath of %s has its picture" % d)
+	for d: String in ["DragonsBleus", "GolemsdePierre", "Tempetes", "ElementauxdeTerreMajeur"]:
+		_assert(not Souffles.don(appeler.call(d)).is_empty(), "%s can do more than strike" % d)
+	_assert(Souffles.don(chef).is_empty(), "Not a hero")
+	_assert(Replication.SCALAIRES.has("souffles"), "The clients see it")
+	var frapper := func(m: VendettaCharacter) -> void:
+		sim.souffles.clear()
+		sim.duree_partie += 500
+		m.action = VendettaCharacter.ACTION_ATTACK_CHAR
+		m.target_char_id = ennemis[0].id
+		Souffles.porter(sim, m, ennemis[0])
+		_assert(sim.souffles.is_empty(), "The fight begins with plain blows")
+		sim.duree_partie += int(Souffles.REPOS * 10)
+		Souffles.porter(sim, m, ennemis[0])
+		_assert(sim.souffles.size() == 1, "Then comes the breath")
+		Souffles.porter(sim, m, ennemis[0])
+		_assert(sim.souffles.size() == 1, "... once, then it rests")
+	var passer := func(n: int) -> void:
+		for i in range(n):
+			sim.duree_partie += 1
+			Souffles.actualiser(sim)
+	var dragon: VendettaCharacter = appeler.call("DragonsBleus")
+	var dx: float = dragon.width
+	placer.call(ennemis[0], 800 + dx, 810)
+	placer.call(ennemis[1], 830 + dx, 815)   # in the breath
+	placer.call(ennemis[2], 700, 810)        # behind it
+	placer.call(tiers, 835 + dx, 800)        # in it, but this war is not theirs
+	frapper.call(dragon)
+	passer.call(2)
+	_assert(ennemis[1].hp == 500.0, "It draws breath first")
+	passer.call(4)
+	_assert(ennemis[1].hp < 500.0 and Sorts.givre(ennemis[1]) and Sorts.givre(ennemis[0]), "The blue dragon freezes those before it")
+	_assert(ennemis[2].hp == 500.0 and tiers.hp == 500.0 and chef.is_alive(), "Nobody behind, nobody of another side")
+	_assert(ennemis[0].hp == 500.0, "Its target has had the blow")
+	passer.call(20)
+	_assert(sim.souffles.is_empty(), "It ends")
+	# Dead, or replaced by another: nothing more comes out
+	placer.call(ennemis[1], 830 + dx, 815)
+	frapper.call(dragon)
+	dragon.spawn_gen += 1
+	passer.call(8)
+	_assert(ennemis[1].hp == 500.0 and sim.souffles.is_empty(), "Another in its place does not go on with it")
+	dragon.set_vivant(false)
+	var golem: VendettaCharacter = appeler.call("GolemsdePierre")
+	placer.call(ennemis[0], 826, 800)
+	placer.call(ennemis[1], 850, 812)
+	placer.call(ennemis[2], 990, 800)
+	frapper.call(golem)
+	passer.call(6)
+	_assert(ennemis[1].hp < 500.0 and ennemis[2].hp == 500.0, "The ground hurts round its target only")
+	# Each monster has its attack sheet, 6 poses by 3 directions, as large on both sides
+	for d in DirAccess.get_directories_at("res://assets/images/Persos/Monstres"):
+		if not Souffles.LISTE.has(d.to_lower()):
+			continue
+		for f: String in GameDB.list_appearance_files("Persos/Monstres/" + d):
+			var chemin: String = GameDB.resolve_image("Persos/Attaques/" + f.get_file())
+			_assert(chemin != "", "%s has its attack sheet" % f)
+			if chemin != "":
+				var t: Texture2D = load(chemin)
+				_assert(t.get_width() % 36 == 0 and t.get_height() % 9 == 0, "%s: 6 poses by 3, its middle in the middle" % f)
+	VB.sim = vb_avant
+	for k in avant:
+		GameConfig.set(k, avant[k])
+
+
+func _test_panoplies() -> void:
+	print("[5a11c] Everybody fights in their own ways...")
+	var vb_avant = VB.sim
+	var avant: Dictionary = {}
+	for k in ["world_width", "world_height", "resource_count", "use_premade_map", "repaires", "fief_configs", "starting_age"]:
+		avant[k] = GameConfig.get(k)
+	# ---- the tables hold together
+	var genres: Array = Panoplies.GENRES.keys()
+	for f in DirAccess.get_files_at("res://assets/images/Apparences/Objets/Armes"):
+		if f.ends_with(".png"):
+			_assert(f.get_basename().to_lower() in genres, "%s is of some kind" % f)
+	for d in [Panoplies.CAMPS, Panoplies.OUTILS]:
+		for k in d:
+			for f: String in (d[k] if d[k] is Array else [d[k]]):
+				_assert(GameDB.resolve_image(f.get_basename()) != "" and Panoplies.genre_feuille(f) != Panoplies.POING, "%s holds something known: %s" % [k, f])
+	for a: String in Souffles.ARTS:
+		var e: Array = Souffles.ARTS[a]
+		_assert(Choregraphie.GESTES.has(e[4]) or Choregraphie.CORPS.has(e[4]), "%s has its gesture" % a)
+		_assert(e[1] != Souffles.CHOC or SoufflesRendu.POINTES.has(e[0]), "%s has its rocks" % a)
+	var listes: Array = Souffles.CREATURES.values() + Souffles.PAR_ARME + Souffles.PAR_METIER.values()
+	_assert(listes.all(func(l: Array) -> bool: return l.all(func(a: String) -> bool: return Souffles.ARTS.has(a))) and Souffles.PAR_PEUPLE.values().all(func(a: String) -> bool: return Souffles.ARTS.has(a)), "Every art they know exists")
+	var dossiers: Array = range(GameDB.races.size()).map(func(r: int) -> String: return Panoplies.dossier(r)) + ["treants", "phenix", "loupsspectraux", "gardiensastraux"]
+	for d: String in Souffles.CREATURES.keys() + Choregraphie.FAMILLE.keys():
+		_assert(d in dossiers, "%s are a race" % d)
+	_assert(Choregraphie.PAR_GENRE.size() == Souffles.PAR_ARME.size() and AppearanceComposer.PORT.size() == Souffles.PAR_ARME.size(), "One line for each kind of weapon")
+	for l in Choregraphie.PAR_GENRE:
+		_assert(l.all(func(g: String) -> bool: return Choregraphie.GESTES.has(g)), "Known gestures")
+	for l in Choregraphie.FAMILLES.values():
+		_assert(l.size() >= 2 and l.all(func(g: String) -> bool: return Choregraphie.CORPS.has(g)), "At least two ways to strike")
+	# ---- in a fight
+	GameConfig.use_premade_map = false
+	GameConfig.world_width = 60
+	GameConfig.world_height = 60
+	GameConfig.resource_count = 10
+	GameConfig.repaires = 0
+	var royaumes: Array[Dictionary] = [{"people_idx": 0, "team_id": 1, "citizens": 6, "name": "A"}, {"people_idx": 0, "team_id": 2, "citizens": 6, "name": "B"}]
+	GameConfig.fief_configs = royaumes
+	var sim := GameSimulation.new()
+	sim.setup_custom_world(GameConfig)
+	VB.sim = sim
+	sim.speed_hz = 10
+	var siens: Array = sim.characters.filter(func(c: VendettaCharacter) -> bool: return c.fief_id == 0)
+	var autres: Array = sim.characters.filter(func(c: VendettaCharacter) -> bool: return c.fief_id == 1)
+	var poser := func(c: VendettaCharacter, x: int, y: int) -> void:
+		c.arreter()
+		c.set_visible(true)
+		c.in_own_house = false
+		c.is_ai = false
+		c.joueur = 0
+		c.x = x
+		c.y = y
+		c.equipped.fill(-1)
+		c.actualiser_bonus()
+		c.hp = 500.0
+		c.max_hp = 500
+		c.defense = 0.0
+	var heros: VendettaCharacter = siens[0]
+	var p: VendettaCharacter = siens[1]
+	var q: VendettaCharacter = autres[1]
+	poser.call(p, 800, 800)
+	poser.call(q, 820, 800)
+	var objet := func(nom: String) -> int:
+		for i in range(GameDB.objects.size()):
+			if str(GameDB.objects[i].get("image", "")) == nom:
+				return i
+		return -1
+	var viser := func(c: VendettaCharacter, but: VendettaCharacter) -> void:
+		c.action = VendettaCharacter.ACTION_ATTACK_CHAR
+		c.target_char_id = but.id
+	viser.call(p, q)
+	p.race_idx = 0
+	p.ai_file = "Bucheron.ia"
+	_assert(Panoplies.tenue(p) == [Panoplies.A + "Hache.png"] and p.get_effet_attaque() == 15, "A lumberjack who is attacked takes their axe")
+	p.arreter()
+	_assert(Panoplies.tenue(p).is_empty(), "... and puts it down afterwards")
+	p.ai_file = "Archer.ia"
+	p.equipped[0] = objet.call("Arc long")
+	p.actualiser_bonus()
+	viser.call(p, q)
+	_assert(p.projectile_race >= 0 and Panoplies.degaine(p) and Panoplies.genres(p)[0] == Panoplies.DAGUE, "An archer draws a blade when the enemy is upon them")
+	p.attack = p.get_max_attaque()
+	p.auto_attack = true
+	p.attack_cooldown = 0
+	p.projectile_launched = -1
+	var pv: float = q.hp
+	for i in range(30):   # a blow may miss
+		if q.hp < pv:
+			break
+		p.attack = p.get_max_attaque()
+		p.attack_cooldown = 0
+		p.deplacement2(q, sim.get_house(0), sim.get_castle(0))
+	_assert(p.projectile_launched == -1 and q.hp < pv, "... and strikes with it")
+	q.x = 900
+	_assert(not Panoplies.degaine(p) and Panoplies.genres(p)[0] == Panoplies.ARC, "Farther away it is the bow again")
+	p.joueur = 1
+	q.x = 820
+	_assert(not Panoplies.degaine(p) and Souffles.repertoire(p).is_empty(), "A hero does what their player decides")
+	p.joueur = 0
+	# What they can do suits who they are
+	p.equipped[0] = objet.call("Epee")
+	p.equipped[1] = objet.call("Bouclier")
+	p.ai_file = "Paladin offensif.ia"
+	var l: Array = Souffles.repertoire(p)
+	_assert("heurt" in l and "parade" in l and "rayon" in l and not "volee" in l and not "trait_ame" in l, "Sword, shield and light for a paladin")
+	p.race_idx = 8
+	_assert("haleine" in Souffles.repertoire(p), "A drake breathes fire")
+	p.race_idx = 0
+	p.equipped.fill(-1)
+	p.ai_file = "Necromancien.ia"
+	l = Souffles.repertoire(p)
+	_assert("trait_ame" in l and not "rayon" in l, "Souls for a necromancer, not light")
+	# Several ways in the same fight, and a spell has its price
+	p.max_magic = 100
+	p.actualiser_bonus()
+	p.magic = 50.0
+	var vus: Dictionary = {}
+	p.souffle_pret = 0
+	for i in range(400):
+		sim.duree_partie += 1
+		Souffles.porter(sim, p, q)
+		for z: Dictionary in sim.souffles:
+			vus[z["art"]] = true
+		Souffles.actualiser(sim)
+	_assert(vus.size() >= 2 and p.magic < 50.0, "Not always the same: %s" % str(vus.keys()))
+	p.magic = 0.0
+	sim.souffles.clear()
+	p.souffle_pret = sim.duree_partie
+	Souffles.porter(sim, p, q)
+	_assert(sim.souffles.is_empty(), "No magic left, no spell")
+	var lancer := func(c: VendettaCharacter, but: VendettaCharacter, art: String) -> void:
+		sim.souffles.clear()
+		sim.souffles.append({"type": Souffles.ARTS[art][0], "art": art, "loin": 0, "x": int(but.x), "y": int(but.y + but.height), "auteur": c.id, "gen": c.spawn_gen, "equipe": but.team_id,
+			"cible": but.id, "debut": sim.duree_partie, "coup": sim.duree_partie + 1, "fin": sim.duree_partie + 13})
+		sim.duree_partie += 1
+		Souffles.actualiser(sim)
+	# Each does what it says
+	q.hp = 400.0
+	q.entrave_fin = 0
+	lancer.call(p, q, "heurt")
+	_assert(q.hp < 400.0 and Sorts.retenu(sim, q), "A shield stuns")
+	q.attack = 10.0
+	lancer.call(p, q, "hurlement")
+	_assert(q.attack < 10.0, "A roar unsettles")
+	var ami: VendettaCharacter = siens[2]
+	poser.call(ami, 790, 830)
+	ami.actualiser_bonus()
+	ami.hp = 100.0
+	lancer.call(p, ami, "soin")
+	_assert(ami.hp > 100.0, "A healer heals in the fight")
+	lancer.call(q, p, "parade")
+	_assert(is_equal_approx(Grimoire.amortir(sim, q, 10.0), 4.0) and is_equal_approx(Grimoire.amortir(sim, p, 10.0), 10.0), "Behind their shield, and nobody else")
+	pv = q.hp
+	for a: String in Souffles.ARTS:   # none of them breaks anything
+		lancer.call(p, q, a)
+	_assert(q.hp < pv and heros.is_alive(), "All of them can be thrown")
+	sim.souffles.clear()
+	# ---- what is seen: no two blows alike in a row
+	for g in [["Epee", ""], ["Hallebarde", ""], ["Dague", ""]]:
+		p.equipped[0] = objet.call(g[0])
+		_assert(Choregraphie.coup(p, 1) != Choregraphie.coup(p, 2), "%s: two different blows" % g[0])
+	for nom: String in Choregraphie.GESTES:
+		var k: Array = Choregraphie.GESTES[nom][3]
+		_assert(k[0][0] == 0.0 and k.back()[0] == 1.0 and k.all(func(e: Array) -> bool: return e.size() == 7), "%s goes from the beginning to the end" % nom)
+		_assert(k.back().slice(2) == [0, 0, 0, 0, 0], "%s ends at rest" % nom)
+	for nom: String in Choregraphie.CORPS:
+		var k: Array = Choregraphie.CORPS[nom][1]
+		_assert(k[0][0] == 0.0 and k.back() == [1.0, 0, 0, 0] and k.all(func(e: Array) -> bool: return e.size() == 4), "%s ends at rest" % nom)
+	VB.sim = vb_avant
+	for k in avant:
+		GameConfig.set(k, avant[k])
+
+
 func _test_sorts() -> void:
 	print("[5a11] Frost, tornado and traps...")
 	var vb_avant = VB.sim
@@ -2687,6 +2968,42 @@ func _test_sorts() -> void:
 		c.magic = c.get_max_magie()
 		c.morale = c.get_max_moral()
 		c.energy = c.get_max_energie()
+	# the chain goes round its target, not round the caster; fangs show; every weapon has its picture
+	if ennemis.size() >= 2:
+		var voisin: VendettaCharacter = ennemis[1]
+		var ou: Array = [a.x, a.y, b.x, b.y, voisin.x, voisin.y]
+		pret.call(a, 600, 600)
+		pret.call(b, 760, 600)
+		pret.call(voisin, 790, 600)
+		var mains: Array = [a.equipped[0], a.equipped[1]]
+		a.equipped[0] = num.call("Chain lightning")
+		a.equipped[1] = -1
+		a.action = VendettaCharacter.ACTION_ATTACK_CHAR
+		a.target_char_id = b.id
+		a.attack = 40.0
+		var etat := func(c: VendettaCharacter) -> float: return c.hp + c.defense
+		var n0: float = etat.call(voisin)
+		var b0: float = etat.call(b)
+		for essai in range(8):   # a blow may miss (fumble_chance)
+			if etat.call(b) >= b0 or etat.call(voisin) >= n0:
+				a.attack = 40.0
+				sim.combat.perso_attaquer_surface(a, b.x, b.y, 48, false)
+		_assert(etat.call(b) < b0 and etat.call(voisin) < n0, "Chain lightning strikes who stands by its target")
+		var crocs: int = GameDB.objects.find_custom(func(o: Dictionary) -> bool: return o.get("image", "") == "Crocs aceres")
+		a.equipped[0] = -1
+		a.equipped[1] = crocs
+		_assert(crocs >= 0 and a.get_effet_attaque() == int(GameDB.objects[crocs]["attack_effect"]), "Fangs have their own effect, with bare hands")
+		a.equipped[0] = mains[0]
+		a.equipped[1] = mains[1]
+		pret.call(a, ou[0], ou[1])
+		pret.call(b, ou[2], ou[3])
+		pret.call(voisin, ou[4], ou[5])
+	var dessins := AppearanceComposer.new()
+	_assert(dessins.feuille_arme(GameDB.objects.find_custom(func(o: Dictionary) -> bool: return o.get("name", "") == "Bombarde" or o.get("image", "") == "Canon")) != null, "The bombard is seen in the hands")
+	for e: Dictionary in GameDB.effects:
+		if e.get("file", "") != "":
+			var tex: Texture2D = dessins.get_tex("Effets/" + e["file"])
+			_assert(tex != null and tex.get_width() * float(e["height"]) / tex.get_height() >= float(e["width"]) * int(e["steps"]) - 0.5, "%s: its picture has all its steps" % e["name"])
 	var sol := Vector2(400, 400)
 	for _i in range(400):
 		sol = Vector2(200 + VB.vint(VB.rnd() * 1400), 200 + VB.vint(VB.rnd() * 1400))

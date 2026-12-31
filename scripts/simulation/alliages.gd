@@ -52,7 +52,7 @@ const LISTE: Array[Dictionary] = [
 		"desc_fr": "Sort qui durcit votre peau pendant 30 secondes.",
 		"desc_en": "Spell that hardens your skin for 30 seconds.",
 		"plus": {"bonus_speed": 0.0, "bonus_armor": 5, "bonus_defense": 10, "cost_magic": 9.0, "duration": 30, "cooldown": 45,
-			"attack_effect": 17, "unique": false, "indestructible": false, "inseparable": false, "treasure_points": 0}},
+			"attack_effect": 49, "unique": false, "indestructible": false, "inseparable": false, "treasure_points": 0}},
 	# what the spells of Sorts leave on somebody: never made, never sold
 	{"base": 160, "fr": "Givré", "en": "Frozen", "image": "Boule de givre", "bat": "", "age": -1, "prix": {}, "pour": [],
 		"plus": {"secret": true, "bonus_speed": -2.0, "duration": 6, "givre": true}},
@@ -115,7 +115,7 @@ const LISTE: Array[Dictionary] = [
 		"desc_fr": "Sort réutilisable : douze étoiles tombent pendant 5 secondes tout autour de votre adversaire.",
 		"desc_en": "Reusable spell: twelve stars fall for 5 seconds all around your opponent.",
 		"plus": {"craft_duration": 2000, "cost_magic": 18.0, "cooldown": 40, "attack_resistance": -1,
-			"sort": {"force": 42, "portee": 208, "pluie": {"coups": 12, "rayon": 88, "souffle": 36, "attente": 0.9, "intervalle": 0.4, "effet": 24, "astre": 1}}}},
+			"sort": {"force": 42, "portee": 208, "pluie": {"coups": 12, "rayon": 88, "souffle": 36, "attente": 0.9, "intervalle": 0.4, "effet": 54, "astre": 1}}}},
 	{"base": 43, "fr": "Gardien astral", "en": "Astral guardian", "image": "Gardien astral", "bat": "38", "age": 5, "prix": {12: 15, 24: 6, 32: 8}, "pour": [],
 		"desc_fr": "Sort réutilisable : appelle un colosse qui combat à vos côtés. On ne peut en avoir qu'un à la fois.",
 		"desc_en": "Reusable spell: calls a colossus that fights by your side. Only one at a time.",

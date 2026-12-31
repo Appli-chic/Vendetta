@@ -321,10 +321,12 @@ func perso_attaquer_surface(att: VendettaCharacter, px: float, py: float, rayon:
 	var force: float = chef.attack if chef != null else 0.0
 	var reste: float = force
 	var n: int = S.characters.size()
+	# round who strikes (VB); round the target for a spell that jumps from it to the others
+	var ici := Vector2(px, py) if not att.is_projectile and Alliages.est(att._eq_num(0)) else Vector2(att.x, att.y)
 	for i in range(n):
 		var p: VendettaCharacter = S.characters[i]
 		if p.team_id != att.team_id and p.is_attackable() \
-				and (rayon > sqrt(pow(p.x - att.x, 2.0) + pow(p.y - att.y, 2.0)) or (_touche(att, p) if att.is_projectile else i == att.target_char_id)):
+				and (rayon > sqrt(pow(p.x - ici.x, 2.0) + pow(p.y - ici.y, 2.0)) or (_touche(att, p) if att.is_projectile else i == att.target_char_id)):
 			perso_attaquer_perso(att, p, false)
 			if att_min > att.attack:
 				att_min = att.attack
@@ -335,7 +337,7 @@ func perso_attaquer_surface(att: VendettaCharacter, px: float, py: float, rayon:
 	for i in range(S.houses.size()):
 		var h: VendettaBuilding = S.houses[i]
 		if S.characters[i].team_id != att.team_id and h.is_visible() \
-				and (rayon > sqrt(pow((h.x + h.width / 2.0) - att.x, 2.0) + pow((h.y + h.width / 2.0) - att.y, 2.0)) or (_touche(att, h) if att.is_projectile else i == att.target_house_id)):
+				and (rayon > sqrt(pow((h.x + h.width / 2.0) - ici.x, 2.0) + pow((h.y + h.width / 2.0) - ici.y, 2.0)) or (_touche(att, h) if att.is_projectile else i == att.target_house_id)):
 			perso_attaquer_batiment(att, h, S.characters[i])
 			if att_min > att.attack:
 				att_min = att.attack
@@ -346,7 +348,7 @@ func perso_attaquer_surface(att: VendettaCharacter, px: float, py: float, rayon:
 	for i in range(S.castles.size()):
 		var c: VendettaBuilding = S.castles[i]
 		if S.fiefs[i].team_id != att.team_id and c.is_visible() \
-				and (rayon > sqrt(pow(c.x - att.x, 2.0) + pow(c.y - att.y, 2.0)) or (_touche(att, c) if att.is_projectile else i == att.target_castle_id)):
+				and (rayon > sqrt(pow(c.x - ici.x, 2.0) + pow(c.y - ici.y, 2.0)) or (_touche(att, c) if att.is_projectile else i == att.target_castle_id)):
 			perso_attaquer_batiment(att, c, S.characters[att.target_char_id], no_chateau)
 			if att_min > att.attack:
 				att_min = att.attack

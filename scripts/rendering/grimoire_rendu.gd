@@ -14,25 +14,33 @@ const COULEURS: Dictionary = {   # the light of each, a = strength
 	"phenix": Color(1.0, 0.55, 0.15, 0.5), "cendres": Color(1.0, 0.45, 0.1, 0.6), "etendard": Color(1.0, 0.75, 0.3, 0.2)}
 const CELL: float = 48.0
 const DISQUE: float = 192.0
-const BETE: float = 96.0
 # [sheet, regions] of RPG Maker MZ
 const MZ_FEU := ["Flame", [Rect2(0, 192, 48, 48), Rect2(48, 192, 48, 48), Rect2(96, 192, 48, 48), Rect2(48, 336, 48, 48)]]
 const MZ_GLACE := ["Dungeon_B", [Rect2(144, 288, 48, 96), Rect2(144, 240, 48, 48)]]
 const MZ_LIANES := ["Dungeon_B", [Rect2(384, 336, 48, 96), Rect2(432, 336, 48, 96)]]
 const MZ_BANNIERE := ["Dungeon_C", [Rect2(672, 576, 48, 96)]]
 const MZ_CERCLE := ["Dungeon_C", [Rect2(0, 480, 144, 144)]]
-const FEUILLES: Dictionary = {"loup_spectral": "Persos/Monstres/Loups/Loup", "leve": "Persos/Monstres/Zombies/Zombie", "treant": "Persos/Monstres/Treants/Treant"}
+const FEUILLES: Dictionary = {"loup_spectral": "Persos/Monstres/LoupsSpectraux/Loup spectral", "phenix": "Persos/Monstres/Phenix/Phenix", "leve": "Persos/Monstres/Zombies/Zombie", "treant": "Persos/Monstres/Treants/Treant"}
+const GARDIEN: String = "Persos/Monstres/GardiensAstraux/Gardien astral"
+const VOL: Array[int] = [0, 3, 2, 3]   # the wings: up, level, down
+const ROCHER := Vector2(32.0, 48.0)
+const FAILLE := Vector2(336.0, 208.0)   # drawn for a spell 160 units wide each way
+const FINESSE: float = 3.0
 const PLAT: float = 0.6   # the ground is seen from above, at a slant: a circle is an ellipse
 
 static var _tex: Texture2D = null       # 8x3 cells of 48: flames, ice / roots, banner / single pieces
 static var _cercles: Texture2D = null   # 4 discs of 192: healing, magic, black hole, cracks
-static var _betes: Texture2D = null     # 4x3 cells of 96: treant seen from the front, from behind, phoenix
+static var _roches: Texture2D = null    # 3 rocks, a row each: coming out, out, going down
+static var _faille: Texture2D = null    # the ground that splits, 4 frames, two by two
+static var _coeur: Texture2D = null     # 4 frames of 32x32
 
 
 static func charger(composer) -> void:
 	_tex = composer.get_tex("Decors/Grimoire")
 	_cercles = composer.get_tex("Decors/Cercles")
-	_betes = composer.get_tex("Decors/Invocations")
+	_roches = composer.get_tex("Decors/Roches")
+	_faille = composer.get_tex("Decors/Seisme")
+	_coeur = composer.get_tex("Decors/Coeur")
 
 
 ## Seconds since it was cast, seconds left
@@ -137,6 +145,18 @@ static func _etendard(R: WorldRenderer, pied: Vector2, haut: float, a: float) ->
 			Rect2(MZ_BANNIERE[1][0].position + Vector2(0.0, k * 6.5), Vector2(48.0, 6.5)), Color(1.0, 1.0, 1.0, a))
 
 
+static func _rocher(R: WorldRenderer, sorte: int, etape: int, pied: Vector2) -> void:
+	if _roches != null:
+		R.draw_texture_rect_region(_roches, Rect2(pied - Vector2(ROCHER.x * 0.5, 43.0), ROCHER), Rect2(Vector2(etape, sorte) * ROCHER * FINESSE, ROCHER * FINESSE))
+
+
+## A thread drawn like the rest: a dark line, the colour, a clear heart
+static func _fil(R: WorldRenderer, trace: PackedVector2Array, sombre: Color, vif: Color, clair: Color, gros: float = 1.0) -> void:
+	R.draw_polyline(trace, sombre, 5.0 * gros)
+	R.draw_polyline(trace, vif, 3.0 * gros)
+	R.draw_polyline(trace, clair, 1.0)
+
+
 static func _anneau(R: WorldRenderer, ici: Vector2, r: float, c: Color, l: float) -> void:
 	R.draw_set_transform_matrix(Transform2D(0.0, Vector2(1.0, PLAT), 0.0, ici))
 	R.draw_arc(Vector2.ZERO, r, 0.0, TAU, 48, c, l, true)
@@ -170,10 +190,11 @@ static func sol(R: WorldRenderer, vue: Rect2) -> void:
 				for k in range(7):
 					_halo(R, ici.lerp(fin, k / 6.0), 24.0, Color(0.12, 0.05, 0.02, a * 0.55) if z["genre"] == "mur_feu" else Color(0.75, 0.92, 1.0, a * 0.7))
 			"seisme":
-				_disque(R, 3, ici, _rayon(z) * minf(1.0, age * 2.5), clampf(1.5 - age, 0.0, 1.0))
-				for k in range(3):
-					var q: float = clampf(age * 1.5 - k * 0.22, 0.0, 1.0)
-					_anneau(R, ici, _rayon(z) * q, Color(0.85, 0.68, 0.42, (1.0 - q) * 0.9), 7.0 * (1.0 - q) + 1.0)
+				if _faille != null:   # it splits, embers show, then it goes cold
+					var e: int = 0 if age < 0.08 else 1 if age < 0.18 else 2 if age < 0.9 else 3
+					var t_: Vector2 = FAILLE * (_rayon(z) / 160.0)
+					var tremble := Vector2(sin(t * 61.0), cos(t * 53.0)) * 1.5 * clampf(1.0 - age, 0.0, 1.0)
+					R.draw_texture_rect_region(_faille, Rect2(ici - t_ * 0.5 + tremble, t_), Rect2(Vector2(e % 2, e / 2) * FAILLE * FINESSE, FAILLE * FINESSE), Color(1.0, 1.0, 1.0, clampf(_reste(R, z) / 0.4, 0.0, 1.0)))
 			"blizzard":
 				_halo(R, ici, _rayon(z) * 1.25, Color(0.88, 0.95, 1.0, a * 0.85))
 			"trou_noir":
@@ -216,6 +237,13 @@ static func debout(R: WorldRenderer, vue: Rect2) -> Array:
 				for k in range(9):
 					var p: Vector2 = ici + Vector2.from_angle(k * 2.4) * Vector2(1.0, PLAT) * _rayon(z) * sqrt(k / 9.0) * 0.9
 					l.append([p.y, _liane.bind(R, k, p + Vector2(0.0, 5.0), 32.0, a)])
+			"seisme":
+				for k in range(11):   # teeth of rock, from the middle outwards, then back into the ground
+					var p: Vector2 = (ici + Vector2.from_angle(k * 2.4 + 0.5) * Vector2(1.0, PLAT) * _rayon(z) * sqrt((k + 0.6) / 11.0) * 0.95).round()
+					var ne: float = _age(R, z) - k * 0.035
+					var mort: float = _reste(R, z) - (11 - k) * 0.012
+					if ne > 0.0:
+						l.append([p.y, _rocher.bind(R, k % 3, 0 if ne < 0.06 or mort < 0.1 else 1 if ne < 0.12 or mort < 0.2 else 2 if ne < 0.35 else 3, p)])
 			"cendres":
 				l.append([ici.y, _piece.bind(R, 3, 2, ici + Vector2(0.0, 3.0), 38.0, a)])
 	return l
@@ -245,14 +273,11 @@ static func dessus(R: WorldRenderer, vue: Rect2) -> void:
 			"lien":
 				var b: Vector2 = _porteur(R, z, "ami")
 				if b != Vector2.INF:
-					var trace := PackedVector2Array()
-					for k in range(17):
-						var u: float = k / 16.0
-						trace.append(q.lerp(b, u) + (b - q).normalized().orthogonal() * sin(u * 9.0 - t * 7.0) * 5.0 * sin(PI * u))
-					R.draw_polyline(trace, Color(0.55, 0.05, 0.12, a * 0.7), 5.0, true)
-					R.draw_polyline(trace, Color(1.0, 0.62, 0.55, a), 2.0, true)
-					for w: Vector2 in [q, b]:
-						_piece(R, 1, 2, w - Vector2(0.0, 14.0 + 2.0 * sin(t * 6.0)), 17.0, a)
+					R._gestes.ruban(R, Gestes.VIE, q, b, a)   # two strands braided, light running from one to the other
+					if _coeur != null:
+						var e: int = int(t * 7.0) % 4
+						for w: Vector2 in [q, b]:
+							R.draw_texture_rect_region(_coeur, Rect2((w - Vector2(16.0, 46.0 + 1.5 * sin(t * 4.0))).round(), Vector2(32.0, 32.0)), Rect2(e * 96.0, 0.0, 96.0, 96.0), Color(1.0, 1.0, 1.0, a))
 			"bouclier":
 				var plein: float = clampf(float(int(z["reste"])) / 25.0, 0.25, 1.0)
 				R.draw_circle(q, 21.0, Color(0.3, 0.65, 1.0, a * 0.2 * plein))
@@ -274,8 +299,7 @@ static func dessus(R: WorldRenderer, vue: Rect2) -> void:
 					for j in range(13):
 						var u: float = j / 12.0
 						trace.append(de.lerp(ici, u) + (ici - de).normalized().orthogonal() * sin(u * 8.0 + t * 14.0 + k * 2.1) * 7.0 * sin(PI * u))
-					R.draw_polyline(trace, Color(0.5, 0.0, 0.08, a * 0.7), 4.5, true)
-					R.draw_polyline(trace, Color(1.0, 0.35, 0.35, a), 1.8, true)
+					_fil(R, trace, Color(0.2, 0.0, 0.05, a), Color(0.78, 0.1, 0.16, a), Color(1.0, 0.62, 0.55, a), 0.8)
 				for k in range(6):
 					var u: float = fposmod(age * 1.8 + k / 6.0, 1.0)
 					R.draw_circle(de.lerp(ici, u), 2.6, Color(1.0, 0.75, 0.7, a))
@@ -330,8 +354,7 @@ static func _eclair(R: WorldRenderer, points: Array, a: float) -> void:
 			for j in range(n + 1):
 				var ecart: float = (fposmod(sin(float(j * 37 + graine * 91 + k * 13 + brin * 53)) * 4375.85, 1.0) - 0.5) * 24.0 if j > 0 and j < n else 0.0
 				trace.append(de.lerp(vers, float(j) / n) + cote * ecart)
-			R.draw_polyline(trace, Color(0.15, 0.6, 1.0, a * 0.55), 6.0 if brin == 0 else 3.0, true)
-			R.draw_polyline(trace, Color(0.95, 1.0, 1.0, a), 2.2 if brin == 0 else 1.0, true)
+			_fil(R, trace, Color(0.05, 0.16, 0.42, a), Color(0.42, 0.74, 1.0, a), Color(1.0, 1.0, 1.0, a), 1.0 if brin == 0 else 0.6)
 		R.draw_circle(vers, 8.0 * a, Color(0.6, 0.9, 1.0, a * 0.6))
 
 
@@ -377,7 +400,7 @@ static func teinte(c: VendettaCharacter) -> Color:
 	if not c.is_summon or Grimoire.races.is_empty():
 		return Color.WHITE
 	if c.race_idx == int(Grimoire.races["loup_spectral"]):
-		return Color(0.65, 1.35, 1.45, 0.72)
+		return Color(1.0, 1.0, 1.0, 0.85)
 	if c.race_idx == int(Grimoire.races["leve"]):
 		return Color(0.82, 1.05, 0.9, 0.95)
 	return Color.WHITE
@@ -385,7 +408,11 @@ static func teinte(c: VendettaCharacter) -> Color:
 
 ## Its sheet, "": it keeps its race's
 static func image(c: VendettaCharacter) -> String:
-	if not c.is_summon or Grimoire.races.is_empty():
+	if not c.is_summon:
+		return ""
+	if c.race_idx == int(Sorts.races.get("gardien", -1)):
+		return GARDIEN
+	if Grimoire.races.is_empty():
 		return ""
 	for cle: String in FEUILLES:
 		if c.race_idx == int(Grimoire.races[cle]):
@@ -400,15 +427,15 @@ static func phenix(c: VendettaCharacter) -> bool:
 ## False: one of the usual sheets
 static func dessiner(R: WorldRenderer, c: VendettaCharacter, pos: Vector2, alpha: float, eau: int, couleur: Color) -> bool:
 	var feuille: String = image(c)
-	if feuille != "":
-		R.composer.draw_character(R, c, pos, alpha, eau, couleur, false, feuille)
-		return true
-	if _betes == null or not phenix(c):
+	if feuille == "":
 		return false
-	var t: float = 78.0
-	var pas: int = int(R._temps * 9.0) + c.id
-	var haut: float = clampf(1.0 - eau / t, 0.0, 1.0)
-	R.draw_set_transform(pos + Vector2(c.width * 0.5, c.height + 12.0 + 3.0 * sin(R._temps * 4.0)))
-	R.draw_texture_rect_region(_betes, Rect2(-t * 0.5, -t, t, t * haut), Rect2((pas % 4) * BETE, 2 * BETE, BETE, BETE * haut), Color(couleur.r, couleur.g, couleur.b, alpha))
-	R.draw_set_transform(Vector2.ZERO)
+	if phenix(c):   # it beats its wings, even when it stays in the same place
+		var avant: Array = [c.walk_step, c.moving]
+		c.walk_step = VOL[(int(R._temps * 8.0) + c.id) % 4]
+		c.moving = avant[1] or c.get_volant()
+		R.composer.draw_character(R, c, pos + Vector2(0.0, 6.0 + roundf(3.0 * sin(R._temps * 4.0))), alpha, eau, couleur, not c.get_volant() and not avant[1], feuille)
+		c.walk_step = avant[0]
+		c.moving = avant[1]
+		return true
+	R.composer.draw_character(R, c, pos, alpha, eau, couleur, false, feuille)
 	return true

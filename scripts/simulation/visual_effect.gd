@@ -26,6 +26,9 @@ func activer_effet(type_effet: int, px: int, py: int, largeur_cible: int, hauteu
 		var ed: Dictionary = VB.dget(GameDB.effects, type_effet, {})
 		x = VB.clng(px + (largeur_cible - int(ed.get("width", 0))) / 2.0)
 		y = VB.clng(py + (hauteur_cible - int(ed.get("height", 0))) / 2.0)
+		var sol: int = int(ed.get("ground", 0))
+		if sol > 0:   # (not in VB) a column of light stands at their feet
+			y = VB.clng(py + hauteur_cible - sol)
 		duree = float(ed.get("step_duration", 0.0))
 		nombre_etapes = int(ed.get("steps", 0))
 		temps = 0.0

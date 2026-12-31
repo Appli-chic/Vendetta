@@ -17,7 +17,7 @@ func get_tex(rel_path: String) -> Texture2D:
 		_tex_cache[k] = null
 		return null
 	var tex: Texture2D = load(res_p) as Texture2D
-	if tex != null and (k.begins_with("persos/") or k.begins_with("apparences/") or tex.get_width() == 96 and k.begins_with("objets/") or k.begins_with("ressources/") or k.begins_with("boutons/ui/") or k.begins_with("boutons/construire/") or k == "decors/ressources" or k in ["decors/poissons", "decors/givre", "decors/pieges", "decors/tornade", "decors/astres"]):
+	if tex != null and (k.begins_with("persos/") or k.begins_with("apparences/") or tex.get_width() == 96 and k.begins_with("objets/") or k.begins_with("ressources/") or k.begins_with("boutons/ui/") or k.begins_with("boutons/construire/") or k == "decors/ressources" or k in ["decors/poissons", "decors/givre", "decors/pieges", "decors/tornade", "decors/astres", "decors/souffles", "decors/pointes"]):
 		var ct := CanvasTexture.new()
 		ct.diffuse_texture = tex
 		ct.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
@@ -146,6 +146,8 @@ static func _dessiner_couche(canvas: CanvasItem, tex: Texture2D, pied: Vector2, 
 	var c: Vector2 = cadre(tex)
 	var pos := Vector2(roundf(pied.x - c.x * 0.5), pied.y - c.y)
 	var fin: float = c.y - bas
+	if row > 0:   # always empty; from far away the shadow of the row above would bleed into it
+		haut = maxf(haut, 1.0)
 	var eau: float = clampf(ligne_eau - pos.y, haut, fin)
 	if eau > haut:
 		canvas.draw_texture_rect_region(tex, Rect2(pos.x, pos.y + haut, c.x, eau - haut), Rect2(col * c.x * FINESSE, (row * c.y + haut) * FINESSE, c.x * FINESSE, (eau - haut) * FINESSE), mod)
@@ -159,7 +161,7 @@ static func _dessiner_couche(canvas: CanvasItem, tex: Texture2D, pied: Vector2, 
 const MAINS: Dictionary = {"nainsm": Vector3(1, 3, 3), "nainsf": Vector3(1, 3, 3), "colossesm": Vector3(2, -2, 0), "colossesf": Vector3(2, -2, 0),
 	"fees": Vector3(0, -3, 2), "centauresm": Vector3(0, -22, 9), "centauresf": Vector3(0, -22, 9), "porcotaures": Vector3(9, -8, 9)}
 ## Creatures with their weapon already in their hands, or none
-const SANS_ARME: Array[String] = ["cavaliers", "archimages", "acolytes", "magesruniques", "familiers", "mannequins", "automates"]
+const SANS_ARME: Array[String] = ["cavaliers", "familiers", "mannequins", "automates"]
 const TETIERE: float = 20.0            # the hair above that row goes under a helmet
 const JAMBES: float = 6.0              # and the feet of a rider are hidden
 
@@ -184,7 +186,11 @@ func feuille_arme(objet: int) -> Texture2D:
 		return null
 	if not _armes.has(objet):
 		var o: Dictionary = GameDB.objects[objet]
-		var tex: Texture2D = get_tex("Apparences/Objets/Armes/" + str(o.get("image", ""))) if int(o.get("category", -1)) in [0, 1] else null
+		var tex: Texture2D = null
+		if int(o.get("category", -1)) in [0, 1]:
+			tex = get_tex("Apparences/Objets/Armes/" + str(o.get("image", "")))
+			if tex == null and str(o.get("appearance_file_m", "")) != "":   # the Bombarde: its icon is called Canon
+				tex = get_tex("Apparences/Objets/Armes/" + str(o["appearance_file_m"]).get_basename())
 		_armes[objet] = _teinter(tex, objet)
 	return _armes[objet]
 
@@ -199,17 +205,27 @@ const MAIN_GAUCHE := Vector2(6.0, -2.0)   # in profile, from the near hand: forw
 
 ## The weapon of the second hand: the other side of the body, seen from the front
 ## or from behind; in profile the far hand, darker, in front of the near one
-func _dessiner_main_gauche(canvas: CanvasItem, tex: Texture2D, pied: Vector2, decal: Vector2, col: int, row: int, mod: Color, ligne_eau: float) -> void:
+func _dessiner_main_gauche(canvas: CanvasItem, tex: Texture2D, pied: Vector2, decal: Vector2, col: int, row: int, mod: Color, ligne_eau: float, genre: int) -> void:
+	var frappe: bool = _en_geste(true)
 	if row == 0 or row == 2:
+		var ancre := Vector2(pied.x - decal.x, pied.y + decal.y)
+		if frappe:
+			_tourner(canvas, ancre, genre, row, true, mod, tex)
+			ligne_eau = INF
 		var c: Vector2 = cadre(tex)
-		var x: float = roundf(pied.x - decal.x - c.x * 0.5)
-		var haut: float = pied.y + decal.y - c.y
+		var x: float = roundf(ancre.x - c.x * 0.5)
+		var haut: float = ancre.y - c.y
 		var sec: float = clampf(ligne_eau - haut, 0.0, c.y)
 		if sec > 0.0:   # a negative width turns the picture over
 			canvas.draw_texture_rect_region(tex, Rect2(x, haut, -c.x, sec), Rect2(col * c.x * FINESSE, row * c.y * FINESSE, c.x * FINESSE, sec * FINESSE), mod)
-		return
-	var avant: float = MAIN_GAUCHE.x if row == 1 else -MAIN_GAUCHE.x
-	_dessiner_couche(canvas, tex, pied + decal + Vector2(avant, MAIN_GAUCHE.y), col, row, Color(mod.r * 0.78, mod.g * 0.78, mod.b * 0.84, mod.a), ligne_eau)
+	else:
+		var ancre: Vector2 = pied + decal + Vector2(MAIN_GAUCHE.x if row == 1 else -MAIN_GAUCHE.x, MAIN_GAUCHE.y)
+		if frappe:
+			_tourner(canvas, ancre, genre, row, true, mod, tex)
+			ligne_eau = INF
+		_dessiner_couche(canvas, tex, ancre, col, row, Color(mod.r * 0.78, mod.g * 0.78, mod.b * 0.84, mod.a), ligne_eau)
+	if frappe:
+		canvas.draw_set_transform_matrix(penche)
 
 
 static func _teinter(tex: Texture2D, objet: int) -> Texture2D:
@@ -234,7 +250,204 @@ static func lisser(tex: Texture2D) -> Texture2D:
 	return _lisses[tex]
 
 
+var geste: Array = []            # what who is drawn next is doing (Gestes.geste), []: nothing
+var penche := Transform2D.IDENTITY   # ... and how they lean, already set on the canvas
+var pointe := Vector2.ZERO       # where the end of their weapon, or their hand, was drawn
+
+## How a weapon is carried: its angle (degrees, turned to the right), where it is
+## held in profile and from the front (from the feet), and its length from there
+const PORT: Array = [   # by kind (Panoplies)
+	[-90, Vector2(6, -12), Vector2(7, -11), 4], [-45, Vector2(3, -7), Vector2(5, -7), 14], [-45, Vector2(3, -8), Vector2(5, -8), 9],
+	[-62, Vector2(2, -12), Vector2(4, -8), 18], [-90, Vector2(2, -12), Vector2(6, -8), 14], [-90, Vector2(2, -12), Vector2(6, -8), 13],
+	[-90, Vector2(2, -12), Vector2(8, -11), 16], [-90, Vector2(2, -12), Vector2(6, -9), 14], [-90, Vector2(2, -12), Vector2(8, -11), 15],
+	[0, Vector2(4, -12), Vector2(6, -12), 6], [0, Vector2(3, -12), Vector2(3, -12), 8], [0, Vector2(0, -11), Vector2(5, -10), 14],
+	[-90, Vector2(1, -9), Vector2(8, -9), 8], [-90, Vector2(8, -10), Vector2(7, -10), 4], [-90, Vector2(5, -10), Vector2(-7, -10), 4],
+]
+const TRAINE: int = 5            # pieces of the trail of a blade
+
+
+## The angle a weapon is carried at, seen this way (radians)
+static func _port(genre: int, row: int, gauche: bool) -> float:
+	var a: float = float(PORT[genre][0])
+	if genre == Panoplies.FUSIL and row % 2 == 0:   # upright, from the front
+		a = -90.0
+	if (row == 0 or row == 3) != (gauche and row % 2 == 0):
+		a = 180.0 - a
+	return deg_to_rad(a)
+
+
+static func _prise(genre: int, row: int, gauche: bool) -> Vector2:
+	var p: Vector2 = PORT[genre][1 if row % 2 == 1 else 2]
+	return Vector2(-p.x, p.y) if (row == 0 or row == 3) != (gauche and row % 2 == 0) else p
+
+
+## The angle of the weapon at this moment of the gesture, and its keys
+func _angle(k: float, genre: int, row: int, gauche: bool) -> Array:
+	var v: Array = Choregraphie.cles(Choregraphie.GESTES[geste[0]][3], maxf(k, 0.0))
+	var repos: float = _port(genre, row, gauche)
+	var vers: float = geste[3].angle()
+	var s: float = -1.0 if (row == 3) != (gauche and row % 2 == 0) else 1.0
+	var a: float
+	if v[0] is Array:
+		var de: float = repos if v[0][0] == Choregraphie.REPOS else vers + s * deg_to_rad(v[0][0])
+		var la: float = repos if v[0][1] == Choregraphie.REPOS else vers + s * deg_to_rad(v[0][1])
+		a = lerp_angle(de, la, v[0][2])
+	else:
+		a = vers + s * deg_to_rad(v[0])
+	if k < 0.0:   # being raised
+		a = lerp_angle(repos, a, k + 1.0)
+		v[1] *= k + 1.0
+		v[2] *= k + 1.0
+	return [a, v]
+
+
+## Does this hand take part in the gesture?
+func _en_geste(gauche: bool) -> bool:
+	return not geste.is_empty() and geste[1] and (geste[4] == 2 or (geste[4] == 1) == gauche)
+
+
+## Turns the canvas for a weapon held by somebody who strikes; the trail of its
+## blade is drawn first. Whoever calls puts the canvas back
+func _tourner(canvas: CanvasItem, pied: Vector2, genre: int, row: int, gauche: bool, mod: Color, tex: Texture2D) -> void:
+	var k: float = geste[2]
+	var e: Array = _angle(k, genre, row, gauche)
+	var prise: Vector2 = pied + _prise(genre, row, gauche)
+	var ici: Vector2 = prise + geste[3] * float(e[1][1]) - Vector2(0.0, float(e[1][2]))
+	var long: float = float(PORT[genre][3]) + 6.0
+	pointe = ici + Vector2.from_angle(e[0]) * long
+	var g: Array = Choregraphie.GESTES[geste[0]]
+	if g[2] > 0.0 and k > g[1] and k < g[2] + 0.12 and genre > Panoplies.POING and genre < Panoplies.ARC:
+		var c: Color = _lueur(tex)
+		var a: float = 0.62 * mod.a * clampf((g[2] + 0.12 - k) / 0.12, 0.0, 1.0)
+		var a0: float = e[0]
+		for j in range(TRAINE):
+			var kj: float = k - 0.030 * (j + 1) * (0.4 / g[0])
+			if kj < g[1]:
+				break
+			var a1: float = _angle(kj, genre, row, gauche)[0]
+			if absf(a1 - a0) > 1.6:
+				break
+			var u0 := Vector2.from_angle(a0)
+			var u1 := Vector2.from_angle(a1)
+			var c0 := Color(c, a * (1.0 - float(j) / TRAINE))
+			var c1 := Color(c, a * (1.0 - float(j + 1) / TRAINE))
+			canvas.draw_primitive([ici + u0 * long * 0.45, ici + u0 * long, ici + u1 * long * (1.0 - 0.02 * j), ici + u1 * long * (0.45 + 0.08 * j)], [Color(c, 0.0), c0, c1, Color(c, 0.0)], PackedVector2Array())
+			a0 = a1
+	canvas.draw_set_transform_matrix(penche * Transform2D(0.0, ici) * Transform2D(e[0] - _port(genre, row, gauche), Vector2.ZERO) * Transform2D(0.0, -prise))
+
+
+## The colour a blade leaves in the air
+static func _lueur(tex: Texture2D) -> Color:
+	var c = _lueurs.get(tex)
+	if c == null:
+		c = _chercher_lueur(tex)
+		_lueurs[tex] = c
+	return c
+
+
+static var _lueurs: Dictionary = {}    # sheet of a weapon -> the colour of its trail
+
+static func _chercher_lueur(tex: Texture2D) -> Color:
+	var f: String = tex.resource_path if not tex is CanvasTexture else (tex as CanvasTexture).diffuse_texture.resource_path if (tex as CanvasTexture).diffuse_texture != null else ""
+	f = f.get_file().to_lower()
+	for cle: String in LUEURS:
+		if f.contains(cle):
+			return LUEURS[cle]
+	return Color(0.95, 0.97, 1.0)
+
+
+const LUEURS: Dictionary = {"feu": Color(1.0, 0.6, 0.2), "flamberge": Color(1.0, 0.6, 0.2), "glace": Color(0.5, 0.88, 1.0), "cristal": Color(0.5, 0.9, 1.0),
+	"runique": Color(0.78, 0.55, 1.0), "astrale": Color(0.7, 0.65, 1.0), "mortel": Color(0.8, 0.45, 0.95), "affaiblissant": Color(0.7, 0.95, 0.4),
+	"blanc": Color(1.0, 0.95, 0.7), "nacree": Color(1.0, 0.9, 1.0), "faux": Color(0.75, 0.9, 0.95), "broyeuse": Color(1.0, 0.5, 0.45),
+	"sorcier": Color(0.5, 1.0, 0.6), "mage": Color(0.5, 0.75, 1.0), "eventail": Color(1.0, 0.65, 0.8)}
+
+
+## The weapon in the hand
+func _dessiner_arme(canvas: CanvasItem, tex: Texture2D, pied: Vector2, col: int, row: int, mod: Color, ligne_eau: float, genre: int) -> void:
+	if not _en_geste(false):
+		_dessiner_couche(canvas, tex, pied, col, row, mod, ligne_eau)
+		return
+	_tourner(canvas, pied, genre, row, false, mod, tex)
+	_dessiner_couche(canvas, tex, pied, col, row, mod, INF)
+	canvas.draw_set_transform_matrix(penche)
+
+
+## The shield goes forward when it strikes, or when they hide behind it
+func _avance_bouclier() -> Vector2:
+	if geste.is_empty() or not geste[1] or geste[2] < 0.0:
+		return Vector2.ZERO
+	var k: float = geste[2]
+	match geste[0]:
+		"heurt":
+			return geste[3] * 8.0 * clampf(k / 0.25, 0.0, 1.0) * clampf((1.0 - k) / 0.4, 0.0, 1.0)
+		"parade":
+			return (geste[3] * 5.0 - Vector2(0.0, 3.0)) * clampf(k / 0.1, 0.0, 1.0) * clampf((1.0 - k) / 0.15, 0.0, 1.0)
+	return Vector2.ZERO
+
+
 ## The race's fixed sheet, its folder and [weapon or null, second blade or null, shield or null]
+## The attack sheets (Persos/Attaques, same name as the sheet): 6 poses (Gestes) by
+## 3 directions, up, right, down; the left is the right turned over. SOUS rows more
+## than the walking sheet under the feet: a fist, a head go lower. Large, so read
+## when first needed, and only the last ones are kept.
+const SOUS: float = 20.0
+const ATTAQUES_MAX: int = 10
+var pose: int = -1               # of who is drawn next, -1: as usual
+var pose_sens: int = 0
+var _attaques: Dictionary = {}   # sheet -> [path of its attack sheet or "", texture or null, asked for, last use in ms]
+
+
+func a_attaque(c: VendettaCharacter) -> bool:
+	var corps: Texture2D = null
+	var feuille: String = GrimoireRendu.image(c)
+	if feuille == "" and VB.sim != null:
+		feuille = FauneRendu.image(VB.sim, c)
+	if feuille != "":
+		corps = get_tex(feuille)
+	elif utilise_apparence_fixe(c):
+		corps = _feuille_fixe(c, GameDB.races[c.race_idx])[0]
+	return corps != null and _attaque(corps)[0] != ""
+
+
+## Its entry, asked for in the background
+func _attaque(corps: Texture2D) -> Array:
+	var e = _attaques.get(corps)
+	if e == null:
+		var source: Texture2D = (corps as CanvasTexture).diffuse_texture if corps is CanvasTexture else corps
+		var nom: String = source.resource_path
+		e = [GameDB.resolve_image("Persos/Attaques/" + nom.get_file()) if "/monstres/" in nom.to_lower() else "", null, false, 0]
+		_attaques[corps] = e
+	if e[0] == "":
+		return e
+	e[3] = Time.get_ticks_msec()
+	if e[1] == null:
+		if not e[2]:
+			e[2] = ResourceLoader.load_threaded_request(e[0]) == OK
+		elif ResourceLoader.load_threaded_get_status(e[0]) == ResourceLoader.THREAD_LOAD_LOADED:
+			var ct := CanvasTexture.new()
+			ct.diffuse_texture = ResourceLoader.load_threaded_get(e[0])
+			ct.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+			e[1] = ct
+			_oublier_attaques()
+	return e
+
+
+func _oublier_attaques() -> void:
+	var l: Array = _attaques.values().filter(func(e: Array) -> bool: return e[1] != null)
+	if l.size() > ATTAQUES_MAX:
+		l.sort_custom(func(x: Array, y: Array) -> bool: return x[3] < y[3])
+		l[0][1] = null
+		l[0][2] = false
+
+
+static func _dessiner_attaque(canvas: CanvasItem, tex: Texture2D, pied: Vector2, col: int, row: int, mod: Color, ligne_eau: float) -> void:
+	var c := Vector2(tex.get_width() / (6.0 * FINESSE), tex.get_height() / (3.0 * FINESSE))
+	var pos := Vector2(roundf(pied.x - c.x * 0.5), pied.y + SOUS - c.y)
+	var haut: float = clampf(ligne_eau - pos.y, 0.0, c.y)   # nothing of a blow is seen under the water
+	var l: float = -c.x if row == 3 else c.x
+	canvas.draw_texture_rect_region(tex, Rect2(pos.x, pos.y, l, haut), Rect2(col * c.x * FINESSE, (1 if row == 3 else row) * c.y * FINESSE, c.x * FINESSE, haut * FINESSE), mod)
+
+
 func _feuille_fixe(c: VendettaCharacter, r: Dictionary) -> Array:
 	var cle: Array = [c.race_idx, c.female, c.race_sprite_file]
 	if not _fixes.has(cle):
@@ -332,6 +545,11 @@ func draw_character(canvas: CanvasItem, c: VendettaCharacter, screen_pos: Vector
 	var debout: bool = immobile or (not c.moving and not c.get_volant() and not c.is_projectile)
 	var col: int = 1 if c.walk_step == 3 or debout else clampi(c.walk_step, 0, 2)   # 1: standing
 	var row: int = clampi((sens if sens > 0 else regard(c)) - 1, 0, 3)
+	if not geste.is_empty():
+		if pose_sens > 0 and sens == 0:   # turned towards who they strike, or spinning
+			row = pose_sens - 1
+		if geste[1] and debout:   # one foot forward, or back to gather strength
+			col = 0 if geste[2] < 0.0 else 2 if geste[2] < 0.6 else 1
 	var mod := Color(teinte.r, teinte.g, teinte.b, alpha)
 	var pied := screen_pos + Vector2(c.width * 0.5, c.height)
 	# In the water: one waterline for every layer (mount, body, equipment);
@@ -351,6 +569,11 @@ func draw_character(canvas: CanvasItem, c: VendettaCharacter, screen_pos: Vector
 		var f: Array = _feuille_fixe(c, r) if feuille == "" else [get_tex(feuille), feuille.get_base_dir().get_file().to_lower()]
 		corps = f[0]
 		dossier = f[1]
+	if fixe and pose >= 0 and corps != null:
+		var attaque: Texture2D = _attaque(corps)[1]
+		if attaque != null:
+			_dessiner_attaque(canvas, attaque, pied, pose, clampi((pose_sens if pose_sens > 0 else row + 1) - 1, 0, 3), mod, ligne_eau)
+			return
 	var gabarit: Dictionary = {} if fixe else GABARITS.get(r.get("gabarit", ""), {})
 	if not gabarit.is_empty():
 		dossier = gabarit["mains"]
@@ -377,31 +600,65 @@ func draw_character(canvas: CanvasItem, c: VendettaCharacter, screen_pos: Vector
 		_dessiner_couche(canvas, mount_tex, pied, col, row, mod, ligne_eau)
 
 	var rider_col: int = 1 if jambes > 0.0 else col
-	var armes: Array[Texture2D] = []
+	var arme: Texture2D = null
+	var genre: int = Panoplies.POING
+	var bouclier: Texture2D = null
 	var gauche: Texture2D = null       # a second blade, in the other hand
+	var genre_gauche: int = Panoplies.POING
 	var decal := Vector2.ZERO
 	if not (fixe and (corps == null or SANS_ARME.has(dossier) or cadre(corps) != CADRE and not MAINS.has(dossier))):
-		for i in range(mini(2, c.equipped.size())):
-			if c.equipped[i] >= 0 and not (i == 1 and c.equipped[0] == c.equipped[1] and int(GameDB.objects[c.equipped[1]].get("category", 0)) == 1):
-				var arme: Texture2D = feuille_arme(c.equipped[i])
-				if arme != null and i == 1 and not armes.is_empty() and est_lame(c.equipped[0]) and est_lame(c.equipped[1]):
-					gauche = arme
-				elif arme != null:
-					armes.append(arme)
-		if fixe and feuille == "" and armes.is_empty() and (c.joueur > 0 or montrer_armes):   # the villagers of these races work empty-handed
-			var tenus: Array = _feuille_fixe(c, r)[2]
-			for i in [0, 2]:
-				if tenus[i] != null:
-					armes.append(tenus[i])
-			gauche = tenus[1]
-		if (fixe or not gabarit.is_empty()) and not armes.is_empty() and MAINS.has(dossier):
+		var tenus: Array = Panoplies.tenue(c)
+		for f: String in tenus:   # those of the computer: the weapon of the moment, the tool of their trade
+			var g: int = Panoplies.genre_feuille(f)
+			if g == Panoplies.BOUCLIER:
+				bouclier = get_tex(f)
+			elif arme == null:
+				arme = get_tex(f)
+				genre = g
+			else:
+				gauche = get_tex(f)
+				genre_gauche = g
+		if tenus.is_empty():
+			for i in range(mini(2, c.equipped.size())):
+				var o: int = c.equipped[i]
+				if o < 0 or i == 1 and c.equipped[0] == o and int(GameDB.objects[o].get("category", 0)) == 1:
+					continue
+				var tex: Texture2D = feuille_arme(o)
+				if tex == null:
+					continue
+				if Panoplies.genre(o) == Panoplies.BOUCLIER:
+					bouclier = tex
+				elif arme == null:
+					arme = tex
+					genre = Panoplies.genre(o)
+				else:
+					gauche = tex
+					genre_gauche = Panoplies.genre(o)
+		if fixe and feuille == "" and arme == null and bouclier == null and (c.joueur > 0 or montrer_armes):   # the villagers of these races work empty-handed
+			var siens: Array = _feuille_fixe(c, r)[2]
+			arme = siens[0]
+			gauche = siens[1]
+			bouclier = siens[2]
+			if arme != null:
+				genre = Panoplies.genre_feuille((arme as CanvasTexture).diffuse_texture.resource_path if arme is CanvasTexture else arme.resource_path)
+			if gauche != null:
+				genre_gauche = Panoplies.genre_feuille((gauche as CanvasTexture).diffuse_texture.resource_path if gauche is CanvasTexture else gauche.resource_path)
+		if not geste.is_empty() and Souffles.ARTS.has(geste[5]) and Souffles.ARTS[geste[5]][5] != "":   # another weapon, for this once; thrown, it leaves the hand
+			arme = get_tex(Souffles.ARTS[geste[5]][5]) if geste[0] != "lancer" or geste[2] < 0.32 else null
+			genre = Panoplies.genre_feuille(Souffles.ARTS[geste[5]][5])
+			gauche = null
+		if (fixe or not gabarit.is_empty()) and (arme != null or bouclier != null) and MAINS.has(dossier):
 			var m: Vector3 = MAINS[dossier]
 			decal = [Vector2(-m.x, m.y), Vector2(m.z, m.y), Vector2(m.x, m.y), Vector2(-m.z, m.y)][row]
+	pointe = pied_cavalier + decal + (Vector2(0.0, -34.0) if not geste.is_empty() and geste[0] == "incante_ciel" else (geste[3] * 11.0 if not geste.is_empty() else Vector2.ZERO) - Vector2(0.0, 13.0))
+	var avance: Vector2 = _avance_bouclier() if bouclier != null else Vector2.ZERO
 	if row == 0:   # seen from behind, they are in front of the body
-		for arme in armes:
-			_dessiner_couche(canvas, arme, pied_cavalier + decal, rider_col, row, mod, ligne_eau)
+		if arme != null:
+			_dessiner_arme(canvas, arme, pied_cavalier + decal, rider_col, row, mod, ligne_eau, genre)
+		if bouclier != null:
+			_dessiner_couche(canvas, bouclier, pied_cavalier + decal + avance, rider_col, row, mod, ligne_eau)
 	if gauche != null and row != 2:   # in profile it is the far hand, held further forward
-		_dessiner_main_gauche(canvas, gauche, pied_cavalier, decal, rider_col, row, mod, ligne_eau)
+		_dessiner_main_gauche(canvas, gauche, pied_cavalier, decal, rider_col, row, mod, ligne_eau, genre_gauche)
 
 	if fixe:
 		if corps != null:
@@ -473,10 +730,12 @@ func draw_character(canvas: CanvasItem, c: VendettaCharacter, screen_pos: Vector
 			_dessiner_couche(canvas, ailes, pied_cavalier, rider_col, row, mod, ligne_eau)
 
 	if row != 0:
-		for arme in armes:
-			_dessiner_couche(canvas, arme, pied_cavalier + decal, rider_col, row, mod, ligne_eau)
+		if arme != null:
+			_dessiner_arme(canvas, arme, pied_cavalier + decal, rider_col, row, mod, ligne_eau, genre)
+		if bouclier != null:
+			_dessiner_couche(canvas, bouclier, pied_cavalier + decal + avance, rider_col, row, mod, ligne_eau)
 	if gauche != null and row == 2:
-		_dessiner_main_gauche(canvas, gauche, pied_cavalier, decal, rider_col, row, mod, ligne_eau)
+		_dessiner_main_gauche(canvas, gauche, pied_cavalier, decal, rider_col, row, mod, ligne_eau, genre_gauche)
 	if mount_tex != null and mount_fg:
 		_dessiner_couche(canvas, mount_tex, pied, col, row, mod, ligne_eau)
 

@@ -261,6 +261,8 @@ var force_sort: int = 0                 # not in VB: strength of a spell in flig
 var entrave_fin: int = 0                # not in VB: duree_partie until which a trap holds it (Sorts)
 var envol_debut: int = 0                # ... and between which a tornado carries it
 var envol_fin: int = 0
+var souffle_pret: int = 0              # not in VB: duree_partie from which it can breathe again (Souffles)
+var arts_faits: int = 0                # ... how many times it has, in this fight
 var repas_fin: int = 0                  # not in VB: duree_partie until which a meal of the inn helps it fight (Auberge)
 var compagnon: int = 0                  # not in VB: a hired mercenary or a tame wolf (Auberge), 0: neither
 var nourri_fin: int = 0                 # not in VB: duree_partie until which it is well fed (Peche)
@@ -1290,7 +1292,9 @@ func deplacement2(perso_cible: VendettaCharacter, maison_cible: VendettaBuilding
 								if morale > cost_morale:
 									if get_argent() >= cost_gold:
 										if _res_raw(cost_res_idx) >= cost_res_qty:
-											if projectile_race >= 0:
+											if action <= 302 and not is_projectile:
+												Souffles.porter(S, self, perso_cible if action == 300 else maison_cible if action == 301 else chateau_cible)
+											if projectile_race >= 0 and not Panoplies.degaine(self):
 												projectile_launched = projectile_race
 												if action == 303:
 													deplacement3(maison_cible)
@@ -1345,6 +1349,8 @@ func deplacement2(perso_cible: VendettaCharacter, maison_cible: VendettaBuilding
 			if walk_step > 3:
 				walk_step = 0
 	else:
+		if action >= 300 and action <= 302 and joueur == 0 and not is_projectile and S.duree_partie >= souffle_pret:
+			Souffles.approcher(S, self, perso_cible if action == 300 else maison_cible if action == 301 else chateau_cible)
 		deplacement3(maison_cible)
 		if moving or get_volant():
 			walk_step += 1
@@ -3260,8 +3266,14 @@ func calculer_vitalite() -> void:
 
 
 func get_effet_attaque() -> int:
+	var montre: int = Panoplies.effet(self) if joueur == 0 and not is_projectile else -1   # (not in VB) that of the weapon they are seen with
+	if montre >= 0:
+		return montre
 	if _eq_actif(0):
 		return int(VB.of(_eq_num(0), "attack_effect", -1))
+	for i in range(1, equipped.size()):   # (not in VB) bare-handed: their fangs, if they have them on
+		if _eq_cat(i) == 3 and int(VB.of(_eq_num(i), "attack_effect", -1)) >= 0:
+			return int(VB.of(_eq_num(i), "attack_effect", -1))
 	return attack_effect
 
 

@@ -2,16 +2,16 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://0wjukkjvn21b"
-path="res://.godot/imported/Invocations.png-068045413f4f35a77851bf4b80bd7310.ctex"
+uid="uid://d2xl2c8yu5mri"
+path="res://.godot/imported/086-Elemental04.png-29c8d7dda73ae4fde844493691c2ad4c.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://assets/images/Decors/Invocations.png"
-dest_files=["res://.godot/imported/Invocations.png-068045413f4f35a77851bf4b80bd7310.ctex"]
+source_file="res://assets/images/Persos/Attaques/086-Elemental04.png"
+dest_files=["res://.godot/imported/086-Elemental04.png-29c8d7dda73ae4fde844493691c2ad4c.ctex"]
 
 [params]
 

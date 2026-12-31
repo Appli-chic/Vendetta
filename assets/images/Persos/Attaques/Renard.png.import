@@ -2,16 +2,16 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://df8hcsn1p01jq"
-path="res://.godot/imported/Coup de hache2.png-c248af4ab1420f6a7e85e8979282635b.ctex"
+uid="uid://qnlhc35n51dc"
+path="res://.godot/imported/Renard.png-da18398d99a148032c4dc7835383982a.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://assets/images/Effets/Coup de hache2.png"
-dest_files=["res://.godot/imported/Coup de hache2.png-c248af4ab1420f6a7e85e8979282635b.ctex"]
+source_file="res://assets/images/Persos/Attaques/Renard.png"
+dest_files=["res://.godot/imported/Renard.png-da18398d99a148032c4dc7835383982a.ctex"]
 
 [params]
 
@@ -24,7 +24,7 @@ compress/rdo_quality_loss=0.0
 compress/hdr_compression=1
 compress/normal_map=0
 compress/channel_pack=0
-mipmaps/generate=false
+mipmaps/generate=true
 mipmaps/limit=-1
 mipmaps/preserve_alpha_test_coverage=false
 mipmaps/alpha_test_threshold=0.5

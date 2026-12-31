@@ -1117,6 +1117,7 @@ func _load_effects() -> void:
 				"file": ini.get_str(sec, "Fichier", ""),
 				"width": ini.get_int(sec, "Largeur", 48),
 				"height": ini.get_int(sec, "Hauteur", 48),
+				"ground": ini.get_int(sec, "Pied", 0),   # not in VB: the row that stands on the ground, 0: none
 				"steps": ini.get_int(sec, "NombreEtapes", 1),
 				"step_duration": ini.get_float(sec, "DureeEtape", 1.0),
 				"sound": ini.get_str(sec, "Son", ""),

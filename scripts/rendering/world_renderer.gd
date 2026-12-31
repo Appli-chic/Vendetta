@@ -59,9 +59,9 @@ static var _terrain_mz_essaye: bool = false
 var _couches_terrain: Array[Node2D] = []  # MZ terrain + decor, drawn behind _draw()
 var _res_tex: Texture2D
 var _tornade_tex: Texture2D            # TORNADE_ETAPES frames in a row
-var _givre_tex: Texture2D              # 4 frames 96 px wide: the shard (towards the right), the ball
+var _givre_tex: Texture2D              # 4 frames of 48x48: the shard (towards the right), the ball
 var _astres_tex: Texture2D             # 96x192 each, pointing down: 2 frames of the meteor, 2 of the star
-var _pieges_tex: Texture2D             # 96 px each: the traps as Alliages numbers them, set, then closed
+var _pieges_tex: Texture2D             # 40x40 each: the traps as Alliages numbers them, set, then closed
 var _embarques: Dictionary = {}        # instance id -> {"k": 0 (on foot) to 1 (in the boat), "pied", "sens": the boat}
 var _delta: float = 0.0
 const DUREE_EMBARQUER: float = 0.4     # s
@@ -70,7 +70,10 @@ var _poissons_tex: Texture2D           # a school of fish, POISSONS_ETAPES frame
 const POISSONS_ETAPES: int = 32
 const POISSONS_PX: float = 96.0       # one frame, drawn over 32 world px
 const TORNADE_ETAPES: int = 8
-const TEINTE_GARDIEN := Color(1.15, 0.8, 1.45)
+const TEINTE_RAGE := Color(1.6, 0.62, 0.55)
+const TORNADE := Vector2(64.0, 84.0)
+const FINESSE: float = 3.0            # these sheets, like all the drawings: 3 pixels for one of the world
+var _gestes := Gestes.new()
 const TEINTE_GIVRE := Color(0.55, 0.85, 1.45)
 # Decors/Ressources: RES_VARIANTES drawings of each kind side by side, RES_TAILLE
 # world pixels each (sheet enlarged by FINESSE), standing on the bottom middle of
@@ -147,6 +150,8 @@ func _ready() -> void:
 	_pieges_tex = composer.get_tex("Decors/Pieges")
 	_astres_tex = composer.get_tex("Decors/Astres")
 	GrimoireRendu.charger(composer)
+	_gestes.charger(composer)
+	SoufflesRendu.charger(composer)
 	_maillage_ombre = _creer_disque(Color.BLACK, [Vector2(0.0, 1.0), Vector2(0.6, 0.7), Vector2(1.0, 0.0)])
 	_maillage_halo = _creer_disque(Color.WHITE, [Vector2(0.0, 0.8), Vector2(0.35, 0.55), Vector2(0.7, 0.18), Vector2(1.0, 0.0)])
 	_maillage_nuit = _creer_disque(Color(0.02, 0.03, 0.14), [Vector2(0.0, 0.12), Vector2(0.55, 0.16), Vector2(1.0, 0.55), Vector2(40.0, 0.55)])
@@ -237,6 +242,30 @@ func avant_tick() -> void:
 	_gen_precedentes = gen
 
 
+var _tick_vu: int = -1
+
+## Just after a tick: the blows struck in it, at once with their effects
+func _suivre_gestes() -> void:
+	if sim == null or sim.duree_partie == _tick_vu:
+		return
+	_tick_vu = sim.duree_partie
+	if not _effets:
+		return
+	_gestes.debut_tick(get_view_world_rect(), sim)
+	for c in sim.characters:
+		if (c.is_projectile or c.is_summon) and not c.alive:
+			continue
+		var id: int = c.get_instance_id()
+		var meme: bool = int(_gen_precedentes.get(id, -1)) == c.spawn_gen
+		if c.is_projectile:
+			if not meme:
+				_gestes.depart(sim, c)
+		elif meme:
+			var avant = _pv_vus.get(id)
+			_gestes.suivre(sim, c, avant != null and c.hp < float(avant) - 0.5 and c.alive)
+	_gestes.fin_tick()
+
+
 ## While paused, the previous positions become the current ones, so resuming
 ## does not draw everyone one tick back
 func figer() -> void:
@@ -269,6 +298,7 @@ func bind_simulation(p_sim: GameSimulation) -> void:
 	_gen_precedentes.clear()
 	_pv_vus.clear()
 	_flashs.clear()
+	_gestes.vider()
 	_embarques.clear()
 	interp_alpha = 1.0
 	_bake_terrain_chunks()
@@ -600,6 +630,8 @@ func _process(delta: float) -> void:
 	_delta = delta
 	_suivre_neige()
 	_suivre_flashs(delta)
+	_suivre_gestes()
+	_gestes.avancer(delta)
 	_couche_brouillard.suivre(sim, delta)
 	queue_redraw()
 	if _couche_lueurs != null and _couche_lueurs.visible:
@@ -1011,6 +1043,8 @@ func _draw() -> void:
 	_dessiner_chutes(view_rect, true)
 	if not sim.sorts.is_empty():
 		GrimoireRendu.sol(self, view_rect)
+	if not sim.souffles.is_empty():
+		SoufflesRendu.sol(self)
 
 	# 7. Selection Box around Player's Occupied Building (Afficher_CadreSelection)
 	var p: VendettaCharacter = sim.get_player()
@@ -1033,6 +1067,8 @@ func _draw() -> void:
 
 	# 8. Characters and projectiles (Afficher_Persos), over every building
 	var debout: Array = GrimoireRendu.debout(self, view_rect) if not sim.sorts.is_empty() else []
+	if not sim.souffles.is_empty():
+		debout.append_array(SoufflesRendu.debout(self))
 	debout.sort_custom(func(a: Array, b: Array) -> bool: return a[0] < b[0])
 	for item in _persos_a_dessiner(view_rect):
 		while not debout.is_empty() and debout[0][0] < item["pied"]:   # flames, ice: among them
@@ -1053,11 +1089,13 @@ func _draw() -> void:
 			var fd: Dictionary = GameDB.effects[fm.effect_idx]
 			var fr := Rect2(fm.x, fm.y, float(fd.get("width", 48)), float(fd.get("height", 48)))
 			if ftex != null and view_rect.intersects(fr) and _en_vue(fr.get_center().x, fr.get_center().y):
-				draw_texture_rect_region(ftex, fr, Rect2(float(fm.step) * fr.size.x, 0.0, fr.size.x, fr.size.y))
+				_dessiner_effet(ftex, fr, fm.step)
 
 	_dessiner_chutes(view_rect, false)
 	if not sim.sorts.is_empty():
 		GrimoireRendu.dessus(self, view_rect)
+	if not sim.souffles.is_empty():
+		SoufflesRendu.dessus(self)
 
 	# 10. Visual Effects
 	for ve in sim.effects:
@@ -1068,7 +1106,8 @@ func _draw() -> void:
 			var ed: Dictionary = GameDB.effects[ve.effect_idx]
 			var ew: int = int(ed.get("width", 48))
 			var eh: int = int(ed.get("height", 48))
-			draw_texture_rect_region(etex, Rect2(ve.x, ve.y, float(ew), float(eh)), Rect2(float(ve.step * ew), 0.0, float(ew), float(eh)))
+			_dessiner_effet(etex, Rect2(ve.x, ve.y, float(ew), float(eh)), ve.step)
+	_gestes.dessiner(self)
 
 	if _effets:
 		if _vie_eau != null:
@@ -1098,8 +1137,12 @@ func _draw() -> void:
 				continue
 			var pt: int = int(GameSimulation.cfg_degats.get("taille_critique" if bool(ft.get("critical", false)) else "taille_normale", 8))
 			var px: int = roundi(float(pt) * 96.0 / 72.0)
-			draw_string(police, Vector2(x, y + police.get_ascent(px)), str(ft["text"]), HORIZONTAL_ALIGNMENT_LEFT, -1, px,
-				couleurs[clampi(int(ft.get("color_type", 0)), 0, couleurs.size() - 1)])
+			var ou := Vector2(x, y + police.get_ascent(px))
+			var teinte: Color = couleurs[clampi(int(ft.get("color_type", 0)), 0, couleurs.size() - 1)]
+			if teinte.get_luminance() < 0.3:   # VB's pure red and blue are lost on the ground
+				teinte = teinte.lerp(Color.WHITE, 0.5 if teinte.b > teinte.r else 0.28)
+			draw_string_outline(police, ou, str(ft["text"]), HORIZONTAL_ALIGNMENT_LEFT, -1, px, 4, Color(0.05, 0.03, 0.06))
+			draw_string(police, ou, str(ft["text"]), HORIZONTAL_ALIGNMENT_LEFT, -1, px, teinte)
 
 	# 12. Build placement (Afficher_Surface_A_Batir)
 	if ij != null and ij.no_batiment >= 0 and p != null and p.alive:
@@ -1131,6 +1174,12 @@ func _draw() -> void:
 		dessiner_temps(self, sim.temp_en_cours, view_rect)
 
 	# 15. Afficher_Commentaires: see BullesParole, drawn with the interface
+
+
+## A step of an effect: they are side by side in its sheet, whatever its fineness
+func _dessiner_effet(tex: Texture2D, r: Rect2, etape: int) -> void:
+	var k: float = tex.get_height() / r.size.y
+	draw_texture_rect_region(tex, r, Rect2(etape * r.size.x * k, 0.0, r.size.x * k, r.size.y * k))
 
 
 func _draw_castle(cs: VendettaBuilding, font: Font) -> void:
@@ -1222,17 +1271,17 @@ func _dessiner_pieges(vue: Rect2) -> void:
 		if not vue.has_point(ici) or not _en_vue(ici.x, ici.y):
 			continue
 		var ferme: bool = int(t["ferme"]) > 0
-		var alpha: float = 1.0
+		var alpha: float = 0.7
 		if ferme:
 			alpha = clampf(2.0 * (Sorts.PIEGE_FERME - float(sim.duree_partie - int(t["ferme"])) / maxf(1.0, sim.speed_hz)), 0.0, 1.0)
 		elif p == null or p.team_id != int(t["equipe"]):
 			if p == null or not p.is_visible() or ici.distance_to(Vector2(p.x + p.width * 0.5, p.y + p.height)) > Sorts.PIEGE_REPERE:
 				continue
-			alpha = 0.6
+			alpha = 0.45
 		var type: int = int(GameDB.objects[int(t["objet"])]["piege"]["image"])
-		var l: float = 26.0 if ferme else 22.0
-		draw_texture_rect_region(_pieges_tex, Rect2(ici - Vector2(l, l) * 0.5, Vector2(l, l)),
-			Rect2(type * 96.0, 96.0 if ferme else 0.0, 96.0, 96.0), Color(1.0, 1.0, 1.0, alpha))
+		var l: float = 40.0
+		draw_texture_rect_region(_pieges_tex, Rect2((ici - Vector2(20.0, 26.0 if ferme else 22.0)).round(), Vector2(l, l)),
+			Rect2(type * l * FINESSE, l * FINESSE if ferme else 0.0, l * FINESSE, l * FINESSE), Color(1.0, 1.0, 1.0, alpha))
 
 
 ## (not in VB) Meteors and stars: `sol`, their shadow growing on the ground
@@ -1244,7 +1293,7 @@ func _dessiner_chutes(vue: Rect2, sol: bool) -> void:
 			continue
 		var pluie: Dictionary = GameDB.objects[int(t["objet"])]["sort"]["pluie"]
 		var duree: float = Sorts.CHUTE * maxf(1.0, sim.speed_hz)
-		var reste: float = (float(int(t["impact"]) - sim.duree_partie) + 1.0 - interp_alpha) / duree   # 1 at the top, 0 on the ground
+		var reste: float = (float(int(t["impact"]) - sim.duree_partie) - interp_alpha) / duree   # 1 at the top, 0 on the ground
 		var etoile: bool = int(pluie["astre"]) == 1
 		if sol:
 			var r: float = float(pluie["souffle"]) * clampf(1.2 - reste * 0.6, 0.25, 1.0)
@@ -1260,31 +1309,45 @@ func _dessiner_chutes(vue: Rect2, sol: bool) -> void:
 			draw_set_transform(Vector2.ZERO)
 
 
-## The tornado standing on `pied`, `l` units wide
-func _dessiner_tornade(pied: Vector2, l: float, alpha: float) -> void:
+## The tornado standing on `pied`
+func _dessiner_tornade(pied: Vector2, alpha: float) -> void:
 	if _tornade_tex == null:
 		return
 	var e: int = (Time.get_ticks_msec() / 60) % TORNADE_ETAPES
-	var t := Vector2(l, l * 1.25)
-	draw_texture_rect_region(_tornade_tex, Rect2(pied - Vector2(t.x * 0.5, t.y * 0.92), t), Rect2(e * 144.0, 0.0, 144.0, 180.0), Color(1.0, 1.0, 1.0, alpha))
+	draw_texture_rect_region(_tornade_tex, Rect2((pied - Vector2(TORNADE.x * 0.5, TORNADE.y - 7.0)).round(), TORNADE), Rect2(Vector2(e * TORNADE.x, 0.0) * FINESSE, TORNADE * FINESSE), Color(1.0, 1.0, 1.0, alpha))
 
+
+var _haches: Dictionary = {}           # race of a projectile -> is it a thrown axe
 
 ## The projectiles of Sorts. False: another one, drawn as usual
 func _dessiner_projectile(c: VendettaCharacter, pos: Vector2) -> bool:
 	if c.is_projectile and c.race_idx == Phares.race_sphere:
 		PharesRendu.dessiner_sphere(self, _maillage_halo, c, pos + Vector2(c.width, c.height) * 0.5, _temps)
 		return true
-	if not c.is_projectile or not Sorts.races.values().has(c.race_idx):
+	if not c.is_projectile:
 		return false
 	var centre: Vector2 = pos + Vector2(c.width, c.height) * 0.5
+	if not Sorts.races.values().has(c.race_idx):
+		if not _haches.has(c.race_idx):
+			_haches[c.race_idx] = str(GameDB.races[c.race_idx].get("appearance_path_m", "")).to_lower().ends_with("haches")
+		if not _haches[c.race_idx]:
+			return false
+		var hache: Texture2D = composer.get_tex("Persos/Projectiles/Haches/Hache1")   # it spins as it flies
+		if hache == null:
+			return false
+		var cadre: Vector2 = AppearanceComposer.cadre(hache)
+		draw_set_transform(centre, _temps * (-16.0 if c.dir_x < c.x else 16.0))
+		draw_texture_rect_region(hache, Rect2(-cadre * 0.5, cadre), Rect2(Vector2(cadre.x, 0.0) * FINESSE, cadre * FINESSE))
+		draw_set_transform(Vector2.ZERO)
+		return true
 	if c.race_idx == int(Sorts.races["tornade"]):
-		_dessiner_tornade(centre + Vector2(0.0, c.height * 0.5), 54.0, 1.0)
+		_dessiner_tornade(centre + Vector2(0.0, c.height * 0.5), 1.0)
 	elif _givre_tex != null:
 		var boule: bool = c.race_idx == int(Sorts.races["grand_givre"])
-		var t: float = 42.0 if boule else 32.0
+		var t: float = 48.0
 		var e: int = (Time.get_ticks_msec() / 70) % 4
 		draw_set_transform(centre, 0.0 if boule else Vector2(c.dir_x - c.x, c.dir_y - c.y).angle())
-		draw_texture_rect_region(_givre_tex, Rect2(-t * 0.5, -t * 0.5, t, t), Rect2(e * 96.0, 96.0 if boule else 0.0, 96.0, 96.0))
+		draw_texture_rect_region(_givre_tex, Rect2(-t * 0.5, -t * 0.5, t, t), Rect2(Vector2(e * t, t if boule else 0.0) * FINESSE, Vector2(t, t) * FINESSE))
 		draw_set_transform(Vector2.ZERO)
 	return true
 
@@ -1299,7 +1362,7 @@ func _draw_character_entity(c: VendettaCharacter, player: VendettaCharacter, _fo
 	var pied_tornade := Vector2.ZERO
 	if leve > 0.0:   # carried by a tornado: drawn behind them, then lightly in front
 		pied_tornade = pos + Vector2(c.width * 0.5, c.height + 2.0)
-		_dessiner_tornade(pied_tornade, 58.0, minf(1.0, leve * 1.5) * 0.9)
+		_dessiner_tornade(pied_tornade, minf(1.0, leve * 1.5) * 0.9)
 		pos += Vector2(sin(Time.get_ticks_msec() * 0.012) * 5.0 * leve, -leve * Sorts.HAUTEUR)
 	var feet := Vector2(pos.x + float(c.width) * 0.5, pos.y + float(c.height) - 3.0)
 
@@ -1382,11 +1445,21 @@ func _draw_character_entity(c: VendettaCharacter, player: VendettaCharacter, _fo
 		teinte = Color(1.0 + 2.2 * k, 1.0 + 1.1 * k, 1.0 + 1.1 * k)
 	if c.alive and not c.temp_effects.is_empty() and Sorts.givre(c):
 		teinte *= TEINTE_GIVRE
-	if c.is_summon and c.race_idx == int(Sorts.races.get("gardien", -1)):
-		teinte *= TEINTE_GARDIEN
+	if c.alive and not c.temp_effects.is_empty() and c.bonus_berserk > c.berserk:   # red as long as the rage lasts
+		teinte *= Color.WHITE.lerp(TEINTE_RAGE, 0.6 + 0.4 * sin(_temps * 9.0))
 	var esprit: Color = GrimoireRendu.teinte(c)
 	teinte *= Color(esprit.r, esprit.g, esprit.b)
 	alpha *= esprit.a
+	var geste: Array = _gestes.geste(c) if _effets and not c.is_projectile else []
+	var corps: Array = _gestes.corps(c, geste)
+	pos += corps[0]
+	composer.geste = geste
+	composer.pose = _gestes.pose(c, geste)
+	composer.pose_sens = Gestes.sens_coup(geste)
+	if corps[1] != 0.0:   # leaning, round their feet
+		var appui: Vector2 = pos + Vector2(c.width * 0.5, c.height)
+		composer.penche = Transform2D(0.0, appui) * Transform2D(corps[1], Vector2.ZERO) * Transform2D(0.0, -appui)
+		draw_set_transform_matrix(composer.penche)
 	var repaire: Fief = RepairesMZ.fief_de(sim, c)
 	if GrimoireRendu.dessiner(self, c, pos, alpha, water_clip, teinte) or FauneRendu.dessiner(self, composer, sim, c, pos, alpha, water_clip, teinte):
 		pass
@@ -1394,11 +1467,22 @@ func _draw_character_entity(c: VendettaCharacter, player: VendettaCharacter, _fo
 		composer.draw_character(self, c, pos, alpha, water_clip, teinte, barque)
 	else:
 		composer.draw_character(self, c, pos, alpha, water_clip, teinte, false, RepairesMZ.image(repaire, c))
+	if corps[1] != 0.0:
+		draw_set_transform(Vector2.ZERO)
+	composer.penche = Transform2D.IDENTITY
+	composer.geste = []
+	composer.pose = -1
+	composer.pose_sens = 0
+	if not geste.is_empty() and not geste[1]:
+		composer.pointe = pos + Vector2(c.width * 0.5, c.height * 0.4) + geste[3] * c.width * 0.6
+	if not geste.is_empty():
+		_gestes.magie(self, c, composer.pointe)
+	pos -= corps[0]
 	if barque:
 		_vie_eau.dessiner_barque(self, c.facing, feet, true, monte)
 	pos.y += VieEau.ASSISE * smoothstep(0.0, 1.0, monte)
 	if leve > 0.0:
-		_dessiner_tornade(pied_tornade, 58.0, leve * 0.4)
+		_dessiner_tornade(pied_tornade, leve * 0.4)
 	if dans_eau:
 		_remous(c, Vector2(feet.x, pos.y + float(c.height - water_clip)), fond)
 
@@ -1479,6 +1563,8 @@ func _dessiner_lueurs(couche: CanvasItem) -> void:
 			PharesRendu.eclairer(couche, _maillage_halo, h, _temps, nuit)
 	if not sim.sorts.is_empty():
 		GrimoireRendu.eclairer(self, couche, vue)
+	if not sim.souffles.is_empty():
+		SoufflesRendu.eclairer(self, couche)
 	if _vie_eau != null:
 		_vie_eau.dessiner_meduses(couche, _maillage_halo, vue, _temps, Nuit.obscurite(sim), maxf(0.0, _neige))
 	for ve in sim.effects:
@@ -1492,7 +1578,8 @@ func _dessiner_lueurs(couche: CanvasItem) -> void:
 		var eh: float = float(ed.get("height", 48))
 		# A pool of light on the ground around the effect's base, wider than tall
 		var rayon: float = maxf(ew, eh) * 1.1
-		var centre := Vector2(float(ve.x) + ew * 0.5, float(ve.y) + eh * 0.82)
+		var sol: int = int(ed.get("ground", 0))
+		var centre := Vector2(float(ve.x) + ew * 0.5, float(ve.y) + (sol if sol > 0 else eh * 0.82))
 		if not vue.intersects(Rect2(centre - Vector2(rayon, rayon), Vector2(rayon, rayon) * 2.0)):
 			continue
 		# Rises and fades with the animation, with a slight flicker
@@ -1553,6 +1640,9 @@ func _dessiner_fenetres(couche: CanvasItem, vue: Rect2) -> void:
 			Color(1.0, 0.62, 0.25, nuit * vacille * (0.35 + 0.35 * fete)))
 
 
+## What gives light: fire, lightning, magic; not a blade, a stone, some smoke
+const LUMINEUX: Array[int] = [2, 3, 4, 5, 7, 10, 12, 16, 18, 21, 22, 23, 24, 26, 28, 29, 30, 34, 35, 36, 39, 41, 51, 52, 54]
+
 ## Halo colour of an effect from its own sprite sheet: the hue of its bright
 ## pixels, and a strength that grows with how bright and saturated they are
 ## (fire and magic glow, a dark claw mark hardly does)
@@ -1560,7 +1650,7 @@ func _couleur_lueur(idx: int) -> Color:
 	if _couleurs_lueurs.has(idx):
 		return _couleurs_lueurs[idx]
 	var resultat := Color(0.0, 0.0, 0.0, 0.0)
-	var tex: Texture2D = composer.get_effect_tex(idx)
+	var tex: Texture2D = composer.get_effect_tex(idx) if idx in LUMINEUX else null
 	var img: Image = tex.get_image() if tex != null else null
 	if img != null:
 		if img.is_compressed():

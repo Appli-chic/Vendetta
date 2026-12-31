@@ -2180,7 +2180,8 @@ func _draw_effets_interface() -> void:
 		var ed: Dictionary = GameDB.effects[ve.indice]
 		var ew: float = float(ed.get("width", 48))
 		var eh: float = float(ed.get("height", 48))
-		draw_texture_rect_region(etex, Rect2(float(ve.x), float(ve.y), ew, eh), Rect2(float(ve.etape_effet()) * ew, 0.0, ew, eh))
+		var k: float = etex.get_height() / eh   # the fineness of the sheet
+		draw_texture_rect_region(etex, Rect2(float(ve.x), float(ve.y), ew, eh), Rect2(ve.etape_effet() * ew * k, 0.0, ew * k, eh * k))
 
 
 func _tooltip_layout(font: Font, raw_txt: String, origin: Vector2) -> Dictionary:

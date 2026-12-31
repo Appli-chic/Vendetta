@@ -36,7 +36,7 @@ const CREATURES: Dictionary = {
 	"loup_spectral": {"modele": 18, "noms": ["Loup spectral", "Loups spectraux", "Spectral wolf", "Spectral wolves"], "texte": ["Rapide et silencieux, il ne lâche pas sa proie.", "Quick and silent, it never lets go of its prey."],
 		"plus": {"attack": 28, "defense": 14, "coef_hp": 1.1, "speed": 7, "untiring": true}},
 	"treant": {"modele": 30, "noms": ["Tréant", "Tréants", "Treant", "Treants"], "texte": ["Un arbre éveillé, lent et solide. Il craint le feu.", "An awakened tree, slow and sturdy. It fears fire."],
-		"plus": {"attack": 62, "defense": 34, "armor": 8, "coef_hp": 7.0, "speed": 2, "width": 40, "height": 52, "attack_effect": 17, "start_resources": {}, "start_resources_arr": []}},
+		"plus": {"attack": 62, "defense": 34, "armor": 8, "coef_hp": 7.0, "speed": 2, "width": 40, "height": 52, "attack_effect": 53, "start_resources": {}, "start_resources_arr": []}},
 	"phenix": {"modele": 62, "noms": ["Phénix", "Phénix", "Phoenix", "Phoenixes"], "texte": ["Il brûle ce qu'il survole et renaît une fois de ses cendres.", "It burns what it flies over and rises once from its ashes."],
 		"plus": {"attack": 58, "defense": 30, "coef_hp": 4.0, "speed": 6, "width": 40, "height": 40, "attack_effect": 30, "attack_resistance": 2, "untiring": true}},
 }
@@ -382,7 +382,7 @@ static func _viser(S: GameSimulation, p: VendettaCharacter, objet: int, q: Vende
 			_poser(S, p, objet, m["genre"], la, float(m["duree"]))
 		"drain":
 			var avant: float = q.hp
-			_poser(S, p, objet, "drain", Vector2(p.x + p.width * 0.5, p.y + p.height * 0.5), 0.8, {"x2": int(q.x + q.width * 0.5), "y2": int(q.y + q.height * 0.5)})
+			_poser(S, p, objet, "drain", Vector2(p.x + p.width * 0.5, p.y + p.height * 0.5), 1.2, {"x2": int(q.x + q.width * 0.5), "y2": int(q.y + q.height * 0.5)})
 			_toucher(S, p, q, m, objet)
 			if q.hp < avant:
 				_soigner(S, p, (avant - maxf(0.0, q.hp)) * float(m["rend"]))
@@ -600,6 +600,8 @@ static func _finir(S: GameSimulation, z: Dictionary, a_terme: bool) -> void:
 # ================================================================ protections
 ## What is left of a blow for `p`: the rune shield takes it, the bond shares it
 static func amortir(S: GameSimulation, p: VendettaCharacter, degats: float) -> float:
+	if not S.souffles.is_empty():
+		degats = Souffles.parer(S, p, degats)
 	if S.sorts.is_empty() or degats <= 0.0:
 		return degats
 	for z: Dictionary in S.sorts:

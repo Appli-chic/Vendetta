@@ -287,6 +287,7 @@ var pieges: Array = []
 var chutes: Array = []
 ## (not in VB) The spells at work, and the recent dead (Grimoire)
 var sorts: Array = []
+var souffles: Array = []          # not in VB: the breath of the monsters (Souffles), a second each
 var corps: Array = []
 
 ## The heroes people play in this network game (character indexes, the host's
@@ -1032,6 +1033,8 @@ func step_tick() -> void:
 		Sorts.actualiser_chutes(self)
 	if not sorts.is_empty():
 		Grimoire.actualiser(self)
+	if not souffles.is_empty():
+		Souffles.actualiser(self)
 	temp_vitesse += 1
 	if temp_vitesse >= 10:
 		temp_vitesse = 0
@@ -1828,6 +1831,7 @@ func reset_empty() -> void:
 	pieges = []
 	chutes = []
 	sorts = []
+	souffles = []
 	corps = []
 	Alliages.synchroniser(self)
 	_derniere_erreur_script = ""
@@ -2551,6 +2555,7 @@ func from_save_dict(d: Dictionary, heros_local: bool = true) -> bool:
 	EvenementsMonde.charger(self, d.get("evenement", {}))
 	Sorts.charger(self, d.get("pieges", []), d.get("chutes", []))
 	Grimoire.charger(self, d.get("sorts", []))
+	souffles = []
 	if int(evenement.get("peche", 1)) == 0:
 		Peche.placer(self)   # a world saved before there were fish
 		evenement["peche"] = 1

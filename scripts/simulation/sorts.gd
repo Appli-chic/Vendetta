@@ -329,7 +329,7 @@ static func _declencher(S: GameSimulation, t: Dictionary, p: VendettaCharacter) 
 	var piege: Dictionary = GameDB.objects[int(t["objet"])]["piege"]
 	var rayon: float = float(piege.get("rayon", 0))
 	var ici := Vector2(t["x"], t["y"])
-	S.activer_effet(int(piege.get("effet", 39 if piege.get("givre", false) else 17)), ici.x - PIEGE_TAILLE / 2.0, ici.y - PIEGE_TAILLE / 2.0, PIEGE_TAILLE, PIEGE_TAILLE)
+	S.activer_effet(int(piege.get("effet", 39 if piege.get("givre", false) else 11)), ici.x - PIEGE_TAILLE / 2.0, ici.y - PIEGE_TAILLE / 2.0, PIEGE_TAILLE, PIEGE_TAILLE)
 	var touches: Array = [p]
 	if rayon > 0.0:
 		touches = S.characters.filter(func(q: VendettaCharacter) -> bool:
