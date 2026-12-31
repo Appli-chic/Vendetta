@@ -405,8 +405,7 @@ func draw_character(canvas: CanvasItem, c: VendettaCharacter, screen_pos: Vector
 		var yeux: Array[Texture2D] = []
 		var barbe: Texture2D = null
 		var ailes: Texture2D = null
-		var coupe: Texture2D = null   # the hair, whose colour the beard has
-		var teinte_ch: String = ""
+		var teinte_ch: String = Coiffures.DEFAUT   # of the hair, and of the beard
 		var coiffe: bool = false
 		for i in range(mini(dirs.size(), c.appearance_files.size())):
 			var tex: Texture2D = _couche(str(dirs[i]), str(c.appearance_files[i]))
@@ -414,7 +413,6 @@ func draw_character(canvas: CanvasItem, c: VendettaCharacter, screen_pos: Vector
 				continue
 			var d: String = str(dirs[i]).to_lower()
 			if d.contains("cheveux"):
-				coupe = tex
 				teinte_ch = Coiffures.teinte(str(c.appearance_files[i]))
 				cheveux.append(Coiffures.teindre(tex, teinte_ch))
 			elif d.contains("felins"):
@@ -454,7 +452,7 @@ func draw_character(canvas: CanvasItem, c: VendettaCharacter, screen_pos: Vector
 		for tex in habits:
 			_dessiner_couche(canvas, tex, pied_cavalier, rider_col, row, mod, ligne_eau, 0.0, jambes)
 		if barbe != null and row != 0:
-			_dessiner_couche(canvas, Coiffures.teindre(barbe, teinte_ch, coupe), tete, rider_col, row, mod, ligne_eau)
+			_dessiner_couche(canvas, Coiffures.teindre(barbe, teinte_ch), tete, rider_col, row, mod, ligne_eau)
 		for tex in cheveux:
 			_dessiner_couche(canvas, tex, tete, rider_col, row, mod, ligne_eau, TETIERE if coiffe else 0.0)
 		for tex in tetes:

@@ -864,7 +864,8 @@ func randomize_appearance() -> void:
 			# Glowing eyes are a player's choice, not something seen in every village
 			files = files.filter(func(f: String) -> bool: return not f.to_lower().begins_with("lueur"))
 			if not files.is_empty():
-				appearance_files.append(files[randi() % files.size()])
+				var tirage: int = randi()
+				appearance_files.append(Coiffures.au_hasard(files, tirage) if str(d).to_lower().contains("cheveux") else files[tirage % files.size()])
 			else:
 				appearance_files.append("")
 	if n_cat <= 0 or bool(r.get("define_appearance", false)):   # these are seen in their fixed sheet, unless their player chooses
@@ -4207,7 +4208,7 @@ func _appliquer_etat_dict(d: Dictionary) -> void:
 	if not af.is_empty():
 		appearance_files.clear()
 		for item in af:
-			appearance_files.append(str(item))
+			appearance_files.append(Coiffures.moderne(str(item)))
 	race_sprite_file = str(d.get("race_sprite_file", race_sprite_file))
 	appearance_idx = int(d.get("appearance_idx", appearance_idx))
 	choose_appearance = bool(d.get("choose_appearance", choose_appearance))
@@ -4641,7 +4642,7 @@ func charger_sauvegarde(d: Dictionary) -> void:
 	if not af.is_empty():
 		appearance_files.clear()
 		for a in af:
-			appearance_files.append(str(a))
+			appearance_files.append(Coiffures.moderne(str(a)))
 	if str(d.get("race_sprite_file", "")) != "":
 		race_sprite_file = str(d["race_sprite_file"])
 	choose_ai = bool(d.get("choose_ai", false))
@@ -4686,7 +4687,7 @@ func appliquer_apparence_sauvegarde(d: Dictionary) -> void:
 	if not af.is_empty():
 		appearance_files.clear()
 		for a in af:
-			appearance_files.append(str(a))
+			appearance_files.append(Coiffures.moderne(str(a)))
 	if str(d.get("race_sprite_file", "")) != "":
 		race_sprite_file = str(d["race_sprite_file"])
 	if d.has("choose_appearance") and not equipped.any(func(o: int) -> bool: return o >= 0 and bool(VB.of(o, "morph_appearance", false))):

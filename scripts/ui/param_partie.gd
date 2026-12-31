@@ -976,7 +976,7 @@ func reglages_apparence() -> Array:
 		var fichiers: Array = couches[i][1]
 		var porte: String = perso.appearance_files[i] if i < perso.appearance_files.size() else ""
 		if couches[i][0] in ["Cheveux", "Hair"]:
-			liste.append(["Hair colour" if en else "Teinte", i, Coiffures.choix().size(), Coiffures.choix().find(Coiffures.teinte(porte)) if porte != "" else -1, PART_TEINTE])
+			liste.append(["Hair colour" if en else "Teinte", i, Coiffures.TEINTES.size(), Coiffures.TEINTES.keys().find(Coiffures.teinte(porte)) if porte != "" else -1, PART_TEINTE])
 			porte = Coiffures.coupe(porte)
 		if not couches[i][0] in ["Yeux", "Eyes"]:
 			liste.append([couches[i][0], i, fichiers.size(), fichiers.find(porte), -1])
@@ -1007,7 +1007,7 @@ func changer_reglage(reglage: Array, pas: int) -> void:
 		changer_couche(i, pas)
 		return
 	if reglage[4] == PART_TEINTE:
-		perso.appearance_files[i] = Coiffures.avec(perso.appearance_files[i], Coiffures.choix()[posmod(reglage[3] + pas, reglage[2])])
+		perso.appearance_files[i] = Coiffures.avec(perso.appearance_files[i], Coiffures.TEINTES.keys()[posmod(reglage[3] + pas, reglage[2])])
 		choisir_apparence(false)
 		return
 	var fichiers: Array = couches_apparence()[i][1]
@@ -1027,14 +1027,14 @@ func changer_couche(couche: int, pas: int) -> void:
 	for i in range(couches.size()):
 		var fichiers: Array = couches[i][1]
 		var porte: String = perso.appearance_files[i] if i < perso.appearance_files.size() else ""
-		var teinte: String = Coiffures.teinte(porte)   # stays when the cut changes
 		var j: int = fichiers.find(Coiffures.coupe(porte))
 		if i == couche and j >= 0:
 			j = posmod(j + pas, fichiers.size())
 		elif i != couche and porte == "" and perso.appearance_files.any(func(f: String) -> bool: return f != ""):
 			choix.append("")
 			continue
-		choix.append(Coiffures.avec(str(fichiers[maxi(j, 0)]), teinte) if not fichiers.is_empty() else "")
+		var f: String = str(fichiers[maxi(j, 0)]) if not fichiers.is_empty() else ""
+		choix.append(Coiffures.avec(f, Coiffures.teinte(porte)) if couches[i][0] in ["Cheveux", "Hair"] else f)   # the colour stays when the cut changes
 	perso.appearance_files = choix
 	choisir_apparence(false)
 

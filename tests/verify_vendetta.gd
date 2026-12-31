@@ -129,7 +129,8 @@ func _test_gamedb_fr_en() -> void:
 	_assert(mauvaises.is_empty(), "Character sheets hold whole frames (%s)" % str(mauvaises.slice(0, 5)))
 	# A cut is a man's or a woman's, never both, whatever its colour
 	var coupes: Dictionary = {}
-	for g in ["M", "F"]:
+	var doublons: Array = []
+	for g in ["M", "F", "Fees"]:
 		for f in GameDB.list_appearance_files("Apparences/Cheveux/" + g):
 			var im: Image = comp.get_tex("Apparences/Cheveux/%s/%s" % [g, f]).get_image()
 			if im.is_compressed():
@@ -140,22 +141,29 @@ func _test_gamedb_fr_en() -> void:
 					contour.append(1 if im.get_pixel(x, y).a > 0.5 else 0)
 			if not coupes.has(contour):
 				coupes[contour] = {}
+			else:
+				doublons.append([f, coupes[contour]])
 			coupes[contour][g] = f
 	# every colour for every cut; what is not hair keeps its own
-	for chemin in ["Cheveux/M/mann-alex.png", "Cheveux/F/frau02.png", "Cheveux/Fees/longue 1.png", "Barbes/Nains/forgeron.png"]:
+	for chemin in ["Cheveux/M/court.png", "Cheveux/F/longs.png", "Cheveux/Fees/longue.png", "Barbes/Nains/forgeron.png"]:
 		var brute: Texture2D = comp.get_tex("Apparences/" + chemin)
 		var rousse: Texture2D = Coiffures.teindre(brute, "roux")
 		var a_: Image = Epiques.image_nette(brute, 3)
 		var b_: Image = Epiques.image_nette(rousse, 3)
 		var tons_r: Array = Coiffures.TEINTES["roux"].map(func(h: String) -> Color: return Color(h))
-		var justes := Coiffures.tons(brute).size() == 3 and a_.get_size() == b_.get_size()
+		var justes: bool = Coiffures._lire(brute)[1].size() == 3 and a_.get_size() == b_.get_size()
 		for y in range(a_.get_height()):
 			for x in range(a_.get_width()):
 				var ca: Color = a_.get_pixel(x, y)
 				var cb: Color = b_.get_pixel(x, y)
 				justes = justes and (cb in tons_r if ca.a8 == 255 and ca != Coiffures.CONTOUR else ca == cb)
 		_assert(justes, "%s can be red" % chemin)
-	_assert(coupes.size() > 40 and coupes.values().all(func(v: Dictionary) -> bool: return v.size() == 1), "Men and women share no haircut (%d cuts)" % coupes.size())
+	_assert(coupes.size() > 40 and doublons.is_empty(), "No haircut comes twice, for men, women or fairies (%d cuts, %s)" % [coupes.size(), str(doublons)])
+	# a hero made when each came in several colours keeps theirs, in the colour chosen
+	var perdues: Array = Coiffures.ANCIENNES.values().filter(func(v: String) -> bool:
+		return not Coiffures.TEINTES.has(Coiffures.teinte(v)) or not ["M", "F", "Fees"].any(func(g: String) -> bool: return Coiffures.coupe(v) in GameDB.list_appearance_files("Apparences/Cheveux/" + g)))
+	_assert(perdues.is_empty(), "Every old cut has a new one (%s)" % str(perdues))
+	_assert(Coiffures.moderne("mann-ff6-sabin02.png|roux") == "court.png|roux" and Coiffures.moderne("mann31.png") == "court.png|rouge" and Coiffures.moderne("court.png|bleu") == "court.png|bleu", "An old hero's hair is found again")
 	for arme in ["Epee", "Arc long", "Bouclier", "Hallebarde d orichalque"]:
 		var no_arme: int = GameDB.objects.find_custom(func(o: Dictionary) -> bool: return str(o.get("image", "")) == arme)
 		var en_main: Texture2D = comp.feuille_arme(no_arme)

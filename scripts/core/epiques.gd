@@ -154,7 +154,7 @@ static func _voisin(img: Image, x: int, y: int, d: int) -> bool:
 
 ## The pixels of a texture, `fin` times fewer (the sheets are enlarged that much)
 static func image_nette(tex: Texture2D, fin: int = 1) -> Image:
-	var img: Image = ((tex as CanvasTexture).diffuse_texture if tex is CanvasTexture else tex).get_image()
+	var img: Image = ((tex as CanvasTexture).diffuse_texture if tex is CanvasTexture else tex).get_image().duplicate()   # without a screen it is the very image of the texture
 	if img.is_compressed():
 		img.decompress()
 	img.clear_mipmaps()
