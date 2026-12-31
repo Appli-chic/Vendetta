@@ -2,6 +2,16 @@
 
 importer="texture"
 type="CompressedTexture2D"
+uid="uid://cvx8j2jwe4iqa"
+path="res://.godot/imported/herisse.png-c0e45b18d4b926b0ad1c406b1a0a615b.ctex"
+metadata={
+"vram_texture": false
+}
+
+[deps]
+
+source_file="res://assets/images/Apparences/Cheveux/M/herisse.png"
+dest_files=["res://.godot/imported/herisse.png-c0e45b18d4b926b0ad1c406b1a0a615b.ctex"]
 
 [params]
 

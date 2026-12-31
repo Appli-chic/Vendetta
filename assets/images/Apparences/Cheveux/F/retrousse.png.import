@@ -2,6 +2,16 @@
 
 importer="texture"
 type="CompressedTexture2D"
+uid="uid://bqxac05enfcc5"
+path="res://.godot/imported/retrousse.png-32ad9b4ed08cfcd2ddb330fe5c350a8d.ctex"
+metadata={
+"vram_texture": false
+}
+
+[deps]
+
+source_file="res://assets/images/Apparences/Cheveux/F/retrousse.png"
+dest_files=["res://.godot/imported/retrousse.png-32ad9b4ed08cfcd2ddb330fe5c350a8d.ctex"]
 
 [params]
 

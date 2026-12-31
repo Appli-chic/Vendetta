@@ -2,6 +2,16 @@
 
 importer="texture"
 type="CompressedTexture2D"
+uid="uid://6qcrx1qra3nq"
+path="res://.godot/imported/samourai.png-f742cbf24f590007254bc5f55d8c7423.ctex"
+metadata={
+"vram_texture": false
+}
+
+[deps]
+
+source_file="res://assets/images/Apparences/Cheveux/M/samourai.png"
+dest_files=["res://.godot/imported/samourai.png-f742cbf24f590007254bc5f55d8c7423.ctex"]
 
 [params]
 

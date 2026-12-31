@@ -2,6 +2,16 @@
 
 importer="texture"
 type="CompressedTexture2D"
+uid="uid://d2feg1ewvpap1"
+path="res://.godot/imported/sirene.png-c4ffa6c115728355d47025858c1c8f7e.ctex"
+metadata={
+"vram_texture": false
+}
+
+[deps]
+
+source_file="res://assets/images/Apparences/Cheveux/Fees/sirene.png"
+dest_files=["res://.godot/imported/sirene.png-c4ffa6c115728355d47025858c1c8f7e.ctex"]
 
 [params]
 

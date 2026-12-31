@@ -2,6 +2,16 @@
 
 importer="texture"
 type="CompressedTexture2D"
+uid="uid://l3x6wnwpqexl"
+path="res://.godot/imported/vagues.png-7c81cbae6e1cbfda13d5cc1172136be4.ctex"
+metadata={
+"vram_texture": false
+}
+
+[deps]
+
+source_file="res://assets/images/Apparences/Cheveux/F/vagues.png"
+dest_files=["res://.godot/imported/vagues.png-7c81cbae6e1cbfda13d5cc1172136be4.ctex"]
 
 [params]
 

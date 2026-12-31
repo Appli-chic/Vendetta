@@ -2,6 +2,16 @@
 
 importer="texture"
 type="CompressedTexture2D"
+uid="uid://c13rt6ttcduuq"
+path="res://.godot/imported/ondules.png-9ced43892acfc69f99350c09393cd453.ctex"
+metadata={
+"vram_texture": false
+}
+
+[deps]
+
+source_file="res://assets/images/Apparences/Cheveux/F/ondules.png"
+dest_files=["res://.godot/imported/ondules.png-9ced43892acfc69f99350c09393cd453.ctex"]
 
 [params]
 

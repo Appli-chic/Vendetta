@@ -2,6 +2,16 @@
 
 importer="texture"
 type="CompressedTexture2D"
+uid="uid://daf25jgwat81x"
+path="res://.godot/imported/pics.png-dece7fe1367d975746b8b0b0f6cd5a35.ctex"
+metadata={
+"vram_texture": false
+}
+
+[deps]
+
+source_file="res://assets/images/Apparences/Cheveux/M/pics.png"
+dest_files=["res://.godot/imported/pics.png-dece7fe1367d975746b8b0b0f6cd5a35.ctex"]
 
 [params]
 

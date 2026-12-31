@@ -2,6 +2,16 @@
 
 importer="texture"
 type="CompressedTexture2D"
+uid="uid://liuvivo1i70h"
+path="res://.godot/imported/boucles.png-2b326e923cb2b7359bc5f251fbb183f0.ctex"
+metadata={
+"vram_texture": false
+}
+
+[deps]
+
+source_file="res://assets/images/Apparences/Cheveux/F/boucles.png"
+dest_files=["res://.godot/imported/boucles.png-2b326e923cb2b7359bc5f251fbb183f0.ctex"]
 
 [params]
 

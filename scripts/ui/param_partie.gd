@@ -943,6 +943,15 @@ func fichiers_apparence() -> Array[String]:
 	return GameDB.list_appearance_files(norm)
 
 
+## The names of these heroes, in the same order
+func noms_apparence() -> Array[String]:
+	var dossier: String = str(VB.race(perso.race_idx).get("appearance_path_f" if perso.female else "appearance_path_m", ""))
+	var noms: Array[String] = []
+	for f in fichiers_apparence():
+		noms.append(Tenues.nom(dossier, f))
+	return noms
+
+
 ## Race_DefinirApparence: OptionApparence locked on "Fixée", but not VB, only
 ## when the race has no layers to choose from
 func apparence_imposee() -> bool:
@@ -1045,7 +1054,7 @@ func basculer_apparence(fixee: bool) -> void:
 		changer_couche(-1, 0)   # a look of their own from the first moment
 		return
 	var fichiers: Array[String] = fichiers_apparence()
-	choisir_apparence(true, "" if fichiers.is_empty() or perso.race_sprite_file in fichiers else fichiers[0])
+	choisir_apparence(true, "" if fichiers.is_empty() else fichiers[0] if perso.race_sprite_file == "" else Tenues.moderne(perso.race_sprite_file, fichiers))
 
 
 ## OptionApparence_Click / FileApparence_Click
@@ -1145,6 +1154,7 @@ func creer_perso(n: String) -> String:
 	var p := VendettaCharacter.new()
 	p.init_from_race(0, races_jouables[race], feminin, 0, 1)   # Init, Changer_Race, Tirer_Apparence_Au_Hasard
 	p.name = n.substr(0, 1).to_upper() + n.substr(1)
+	p.choose_appearance = int(VB.race(p.race_idx).get("appearance_categories", 0)) <= 0   # a look of their own first
 	p.choose_ai = false
 	p.ai_file = "_Defaut"
 	var d: Dictionary = p.to_persistent_dict(true)

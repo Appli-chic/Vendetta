@@ -1817,7 +1817,7 @@ func _test_brouillard() -> void:
 	var foule: Array = sim.characters.filter(func(q: VendettaCharacter) -> bool: return q != ennemi and q.alive and q.team_id == ennemi.team_id and q.joueur == 0 and not q.is_projectile and q.is_attackable()).slice(0, 3)
 	var ami: VendettaCharacter = sim.characters.filter(func(q: VendettaCharacter) -> bool: return q != garde and q.alive and q.team_id == garde.team_id and not q.is_projectile and q.is_attackable())[0]
 	var places: Array = [[ennemi, Vector2(130, 60)], [foule[0], Vector2(150, 70)], [foule[1], Vector2(130, 82)], [foule[2], Vector2(260, 60)], [ami, Vector2(118, 50)]]
-	var pertes: Array = [0.0, 0.0, 0.0, 0.0, 0.0]
+	var pertes: Array = [0.0, 0.0, 0.0, INF, INF]   # the least of all the bursts for who must be spared: something else may strike them once
 	for q: VendettaCharacter in sim.characters:
 		if q.is_projectile and q.alive:
 			q.set_vivant(false)
@@ -1838,7 +1838,7 @@ func _test_brouillard() -> void:
 		var eclate: bool = vies[1] > places[1][0].hp and vies[2] > places[2][0].hp   # others may strike too
 		for k in range(places.size()):
 			if eclate:
-				pertes[k] = maxf(pertes[k], vies[k] - places[k][0].hp)
+				pertes[k] = maxf(pertes[k], vies[k] - places[k][0].hp) if k < 3 else minf(pertes[k], maxf(0.0, vies[k] - places[k][0].hp))
 		var vole: bool = sim.characters.any(func(q: VendettaCharacter) -> bool: return q.is_projectile and q.alive and q.race_idx == Phares.race_sphere)
 		eclats[0] += int(eclate)
 		eclats[1] += int(vole and not en_vol)
@@ -4112,6 +4112,7 @@ func _test_affichage() -> void:
 		_assert(AppearanceComposer.utilise_apparence_fixe(p), "No layers: the fixed sprite sheet")
 	p.appearance_files = layers_avant
 	p.choose_appearance = fixe_avant
+	_test_tenues()
 
 	# Hit flash after a tick that cost life
 	r._effets = true
@@ -4801,6 +4802,9 @@ func _test_menu_principal() -> void:
 			var fixes: Array[String] = pr.fichiers_apparence()
 			pr.basculer_apparence(true)
 			_assert(pr.perso.race_sprite_file in fixes, "Fixée begins with a sheet, shown in the list")
+			pr.perso.race_sprite_file = "FF7-Cloud.png"   # a hero saved when the sheets had other names
+			pr.basculer_apparence(true)
+			_assert(pr.perso.race_sprite_file in fixes and pr.noms_apparence().size() == fixes.size(), "An old sheet name becomes one of those there are")
 			pr.choisir_apparence(true, fixes[-1])
 			pr.cliquer_perso(iz)
 			_assert(pr.perso.choose_appearance and pr.perso.race_sprite_file == fixes[-1] and Array(pr.perso.appearance_files) == mien, "Fixée: the layers are kept in the hero's file")
@@ -7067,3 +7071,33 @@ func _test_strategie() -> void:
 
 func wr_comp_test(gw: Node) -> AppearanceComposer:
 	return gw.renderer.composer
+
+
+## The ready-made heroes: every sheet is named, every name has its sheet, and what
+## they hold exists; a new hero is a personalised one, whatever the race
+func _test_tenues() -> void:
+	var comp := AppearanceComposer.new()
+	var vus: Dictionary = {}
+	var fautes: Array[String] = []
+	for r: Dictionary in GameDB.races:
+		if not bool(r.get("playable", false)):
+			continue
+		for k: String in ["appearance_path_m", "appearance_path_f"]:
+			var dossier: String = "Persos/" + str(r[k]).replace("\\", "/")
+			for f in GameDB.list_appearance_files(dossier):
+				vus[dossier.get_file().to_lower() + "/" + f.to_lower()] = true
+				if Tenues.nom(dossier, f) == f.get_basename() and not Tenues.PERSONNAGES.has(dossier.get_file().to_lower() + "/" + f.to_lower()):
+					fautes.append(f)
+				for a: String in Tenues.armes(dossier, f):
+					if comp.get_tex(a) == null:
+						fautes.append(a)
+	_assert(fautes.is_empty() and vus.size() == Tenues.PERSONNAGES.size() and vus.size() >= 140, "Every ready-made hero has a name, a sheet and a weapon (%d, %s)" % [vus.size(), fautes])
+	var h := VendettaCharacter.new()
+	h.init_from_race(0, 0, false, 0, 1)
+	h.race_sprite_file = "Paladin.png"
+	var tenus: Array = comp._feuille_fixe(h, VB.race(0))[2]
+	_assert(tenus[0] != null and tenus[1] == null and tenus[2] != null, "The paladin has a sword and a shield")
+	h.female = true
+	h.race_sprite_file = "Danseuse des lames.png"
+	tenus = comp._feuille_fixe(h, VB.race(0))[2]
+	_assert(tenus[0] != null and tenus[1] != null and tenus[2] == null, "The blade dancer has two blades")

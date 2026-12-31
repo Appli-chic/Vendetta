@@ -2,6 +2,16 @@
 
 importer="texture"
 type="CompressedTexture2D"
+uid="uid://bjfc07jfv3d11"
+path="res://.godot/imported/epaule.png-bf05dad0693bfd4348505aefe161401b.ctex"
+metadata={
+"vram_texture": false
+}
+
+[deps]
+
+source_file="res://assets/images/Apparences/Cheveux/F/epaule.png"
+dest_files=["res://.godot/imported/epaule.png-bf05dad0693bfd4348505aefe161401b.ctex"]
 
 [params]
 

@@ -2,6 +2,16 @@
 
 importer="texture"
 type="CompressedTexture2D"
+uid="uid://b8ystgg5nreo3"
+path="res://.godot/imported/courte.png-93b2fd236b14c1cfaaca463247056f16.ctex"
+metadata={
+"vram_texture": false
+}
+
+[deps]
+
+source_file="res://assets/images/Apparences/Cheveux/Fees/courte.png"
+dest_files=["res://.godot/imported/courte.png-93b2fd236b14c1cfaaca463247056f16.ctex"]
 
 [params]
 

@@ -400,7 +400,6 @@ func _construire_personnage(parent: Control) -> void:
 			_rafraichir_fiche())
 	# "Personnalisée": the layers are chosen here, seen at once on the hero
 	_boite_couches = VBoxContainer.new()
-	_boite_couches.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	pa.add_child(_boite_couches)
 	_angles = Control.new()
 	_angles.custom_minimum_size = Vector2(0, 80)
@@ -413,13 +412,15 @@ func _construire_personnage(parent: Control) -> void:
 	_grille_couches.columns = 2
 	_grille_couches.add_theme_constant_override("h_separation", 18)
 	_boite_couches.add_child(_grille_couches)
-	_boite_couches.add_child(_angles)   # the four sides, as large as there is room
 	_lst_fichiers_apparence = _liste(pa)
 	_lst_fichiers_apparence.custom_minimum_size.y = hauteur_lignes(_lst_fichiers_apparence, LIGNES_FICHIERS)
 	_lst_fichiers_apparence.item_selected.connect(func(i: int) -> void:
 		if not _maj:
-			param.choisir_apparence(true, _lst_fichiers_apparence.get_item_text(i))
+			param.choisir_apparence(true, param.fichiers_apparence()[i])
+			_angles.queue_redraw()
 			_apercu.queue_redraw())
+	pa.add_child(_angles)   # the four sides, as large as there is room
+	_composer.montrer_armes = true
 	var pi := VBoxContainer.new()
 	pi.name = _t("BandeAIPersonnage", "IA")
 	_onglets_fichiers.add_child(pi)
@@ -1174,7 +1175,8 @@ func _rafraichir_fiche() -> void:
 		if _boite_couches.visible:
 			_remplir_couches()
 		var fichiers: Array[String] = param.fichiers_apparence()
-		_remplir_liste(_lst_fichiers_apparence, fichiers, fichiers.find(p.race_sprite_file))
+		_remplir_liste(_lst_fichiers_apparence, param.noms_apparence(), fichiers.find(Tenues.moderne(p.race_sprite_file, fichiers)))
+		_angles.queue_redraw()
 		_lst_fichiers_apparence.visible = _opt_apparence[1].button_pressed
 		var choix_ia: int = 2 if p.choose_ai_script else (1 if p.choose_ai else 0)
 		for i in range(3):

@@ -2,6 +2,16 @@
 
 importer="texture"
 type="CompressedTexture2D"
+uid="uid://dq2dfloqe6gc8"
+path="res://.godot/imported/natte.png-2087d7073e9793c9d06fb56396337a1f.ctex"
+metadata={
+"vram_texture": false
+}
+
+[deps]
+
+source_file="res://assets/images/Apparences/Cheveux/F/natte.png"
+dest_files=["res://.godot/imported/natte.png-2087d7073e9793c9d06fb56396337a1f.ctex"]
 
 [params]
 

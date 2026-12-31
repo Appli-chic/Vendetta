@@ -2,6 +2,16 @@
 
 importer="texture"
 type="CompressedTexture2D"
+uid="uid://itjxbsujlngk"
+path="res://.godot/imported/rubans.png-c7cfaa0b556417009e0dd3afb801d148.ctex"
+metadata={
+"vram_texture": false
+}
+
+[deps]
+
+source_file="res://assets/images/Apparences/Cheveux/Fees/rubans.png"
+dest_files=["res://.godot/imported/rubans.png-c7cfaa0b556417009e0dd3afb801d148.ctex"]
 
 [params]
 

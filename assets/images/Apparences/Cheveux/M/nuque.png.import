@@ -2,6 +2,16 @@
 
 importer="texture"
 type="CompressedTexture2D"
+uid="uid://dk44jsjvwp6j4"
+path="res://.godot/imported/nuque.png-73bc81d0fa700e9434378088beae2970.ctex"
+metadata={
+"vram_texture": false
+}
+
+[deps]
+
+source_file="res://assets/images/Apparences/Cheveux/M/nuque.png"
+dest_files=["res://.godot/imported/nuque.png-73bc81d0fa700e9434378088beae2970.ctex"]
 
 [params]
 

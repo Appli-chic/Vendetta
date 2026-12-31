@@ -2,6 +2,16 @@
 
 importer="texture"
 type="CompressedTexture2D"
+uid="uid://rth2rku7ywxx"
+path="res://.godot/imported/cavaliere.png-f607c7e2798d7d61537a49b27d1cb621.ctex"
+metadata={
+"vram_texture": false
+}
+
+[deps]
+
+source_file="res://assets/images/Apparences/Cheveux/F/cavaliere.png"
+dest_files=["res://.godot/imported/cavaliere.png-f607c7e2798d7d61537a49b27d1cb621.ctex"]
 
 [params]
 

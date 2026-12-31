@@ -2,6 +2,16 @@
 
 importer="texture"
 type="CompressedTexture2D"
+uid="uid://o7i3uq1ptfoa"
+path="res://.godot/imported/asymetrique.png-480a7fb348c579701ebc5f3fe2b31615.ctex"
+metadata={
+"vram_texture": false
+}
+
+[deps]
+
+source_file="res://assets/images/Apparences/Cheveux/F/asymetrique.png"
+dest_files=["res://.godot/imported/asymetrique.png-480a7fb348c579701ebc5f3fe2b31615.ctex"]
 
 [params]
 

@@ -156,8 +156,8 @@ static func _dessiner_couche(canvas: CanvasItem, tex: Texture2D, pied: Vector2, 
 
 ## Where the hands of those who are not built like a human are, from a human's:
 ## towards their own side (front and back), down, forwards (in profile)
-const MAINS: Dictionary = {"nainsm": Vector3(1, 2, -1), "nainsf": Vector3(1, 2, -1), "colossesm": Vector3(2, -2, 0), "colossesf": Vector3(2, -2, 0),
-	"fees": Vector3(-3, -4, 1), "centauresm": Vector3(0, -22, 9), "centauresf": Vector3(0, -22, 9), "porcotaures": Vector3(9, -8, 9)}
+const MAINS: Dictionary = {"nainsm": Vector3(1, 3, 3), "nainsf": Vector3(1, 3, 3), "colossesm": Vector3(2, -2, 0), "colossesf": Vector3(2, -2, 0),
+	"fees": Vector3(0, -3, 2), "centauresm": Vector3(0, -22, 9), "centauresf": Vector3(0, -22, 9), "porcotaures": Vector3(9, -8, 9)}
 ## Creatures with their weapon already in their hands, or none
 const SANS_ARME: Array[String] = ["cavaliers", "archimages", "acolytes", "magesruniques", "familiers", "mannequins", "automates"]
 const TETIERE: float = 20.0            # the hair above that row goes under a helmet
@@ -174,7 +174,8 @@ const GABARITS: Dictionary = {
 
 var _couches: Dictionary = {}          # [folder, file] -> Texture2D or null
 var _armes: Dictionary = {}            # object -> its sheet, held in the hand
-var _fixes: Dictionary = {}            # [race, female, file] -> [sheet, name of its folder]
+var _fixes: Dictionary = {}            # [race, female, file] -> [sheet, name of its folder, what it holds]
+var montrer_armes: bool = false        # a ready-made look with its weapon, for whoever is drawn (the menus)
 
 
 ## The sheet of a weapon or shield held in the hand, null: not one
@@ -233,7 +234,7 @@ static func lisser(tex: Texture2D) -> Texture2D:
 	return _lisses[tex]
 
 
-## The race's fixed sheet, and its folder
+## The race's fixed sheet, its folder and [weapon or null, second blade or null, shield or null]
 func _feuille_fixe(c: VendettaCharacter, r: Dictionary) -> Array:
 	var cle: Array = [c.race_idx, c.female, c.race_sprite_file]
 	if not _fixes.has(cle):
@@ -247,8 +248,13 @@ func _feuille_fixe(c: VendettaCharacter, r: Dictionary) -> Array:
 					norm = "Persos/" + norm
 				var files: Array[String] = GameDB.list_appearance_files(norm)
 				if not files.is_empty():
-					tex = get_tex(norm + "/" + files[0])
-		_fixes[cle] = [tex, norm.trim_suffix("/").get_file().to_lower()]
+					tex = get_tex(norm + "/" + Tenues.moderne(c.race_sprite_file, files) if c.race_sprite_file != "" else norm + "/" + files[0])
+		var tenus: Array = [null, null, null]
+		var dossier: String = norm.trim_suffix("/").get_file().to_lower()
+		if tex != null:
+			for f: String in Tenues.armes(dossier, Tenues.moderne(c.race_sprite_file, GameDB.list_appearance_files(norm if norm.to_lower().begins_with("persos/") else "Persos/" + norm))):
+				tenus[2 if Tenues.est_bouclier(f) else 0 if tenus[0] == null else 1] = get_tex(f)
+		_fixes[cle] = [tex, dossier, tenus]
 	return _fixes[cle]
 
 
@@ -382,6 +388,12 @@ func draw_character(canvas: CanvasItem, c: VendettaCharacter, screen_pos: Vector
 					gauche = arme
 				elif arme != null:
 					armes.append(arme)
+		if fixe and feuille == "" and armes.is_empty() and (c.joueur > 0 or montrer_armes):   # the villagers of these races work empty-handed
+			var tenus: Array = _feuille_fixe(c, r)[2]
+			for i in [0, 2]:
+				if tenus[i] != null:
+					armes.append(tenus[i])
+			gauche = tenus[1]
 		if (fixe or not gabarit.is_empty()) and not armes.is_empty() and MAINS.has(dossier):
 			var m: Vector3 = MAINS[dossier]
 			decal = [Vector2(-m.x, m.y), Vector2(m.z, m.y), Vector2(m.x, m.y), Vector2(-m.z, m.y)][row]

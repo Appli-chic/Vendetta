@@ -2,6 +2,16 @@
 
 importer="texture"
 type="CompressedTexture2D"
+uid="uid://ckya6l2tls5gw"
+path="res://.godot/imported/longs.png-aa8c12e0b5d4a75112c128f859608f56.ctex"
+metadata={
+"vram_texture": false
+}
+
+[deps]
+
+source_file="res://assets/images/Apparences/Cheveux/F/longs.png"
+dest_files=["res://.godot/imported/longs.png-aa8c12e0b5d4a75112c128f859608f56.ctex"]
 
 [params]
 
