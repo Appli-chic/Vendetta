@@ -5063,7 +5063,30 @@ func _test_param_partie() -> void:
 	SaveManager.delete_character("Zztest param")
 	pp.actualiser_liste_persos()
 	pp.choisir_race(0)
+	# The look is chosen before the hero is made, for each race and sex apart
+	pp.onglet_personnage = 0
+	for r_e in range(pp.races_jouables.size()):
+		pp.choisir_race(r_e)
+		_assert(pp.porteur() == pp.essai() and pp.essai().race_idx == pp.races_jouables[r_e] and pp.essai().female == pp.feminin, "The hero being made is of race %d" % r_e)
+		_assert(not pp.essai().choose_appearance and pp.reglages_apparence().size() >= 4 and pp.fichiers_apparence().size() >= 8, "Layers first, and ready-made heroes to see, for race %d" % r_e)
+	pp.choisir_race(1)
+	pp.basculer_apparence(true)
+	pp.choisir_apparence(true, pp.fichiers_apparence()[3])
+	var tenue_vue: String = pp.essai().race_sprite_file
+	pp.choisir_race(0)
+	_assert(not pp.essai().choose_appearance, "Another race has its own look")
+	pp.choisir_race(1)
+	_assert(pp.essai().choose_appearance and pp.essai().race_sprite_file == tenue_vue, "Back to a race: its look is still there")
+	pp.basculer_apparence(false)
+	pp.changer_reglage(pp.reglages_apparence()[0], 1)
+	pp.apparence_au_hasard()
+	_assert(pp.essai().race_sprite_file == tenue_vue and not pp.essai().choose_appearance, "A random look keeps the other one")
+	pp.basculer_apparence(true)
+	var couches_vues: Array = pp.essai().appearance_files.duplicate()
+	var sexe_vu: bool = pp.feminin
 	var cree: String = pp.creer_perso(nom_test)
+	_assert(pp.perso.race_idx == pp.races_jouables[1] and pp.perso.female == sexe_vu and pp.perso.choose_appearance and pp.perso.race_sprite_file == tenue_vue
+		and pp.perso.appearance_files == couches_vues and pp.porteur() == pp.perso, "The hero is made with the look that was chosen")
 	_assert(cree == "Zztest param", "The created hero's name starts with a capital (got %s)" % cree)
 	_assert(pp.valider_nom("ZZTEST PARAM") == GameDB.tr_ui("ErreurNomPersonnage3"), "An existing name (any case) -> ErreurNomPersonnage3")
 	_assert(pp.nom == cree and pp.onglet_personnage == 1 and pp.onglet_fiche == 4, "The new hero is shown, on the Trésors tab")
@@ -5437,6 +5460,23 @@ func _test_scenes_instantiation() -> void:
 			var m_co: Vector2 = sp.get_combined_minimum_size()
 			_assert(sp._grille_couches.get_child_count() >= 4 and not sp.param.apparence_imposee() and m_co.y <= place_sp.y, "The layers of race %d fit too (needs %s)" % [r_sp, str(m_co)])
 		sp.param.perso.race_idx = race_avant
+		# The tab where a hero is made: the layers, then the ready-made heroes
+		sp._onglets_perso.current_tab = 0
+		var onglet_param: int = sp.param.onglet_personnage
+		var race_param: int = sp.param.race
+		sp.param.onglet_personnage = 0
+		for r_n in range(sp.param.races_jouables.size()):
+			for fixe_n: bool in [false, true]:
+				sp.param.choisir_race(r_n)
+				sp.param.basculer_apparence(fixe_n)
+				sp._rafraichir_nouveau()
+				await get_tree().process_frame
+				var m_n: Vector2 = sp.get_combined_minimum_size()
+				_assert(m_n.x <= place_sp.x and m_n.y <= place_sp.y, "Making a hero of race %d fits (needs %s)" % [r_n, str(m_n)])
+				_assert(sp._galerie.visible == fixe_n and (not fixe_n or sp._galerie.get_child_count() == sp.param.fichiers_apparence().size()), "All the ready-made heroes of race %d are shown" % r_n)
+		sp.param.choisir_race(race_param)
+		sp.param.onglet_personnage = onglet_param
+		sp._maj = true
 		sp._onglets_monde.current_tab = onglet_monde_avant
 		sp._onglets_perso.current_tab = perso_avant
 		sp._maj = false

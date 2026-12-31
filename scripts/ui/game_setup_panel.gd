@@ -15,6 +15,9 @@ signal open_help_requested()
 signal quit_requested()
 signal about_requested()
 
+const COLONNES_GALERIE: int = 6
+const HAUT_CHOIX: float = 134.0
+const CASE_GALERIE := Vector2(66, 64)
 const LIGNES_FICHIERS: int = 5   # appearance / AI files visible without scrolling
 
 var param: ParamPartie = ParamPartie.new()
@@ -31,6 +34,13 @@ var _lbl_race_description: Label
 var _opt_sexe: Array[CheckBox] = []
 var _lbl_sexe_impose: Label
 var _btn_creer: Button
+var _opt_look: Array[CheckBox] = []        # the look of the hero being made: layers or ready-made
+var _lbl_tenue: Label
+var _grille_essai: GridContainer
+var _galerie: GridContainer                # their ready-made heroes, one button each
+var _galerie_de: Array = []                # [race, female] it shows
+var _modele_tenue: VendettaCharacter
+var _angles_essai: Control
 var _lst_perso: ItemList
 var _lbl_nombre_persos: Label
 var _btn_supprimer: Button
@@ -114,6 +124,10 @@ func _process(delta: float) -> void:
 		if _apercu != null:
 			_apercu.queue_redraw()
 			_angles.queue_redraw()
+			if _angles_essai.is_visible_in_tree():
+				_angles_essai.queue_redraw()
+				for b in _galerie.get_children():
+					b.queue_redraw()
 
 
 ## One of the game tabs (Campagne ... Charger partie), FrmParam shown
@@ -245,10 +259,9 @@ func _construire_personnage(parent: Control) -> void:
 	var n := VBoxContainer.new()
 	n.name = _t("BandeNouveauPersonnage", "Nouveau personnage")
 	_onglets_perso.add_child(n)
-	_etiquette(n, _t("CadreCreerPersonnage"))
-	_etiquette(n, _t("CadreNomPersonnage", "Nom :"))
 	var hn := HBoxContainer.new()
 	n.add_child(hn)
+	_etiquette(hn, _t("CadreNomPersonnage", "Nom :"))
 	_txt_nom = LineEdit.new()
 	_txt_nom.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_txt_nom.text_changed.connect(func(_t2: String) -> void: _rafraichir_nouveau())
@@ -258,49 +271,95 @@ func _construire_personnage(parent: Control) -> void:
 			_txt_nom.text = GameDB.get_random_name(param.feminin)
 			_rafraichir_nouveau())
 	hn.add_child(_txt_nom)
-	_lbl_erreur_nom = _etiquette(n, "")
-	_lbl_erreur_nom.add_theme_color_override("font_color", Color(0.9, 0.2, 0.2))
-	_etiquette(n, _t("CadreRacePersonnage", "Race :"))
 	var hr := HBoxContainer.new()
 	hr.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	n.add_child(hr)
 	_lst_races = _liste(hr, 120)
-	_lst_races.custom_minimum_size.x = 140
+	_lst_races.custom_minimum_size.x = 130
+	_lst_races.size_flags_horizontal = Control.SIZE_FILL
 	_lst_races.item_selected.connect(func(i: int) -> void:
 		param.choisir_race(i)
 		_rafraichir_nouveau())
 	_lst_races.item_activated.connect(func(_i: int) -> void: open_races_requested.emit())   # LstRaces_DblClick
-	# the race's portrait (FrmInfoRaces' Charger_Apercu), beside its description
-	_portrait_race = TextureRect.new()
-	_portrait_race.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-	_portrait_race.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-	_portrait_race.custom_minimum_size = Vector2(96, 96)
-	_portrait_race.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
-	hr.add_child(_portrait_race)
+	var vr := VBoxContainer.new()
+	vr.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	hr.add_child(vr)
 	_lbl_race_description = Label.new()
 	_lbl_race_description.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_lbl_race_description.custom_minimum_size = Vector2(200, 0)
-	_lbl_race_description.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	hr.add_child(_lbl_race_description)
-	_etiquette(n, _t("CadreSexePersonnage", "Sexe :"))
+	_lbl_race_description.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	vr.add_child(_lbl_race_description)
+	# the race's portrait (FrmInfoRaces' Charger_Apercu), beside the sex
 	var hs := HBoxContainer.new()
-	n.add_child(hs)
-	_opt_sexe = _radios(hs, [_t("BoutonSexePersonnage1", "Masculin"), _t("BoutonSexePersonnage2", "Féminin")],
+	vr.add_child(hs)
+	_portrait_race = TextureRect.new()
+	_portrait_race.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	_portrait_race.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	_portrait_race.custom_minimum_size = Vector2(56, 56)
+	_portrait_race.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	hs.add_child(_portrait_race)
+	var vs := VBoxContainer.new()
+	vs.alignment = BoxContainer.ALIGNMENT_CENTER
+	hs.add_child(vs)
+	var hsx := HBoxContainer.new()
+	vs.add_child(hsx)
+	_opt_sexe = _radios(hsx, [_t("BoutonSexePersonnage1", "Masculin"), _t("BoutonSexePersonnage2", "Féminin")],
 		func(i: int) -> void:
 			param.feminin = i == 1
 			_rafraichir_nouveau())
-	_lbl_sexe_impose = _etiquette(n, _t("ErreurSexePersonnage"))
-	_etiquette(n, _t("CadreValidationPersonnage"))
+	_lbl_sexe_impose = _etiquette(vs, _t("ErreurSexePersonnage"))
+	# The look, before the hero is made: what each race can be helps to choose one
+	var hl2 := HBoxContainer.new()
+	n.add_child(hl2)
+	_opt_look = _radios(hl2, [_t("ChoixPersonnaliserApparencePersonnage"), _t("ChoixFixerApparencePersonnage")],
+		func(i: int) -> void:
+			param.basculer_apparence(i == 1)
+			_rafraichir_nouveau())
+	_lbl_tenue = _etiquette(hl2, "")
+	_lbl_tenue.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_lbl_tenue.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_lbl_tenue.add_theme_color_override("font_color", ThemeFactory.COL_GOLD)
+	var bh := Button.new()
+	bh.text = _t("EtiquetteAleatoire", "Aléatoire")
+	bh.pressed.connect(func() -> void:
+		param.apparence_au_hasard()
+		_rafraichir_nouveau())
+	hl2.add_child(bh)
+	var choix := MarginContainer.new()   # as high for both looks: nothing jumps
+	choix.custom_minimum_size.y = HAUT_CHOIX
+	n.add_child(choix)
+	_grille_essai = GridContainer.new()
+	_grille_essai.columns = 2
+	_grille_essai.add_theme_constant_override("h_separation", 18)
+	choix.add_child(_grille_essai)
+	_galerie = GridContainer.new()
+	_galerie.columns = COLONNES_GALERIE
+	choix.add_child(_galerie)
+	_modele_tenue = VendettaCharacter.new()
+	_modele_tenue.init(0)
+	_angles_essai = Control.new()
+	_angles_essai.custom_minimum_size = Vector2(0, 56)   # takes all the room left
+	_angles_essai.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_angles_essai.draw.connect(func() -> void:
+		if not param.races_jouables.is_empty():
+			_composer.dessiner_angles(_angles_essai, param.essai(), 4, _pas_apercu))
+	n.add_child(_angles_essai)
+	var hc := HBoxContainer.new()
+	n.add_child(hc)
+	_lbl_erreur_nom = _etiquette(hc, "")
+	_lbl_erreur_nom.add_theme_color_override("font_color", Color(0.9, 0.2, 0.2))
+	_lbl_erreur_nom.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_lbl_erreur_nom.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_btn_creer = Button.new()
 	_btn_creer.text = _t("BandeNouveauPersonnage", "Créer")
 	_btn_creer.pressed.connect(creer_perso)
-	n.add_child(_btn_creer)
-	_etiquette(n, _t("CadreGenerationPersonnage"))
+	hc.add_child(_btn_creer)
 	var hg := HBoxContainer.new()
 	n.add_child(hg)
 	for i in range(3):
 		var b := Button.new()
 		b.text = _t("BoutonGenerationPersonnage%d" % (i + 1))
+		b.tooltip_text = _t("CadreGenerationPersonnage")
 		var k: int = i
 		b.pressed.connect(func() -> void:
 			param.generer_persos(k)
@@ -1211,15 +1270,15 @@ func _rafraichir_fiche() -> void:
 
 
 ## One "Cheveux  ◀ 12 / 45 ▶" per layer of the hero's look, two for the eyes
-func _remplir_couches() -> void:
-	for ch in _grille_couches.get_children():
-		_grille_couches.remove_child(ch)
+func _remplir_couches(grille: GridContainer = _grille_couches, apres: Callable = _rafraichir_fiche) -> void:
+	for ch in grille.get_children():
+		grille.remove_child(ch)
 		ch.queue_free()
 	var reglages: Array = param.reglages_apparence()
 	for reglage: Array in reglages:
 		var h := HBoxContainer.new()
 		h.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		_grille_couches.add_child(h)
+		grille.add_child(h)
 		_etiquette(h, reglage[0]).size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		for pas: int in [-1, 1]:
 			var b := Button.new()
@@ -1228,7 +1287,7 @@ func _remplir_couches() -> void:
 			b.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 			b.pressed.connect(func() -> void:
 				param.changer_reglage(reglage, pas)
-				_rafraichir_fiche())
+				apres.call())
 			h.add_child(b)
 			if pas < 0:
 				var n: Label = _etiquette(h, "%d / %d" % [reglage[3] + 1, reglage[2]] if reglage[3] >= 0 else "–")
@@ -1251,9 +1310,71 @@ func _rafraichir_nouveau() -> void:
 	_opt_sexe[0].disabled = param.sexe_impose
 	_opt_sexe[1].disabled = param.sexe_impose
 	_lbl_sexe_impose.visible = param.sexe_impose
+	if param.onglet_personnage == 0 and not param.races_jouables.is_empty():
+		_rafraichir_essai()
 	_lbl_erreur_nom.text = param.valider_nom(_txt_nom.text)
 	_btn_creer.disabled = _lbl_erreur_nom.text != ""
 	_maj = false
+
+
+## The look of the hero being made
+func _rafraichir_essai() -> void:
+	var p: VendettaCharacter = param.essai()
+	var imposee: bool = param.apparence_imposee()
+	var fixe: bool = p.choose_appearance or imposee
+	for i in range(2):
+		_opt_look[i].button_pressed = fixe == (i == 1)
+		_opt_look[i].disabled = imposee
+	_grille_essai.visible = not fixe
+	_galerie.visible = fixe
+	_lbl_tenue.text = ""
+	if fixe:
+		_remplir_galerie(p)
+	else:
+		_remplir_couches(_grille_essai, _rafraichir_nouveau)
+	_angles_essai.queue_redraw()
+
+
+## The ready-made heroes of the race and sex, all in sight, the chosen one named
+func _remplir_galerie(p: VendettaCharacter) -> void:
+	var fichiers: Array[String] = param.fichiers_apparence()
+	var noms: Array[String] = param.noms_apparence()
+	if _galerie_de != [p.race_idx, p.female]:
+		_galerie_de = [p.race_idx, p.female]
+		_modele_tenue.changer_race_personnage(p.race_idx)
+		_modele_tenue.female = p.female
+		_modele_tenue.choose_appearance = true
+		for ch in _galerie.get_children():
+			_galerie.remove_child(ch)
+			ch.queue_free()
+		for i in range(fichiers.size()):
+			var b := Button.new()
+			b.toggle_mode = true
+			b.custom_minimum_size = CASE_GALERIE
+			b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			b.tooltip_text = noms[i]
+			var f: String = fichiers[i]
+			b.pressed.connect(func() -> void:
+				param.choisir_apparence(true, f)
+				_rafraichir_nouveau())
+			b.draw.connect(func() -> void: _dessiner_tenue(b, f))
+			_galerie.add_child(b)
+	var choisi: int = fichiers.find(Tenues.moderne(p.race_sprite_file, fichiers))
+	for i in range(_galerie.get_child_count()):
+		(_galerie.get_child(i) as Button).set_pressed_no_signal(i == choisi)
+	if choisi >= 0:
+		_lbl_tenue.text = noms[choisi]
+
+
+func _dessiner_tenue(b: Button, fichier: String) -> void:
+	_modele_tenue.race_sprite_file = fichier
+	_modele_tenue.facing = 3
+	_modele_tenue.walk_step = _pas_apercu if b.button_pressed or b.is_hovered() else 1
+	var t: Vector2 = _composer.taille(_modele_tenue)
+	var k: float = minf(b.size.x / t.x, (b.size.y - 6.0) / t.y)
+	b.draw_set_transform(Vector2.ZERO, 0.0, Vector2(k, k))
+	_composer.draw_character(b, _modele_tenue, Vector2(b.size.x / k * 0.5 - _modele_tenue.width * 0.5, (b.size.y - 3.0) / k - _modele_tenue.height), 1.0, 0)
+	b.draw_set_transform(Vector2.ZERO)
 
 
 # ================================================================ actions

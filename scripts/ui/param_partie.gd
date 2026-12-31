@@ -102,6 +102,7 @@ var message_fortune: String = ""       # MsgBox of Actualiser_Talents_Score
 var races_jouables: Array[int] = []    # LstRaces (race indices)
 var race: int = 0                      # LstRaces.ListIndex
 var feminin: bool = false              # OptionSexe(1)
+var _essais: Dictionary = {}           # Vector2i(race, female) -> VendettaCharacter (essai)
 var sexe_impose: bool = false          # LblRestictionSexe.Visible (OptionSexe disabled)
 var erreur_nom: String = ""            # LblErreurNom
 
@@ -931,10 +932,42 @@ func choisir_ia(choix: int, fichier: String = "") -> void:
 	SaveManager.save_character(perso.to_persistent_dict(), nom)
 
 
+## Whose look is chosen: the hero being made on the "Nouveau personnage" tab,
+## else the one of the sheet
+func porteur() -> VendettaCharacter:
+	return essai() if onglet_personnage == 0 and not races_jouables.is_empty() else perso
+
+
+## The hero being made: one for each race and sex, kept until a hero is created,
+## so that going from a race to another to compare them loses nothing
+func essai() -> VendettaCharacter:
+	var cle := Vector2i(races_jouables[race], int(feminin))
+	if not _essais.has(cle):
+		var p := VendettaCharacter.new()
+		p.init_from_race(0, cle.x, feminin, 0, 1)   # Init, Changer_Race, Tirer_Apparence_Au_Hasard
+		p.choose_appearance = int(VB.race(p.race_idx).get("appearance_categories", 0)) <= 0   # a look of their own first
+		_essais[cle] = p
+	return _essais[cle]
+
+
+## Another look drawn at random, of the kind being chosen
+func apparence_au_hasard() -> void:
+	var p: VendettaCharacter = porteur()
+	if p.choose_appearance:
+		var fichiers: Array[String] = fichiers_apparence()
+		if not fichiers.is_empty():
+			choisir_apparence(true, fichiers[randi() % fichiers.size()])
+		return
+	var tenue: String = p.race_sprite_file
+	p.randomize_appearance()
+	p.race_sprite_file = tenue
+	choisir_apparence(false)
+
+
 ## FileApparence: the sprites of the hero's race and sex
 func fichiers_apparence() -> Array[String]:
-	var r: Dictionary = VB.race(perso.race_idx)
-	var pdir: String = str(r.get("appearance_path_f" if perso.female else "appearance_path_m", ""))
+	var r: Dictionary = VB.race(porteur().race_idx)
+	var pdir: String = str(r.get("appearance_path_f" if porteur().female else "appearance_path_m", ""))
 	if pdir == "":
 		return []
 	var norm: String = pdir.replace("\\", "/")
@@ -945,7 +978,7 @@ func fichiers_apparence() -> Array[String]:
 
 ## The names of these heroes, in the same order
 func noms_apparence() -> Array[String]:
-	var dossier: String = str(VB.race(perso.race_idx).get("appearance_path_f" if perso.female else "appearance_path_m", ""))
+	var dossier: String = str(VB.race(porteur().race_idx).get("appearance_path_f" if porteur().female else "appearance_path_m", ""))
 	var noms: Array[String] = []
 	for f in fichiers_apparence():
 		noms.append(Tenues.nom(dossier, f))
@@ -955,14 +988,14 @@ func noms_apparence() -> Array[String]:
 ## Race_DefinirApparence: OptionApparence locked on "Fixée", but not VB, only
 ## when the race has no layers to choose from
 func apparence_imposee() -> bool:
-	return bool(VB.race(perso.race_idx).get("define_appearance", false)) and int(VB.race(perso.race_idx).get("appearance_categories", 0)) <= 0
+	return bool(VB.race(porteur().race_idx).get("define_appearance", false)) and int(VB.race(porteur().race_idx).get("appearance_categories", 0)) <= 0
 
 
 ## The layers of a "Personnalisée" look for the hero's race and sex:
 ## [name shown, their files]
 func couches_apparence() -> Array:
-	var r: Dictionary = VB.race(perso.race_idx)
-	var dossiers: Array = r.get("appearance_dirs_f" if perso.female else "appearance_dirs_m", [])
+	var r: Dictionary = VB.race(porteur().race_idx)
+	var dossiers: Array = r.get("appearance_dirs_f" if porteur().female else "appearance_dirs_m", [])
 	var liste: Array = []
 	for i in range(mini(dossiers.size(), int(r.get("appearance_categories", 0)))):
 		var d: String = str(dossiers[i]).to_lower()
@@ -983,7 +1016,7 @@ func reglages_apparence() -> Array:
 	var couches: Array = couches_apparence()
 	for i in range(couches.size()):
 		var fichiers: Array = couches[i][1]
-		var porte: String = perso.appearance_files[i] if i < perso.appearance_files.size() else ""
+		var porte: String = porteur().appearance_files[i] if i < porteur().appearance_files.size() else ""
 		if couches[i][0] in ["Cheveux", "Hair"]:
 			liste.append(["Hair colour" if en else "Teinte", i, Coiffures.TEINTES.size(), Coiffures.TEINTES.keys().find(Coiffures.teinte(porte)) if porte != "" else -1, PART_TEINTE])
 			porte = Coiffures.coupe(porte)
@@ -1016,14 +1049,14 @@ func changer_reglage(reglage: Array, pas: int) -> void:
 		changer_couche(i, pas)
 		return
 	if reglage[4] == PART_TEINTE:
-		perso.appearance_files[i] = Coiffures.avec(perso.appearance_files[i], Coiffures.TEINTES.keys()[posmod(reglage[3] + pas, reglage[2])])
+		porteur().appearance_files[i] = Coiffures.avec(porteur().appearance_files[i], Coiffures.TEINTES.keys()[posmod(reglage[3] + pas, reglage[2])])
 		choisir_apparence(false)
 		return
 	var fichiers: Array = couches_apparence()[i][1]
-	var parts: PackedStringArray = str(perso.appearance_files[i]).split(" ")
+	var parts: PackedStringArray = str(porteur().appearance_files[i]).split(" ")
 	parts[reglage[4]] = _parts_yeux(fichiers, reglage[4])[posmod(reglage[3] + pas, reglage[2])]
 	if " ".join(parts) in fichiers:
-		perso.appearance_files[i] = " ".join(parts)
+		porteur().appearance_files[i] = " ".join(parts)
 		choisir_apparence(false)
 
 
@@ -1035,16 +1068,16 @@ func changer_couche(couche: int, pas: int) -> void:
 	var choix: Array[String] = []
 	for i in range(couches.size()):
 		var fichiers: Array = couches[i][1]
-		var porte: String = perso.appearance_files[i] if i < perso.appearance_files.size() else ""
+		var porte: String = porteur().appearance_files[i] if i < porteur().appearance_files.size() else ""
 		var j: int = fichiers.find(Coiffures.coupe(porte))
 		if i == couche and j >= 0:
 			j = posmod(j + pas, fichiers.size())
-		elif i != couche and porte == "" and perso.appearance_files.any(func(f: String) -> bool: return f != ""):
+		elif i != couche and porte == "" and porteur().appearance_files.any(func(f: String) -> bool: return f != ""):
 			choix.append("")
 			continue
 		var f: String = str(fichiers[maxi(j, 0)]) if not fichiers.is_empty() else ""
 		choix.append(Coiffures.avec(f, Coiffures.teinte(porte)) if couches[i][0] in ["Cheveux", "Hair"] else f)   # the colour stays when the cut changes
-	perso.appearance_files = choix
+	porteur().appearance_files = choix
 	choisir_apparence(false)
 
 
@@ -1054,15 +1087,16 @@ func basculer_apparence(fixee: bool) -> void:
 		changer_couche(-1, 0)   # a look of their own from the first moment
 		return
 	var fichiers: Array[String] = fichiers_apparence()
-	choisir_apparence(true, "" if fichiers.is_empty() else fichiers[0] if perso.race_sprite_file == "" else Tenues.moderne(perso.race_sprite_file, fichiers))
+	choisir_apparence(true, "" if fichiers.is_empty() else fichiers[0] if porteur().race_sprite_file == "" else Tenues.moderne(porteur().race_sprite_file, fichiers))
 
 
 ## OptionApparence_Click / FileApparence_Click
 func choisir_apparence(fixee: bool, fichier: String = "") -> void:
-	perso.choose_appearance = fixee or apparence_imposee()
+	porteur().choose_appearance = fixee or apparence_imposee()
 	if fichier != "":
-		perso.race_sprite_file = fichier
-	SaveManager.save_character(perso.to_persistent_dict(), nom)
+		porteur().race_sprite_file = fichier
+	if porteur() == perso:   # the one being made is not saved yet
+		SaveManager.save_character(perso.to_persistent_dict(), nom)
 
 
 ## MenuPersonnageSelectionnerTous
@@ -1152,9 +1186,13 @@ func creer_perso(n: String) -> String:
 	if valider_nom(n) != "" or races_jouables.is_empty():
 		return ""
 	var p := VendettaCharacter.new()
+	var modele: VendettaCharacter = essai()   # as seen when the race was chosen
 	p.init_from_race(0, races_jouables[race], feminin, 0, 1)   # Init, Changer_Race, Tirer_Apparence_Au_Hasard
 	p.name = n.substr(0, 1).to_upper() + n.substr(1)
-	p.choose_appearance = int(VB.race(p.race_idx).get("appearance_categories", 0)) <= 0   # a look of their own first
+	p.choose_appearance = modele.choose_appearance
+	p.appearance_files = modele.appearance_files.duplicate()
+	p.race_sprite_file = modele.race_sprite_file
+	_essais.clear()
 	p.choose_ai = false
 	p.ai_file = "_Defaut"
 	var d: Dictionary = p.to_persistent_dict(true)
@@ -1180,6 +1218,7 @@ func generer_persos(index: int) -> void:
 	var nombre: int = [1, 10, 50][clampi(index, 0, 2)]
 	var essais: int = 0
 	var i: int = 0
+	_essais.clear()
 	while i < nombre:
 		choisir_race(VB.vint(VB.rnd() * races_jouables.size()))
 		if not sexe_impose:
