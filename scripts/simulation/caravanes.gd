@@ -81,7 +81,7 @@ const CHARGE_PLEINE: float = 10.0      # of the goods: enough to go home with
 const DUREE_RETOUR: float = 4.0        # minutes to bring them home
 
 # ---- How often (minutes of play). Rare enough to stay a small event
-const DEBUT: float = 4.0
+const DEBUT: float = 15.0              # the villages settle first
 const PAUSE_MIN: float = 4.0
 const PAUSE_MAX: float = 6.5
 const NOUVEL_ESSAI: float = 0.5
@@ -111,7 +111,7 @@ const RAYON_POURSUITE: float = 420.0
 
 # ---- Bandits
 const CHANCE_EMBUSCADE: float = 0.35    # besides the nation lying in wait
-const EMBUSCADE_DEBUT: float = 5.0     # minutes: none before
+const EMBUSCADE_DEBUT: float = 22.0    # minutes: before, nobody lies in wait
 const PEUPLE_BRIGANDS: int = 8         # in GameDB.peoples: drawn like those of the lairs
 const BRIGANDS_MIN: int = 2
 const BRIGANDS_MAX: int = MEMBRES
@@ -254,7 +254,7 @@ static func actualiser(S: GameSimulation) -> void:
 	for f in en_route(S):
 		for i: int in f.convoi["esc"] + f.convoi["pil"]:
 			_engages[i] = true
-	if S.duree_partie < int(S.evenement["convoi"]):
+	if S.duree_partie < maxi(int(S.evenement["convoi"]), EvenementsMonde._ticks(S, DEBUT)):   # (a save may hold an earlier hour)
 		return
 	var parti: bool = S.heures >= DEPART_MIN and S.heures <= DEPART_MAX and en_route(S).size() < maxi(1, ceili(EvenementsMonde._villages(S).size() / float(VILLAGES_PAR_CARAVANE))) and _tirer_depart(S)
 	S.evenement["convoi"] = S.duree_partie + EvenementsMonde._ticks(S, PAUSE_MIN + VB.rnd() * (PAUSE_MAX - PAUSE_MIN) if parti else NOUVEL_ESSAI)

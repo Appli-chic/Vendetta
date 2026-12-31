@@ -43,5 +43,6 @@ static func dessiner(ci: CanvasItem, S: GameSimulation, vue: Rect2, neige: float
 			ci.draw_texture_rect_region(_tex, r, source)
 			if neige > 0.0:   # on the awning
 				ci.draw_rect(Rect2(r.position + Vector2(5.0, 3.0), Vector2(TAILLE - 10.0, 6.0)), Color(0.96, 0.98, 1.0, neige * 0.9))
+		LumieresRendu.dessiner(ci, v, LumieresRendu.MARCHES, ci._temps, LumieresRendu.allume(-1 - f.id, Nuit.obscurite(S)))
 		var police: Font = TextesFlottants.police()
 		TextesFlottants.ecrire(ci, police, v + Vector2(0.0, -84.0), f.name, 12.0, Color(1.0, 0.92, 0.65), 2.4, ci._densite_ecran())

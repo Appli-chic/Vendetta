@@ -37,6 +37,7 @@ func _run_all() -> void:
 	_test_strategie()
 	_test_eclaireurs()
 	_test_nuit()
+	_test_lumieres()
 	_test_saisons()
 	_test_mode_auto()
 	_test_peche()
@@ -1482,6 +1483,14 @@ func _test_caravanes() -> void:
 	_assert(minf(d_a, d_b) > 400.0 and maxf(d_a, d_b) < minf(d_a, d_b) * 4.0, "...in none of them (%d and %d px)" % [d_a, d_b])
 	var traders: Array = Repaires._membres(sim, marches[0]).filter(func(p: VendettaCharacter) -> bool: return p.alive)
 	_assert(traders.size() == 2 and traders.all(func(p: VendettaCharacter) -> bool: return not p.is_attackable()), "Its traders are left alone")
+	var tick_avant: int = sim.duree_partie
+	var convoi_avant: int = int(sim.evenement["convoi"])
+	sim.evenement["convoi"] = 0   # a save from the time when they left earlier
+	sim.duree_partie = EvenementsMonde._ticks(sim, Caravanes.DEBUT) - 11
+	Caravanes.actualiser(sim)
+	_assert(int(sim.evenement["convoi"]) == 0, "No other caravan in the first %d minutes" % int(Caravanes.DEBUT))
+	sim.duree_partie = tick_avant
+	sim.evenement["convoi"] = convoi_avant
 	_assert(Caravanes.cargaison(de).is_empty() and not Caravanes.partir(sim, de), "Nothing to sell: no caravan")
 	de.set_ressource(Auberge.REPAS, 500.0)
 	_assert(Caravanes.cargaison(de).is_empty(), "The meals of the inn do not travel")
@@ -1996,6 +2005,51 @@ func _test_faune() -> void:
 	for k in avant:
 		GameConfig.set(k, avant[k])
 	VB.sim = vb_avant
+
+
+## What gives light at night (LumieresRendu): on every building, castle and lair
+func _test_lumieres() -> void:
+	print("[5a6b] The lights of the night...")
+	var sans: Array = []
+	var dehors: Array = []
+	var devant: Array = []   # a lamp over a window or the door
+	var h := VendettaBuilding.new()
+	for i in range(GameDB.buildings.size()):
+		var bd: Dictionary = GameDB.buildings[i]
+		h.set_type_batiment(i)
+		h.built = true
+		h.hp = 100.0
+		h.max_hp = 100
+		h.stock = 5.0
+		var pts: Array = LumieresRendu.points(h)
+		if pts.is_empty() and not Phares.est(i):
+			sans.append(bd["name"])
+		for p in pts:
+			var v: Vector2 = p[1]
+			if not LumieresRendu.SORTES.has(p[0]) or not Rect2(0, 0, h.width, h.height).grow(1.0).has_point(v):
+				dehors.append(bd["name"])
+		var r: Dictionary = LumieresRendu._releve(h)
+		if not r.is_empty() and not (r["facade"] as Dictionary).is_empty() and not LumieresRendu.PLACES.has(str(bd["image"])):
+			for b: Vector2i in r["facade"]["baies"]:
+				for k in range(2):
+					var x: float = (pts[k][1] as Vector2).x * r["taille"].x / h.width
+					if x > b.x and x < b.y:
+						devant.append(bd["name"])
+	_assert(sans.is_empty(), "Every building has something that gives light %s" % [sans])
+	_assert(dehors.is_empty(), "...on it %s" % [dehors])
+	_assert(devant.is_empty(), "...never before a door or a window %s" % [devant])
+	_assert(LumieresRendu.eclaire(h), "A finished building is lit")
+	h.built = false
+	_assert(not LumieresRendu.eclaire(h), "Not one under construction")
+	var noirs: Array = []
+	for pd in GameDB.peoples:
+		if (LumieresRendu.CHATEAUX.get(str(pd["image"]), []) as Array).is_empty():
+			noirs.append(pd["image"])
+	_assert(noirs.is_empty(), "Every castle has its lights %s" % [noirs])
+	var a: bool = true
+	for k in range(200):
+		a = a and LumieresRendu.allume(k, 0.0) == 0.0 and LumieresRendu.allume(k, 1.0) == 1.0
+	_assert(a, "All out by day, all lit in the middle of the night")
 
 
 func _test_nuit() -> void:

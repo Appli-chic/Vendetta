@@ -12,9 +12,11 @@ const PX: int = 96
 const PIERRES: Array[int] = [0, 1]
 const BARQUE_COTE: int = 2      # each boat is followed by its near side alone, drawn over who sits in it
 const BARQUE_BOUT: int = 4
-const MOUETTE: int = 6          # from above, flying to the right
-const CANARD: int = 7
-const POISSON: int = 8
+const OISEAUX: String = "res://assets/images/Decors/Oiseaux.png"   # CASE each, heading left
+const CASE: float = 96.0
+const RANG_CANARD: int = 0      # drake, duck, duckling: 3 swimming (side), 1 head under water, 2 facing out, 2 from the back
+const RANG_MOUETTE: int = 3     # side, facing out, from the back: 4 beats of the wings
+const RANG_POISSON: int = 6     # 3 beats of the tail
 
 const TAUX_PIERRES: float = 0.05       # of the shore cells
 
@@ -22,10 +24,9 @@ const TAUX_PIERRES: float = 0.05       # of the shore cells
 const GRAND_CASES: int = 350           # cells of a large water...
 const GRAND_FOND: float = 5.0          # ... with some this far from the land
 const BLOC: int = 14                   # cells: at most one spot of animals in each such square
-const TAILLE_MOUETTE: float = 17.0
+const TAILLE: float = 22.0             # world px of a case
+const FLOTTAISON: float = 6.0          # the water line of a duck, under the middle of its case
 const ALTITUDE: float = 34.0
-const TAILLE_CANARD: float = 13.0
-const TAILLE_POISSON: float = 12.0
 const DUREE_SAUT: float = 0.75         # s
 
 # ---- Fishermen
@@ -33,6 +34,7 @@ const TAILLE_BARQUE: float = 36.0
 const ASSISE: float = 7.0              # px: how much higher than a swimmer somebody sits in a boat
 
 var tex: Texture2D
+var oiseaux: Texture2D
 var spots: Array[Dictionary] = []      # {"pos", "rayon", "espece", "de"}
 var _monde: WorldMap
 var _planches: Array = []              # [texture, region] of the boards: jetty going up or down, then sideways
@@ -46,6 +48,7 @@ static func creer(world: WorldMap) -> VieEau:
 	var v := VieEau.new()
 	v._monde = world
 	v.tex = load(IMAGE)
+	v.oiseaux = load(OISEAUX)
 	v._trouver_spots(TerrainMZ._profondeurs(world))
 	var carte: String = TerrainMZ.DOSSIER + "World_B.png"
 	if ResourceLoader.exists(carte):
@@ -158,6 +161,12 @@ func _image(ci: CanvasItem, k: int, centre: Vector2, l: float, teinte: Color, mi
 	ci.draw_texture_rect_region(tex, Rect2(centre - Vector2(l, l) * 0.5, Vector2(-l if miroir else l, l)), _source(k), teinte)
 
 
+## A bird or fish of the sheet, its middle at `centre`; it looks left, or right with `miroir`
+func _bete(ci: CanvasItem, rang: int, colonne: int, centre: Vector2, teinte: Color, miroir: bool = false, taille := Vector2(TAILLE, TAILLE)) -> void:
+	ci.draw_texture_rect_region(oiseaux, Rect2(centre - taille * 0.5, Vector2(-taille.x if miroir else taille.x, taille.y)),
+		Rect2(colonne * CASE, rang * CASE, CASE, CASE), teinte)
+
+
 static func _rond(ci: CanvasItem, centre: Vector2, k: float, taille: float) -> void:
 	ci.draw_set_transform(centre, 0.0, Vector2(1.0, 0.45))
 	ci.draw_arc(Vector2.ZERO, 1.5 + k * taille, 0.0, TAU, 20, Color(0.8, 0.93, 1.0, 0.5 * (1.0 - k)), 1.2, true)
@@ -174,15 +183,41 @@ func dessiner_animaux(ci: CanvasItem, S: GameSimulation, vue: Rect2, t: float, n
 			"canard":
 				if jour.a <= 0.01:
 					continue
-				for k in range(2 + int(s["de"]) / 8 % 2):
-					var r: float = clampf(float(s["rayon"]) * 0.6, 8.0, 34.0) + k * 5.0
-					var m: Array[Vector2] = _ronde(s, t, Vector2(r, r * 0.5), 38.0, -k * 0.75)
-					_image(ci, CANARD, m[0] + Vector2(0.0, sin(t * 2.0 + k) * 0.6), TAILLE_CANARD * (1.0 if k == 0 else 0.8), jour, m[1].x < 0.0)
+				# a drake, his duck, and their ducklings in a line behind her
+				var r: float = clampf(float(s["rayon"]) * 0.6, 8.0, 34.0)
+				var ecart: float = 14.0 / maxf(r, 12.0)   # rad: one body
+				var recul: float = 0.0
+				var bande: Array = []
+				for k in range(2 + int(s["de"]) / 8 % 4):
+					var m: Array[Vector2] = _ronde(s, t, Vector2(r, r * 0.5), 38.0, -recul * (1.0 if int(s["de"]) % 2 == 0 else -1.0))
+					# their way is half as high as wide: closer bodies when it goes up or down
+					recul += ecart * (1.35 if k == 0 else 1.2 if k == 1 else 0.85)
+					bande.append([mini(k, 2), m[0], m[1], t + k * 0.4, int(s["de"]) + k * 5])
+				bande.sort_custom(func(a: Array, b: Array) -> bool: return a[1].y < b[1].y)   # the nearer over the further
+				for b in bande:
+					_canard(ci, b[0], b[1], b[2], b[3], b[4], jour)
 			"saut":
 				_saut(ci, s["pos"], int(s["de"]), t)
 	for r in S.resources:
 		if r.appearance == Peche.BANC and r.qty > 0.0 and vue.grow(40.0).has_point(Vector2(r.x, r.y)):
 			_saut(ci, Vector2(r.x + 16.0, r.y + 14.0), r.id * 7919 + 13, t)
+
+
+## One duck swimming towards `cap`; now and then a grown one puts its head
+## under water
+func _canard(ci: CanvasItem, qui: int, pos: Vector2, cap: Vector2, t: float, de: int, teinte: Color) -> void:
+	var colonne: int = [0, 1, 2, 1][int(t * 3.0) % 4]
+	var plonge: bool = qui < 2 and fposmod(t + float(de * 7 % 17), 17.0) < 1.8
+	if plonge:
+		colonne = 3
+	elif absf(cap.y) > absf(cap.x):
+		colonne = (4 if cap.y > 0.0 else 6) + int(t * 2.0) % 2
+	var y: float = roundf(sin(t * 2.0) * 0.8) * 0.5
+	var l: float = 4.5 if qui == 2 else 7.5
+	ci.draw_set_transform(pos - Vector2(0.0, 1.0), 0.0, Vector2(1.0, 0.4))
+	ci.draw_arc(Vector2.ZERO, l + (2.0 * fposmod(t, 1.0) if plonge else 0.0), 0.0, TAU, 20, Color(0.85, 0.95, 1.0, 0.45 * teinte.a), 1.2, true)
+	ci.draw_set_transform(Vector2.ZERO)
+	_bete(ci, RANG_CANARD + qui, colonne, pos + Vector2(0.0, y - FLOTTAISON + 2.0), teinte, cap.x > 0.0 and colonne < 4)
 
 
 ## A fish leaps from time to time: a ring where it leaves the water, one where it falls
@@ -200,8 +235,8 @@ func _saut(ci: CanvasItem, pos: Vector2, de: int, t: float) -> void:
 		_rond(ci, pos - Vector2(bond, 0.0), k, 8.0)
 		var p: Vector2 = pos + Vector2(lerpf(-bond, bond, k), -sin(k * PI) * 13.0)
 		var pente := Vector2(2.0 * absf(bond), -cos(k * PI) * PI * 13.0)
-		ci.draw_set_transform(p, pente.angle() * sens, Vector2(sens, 1.0))
-		ci.draw_texture_rect_region(tex, Rect2(-TAILLE_POISSON * 0.5, -TAILLE_POISSON * 0.5, TAILLE_POISSON, TAILLE_POISSON), _source(POISSON))
+		ci.draw_set_transform(p, pente.angle() * sens, Vector2(-sens, 1.0))
+		_bete(ci, RANG_POISSON, int(t * 14.0) % 3, Vector2.ZERO, Color.WHITE)
 		ci.draw_set_transform(Vector2.ZERO)
 	else:
 		_rond(ci, pos + Vector2(bond, 0.0), k - 1.0, 11.0)
@@ -219,12 +254,10 @@ func dessiner_mouettes(ci: CanvasItem, vue: Rect2, t: float, nuit: float, neige:
 			var r: float = 62.0 + k * 21.0
 			var m: Array[Vector2] = _ronde(s, t, Vector2(r, r * 0.55), 15.0 + k * 2.5, k * 1.9)
 			# a few beats of the wings, then it glides
-			var bat: float = 1.0 - 0.38 * maxf(0.0, sin(t * 11.0 + k)) * (1.0 if fposmod(t * 0.35 + k * 0.4, 1.0) < 0.45 else 0.0)
-			for ombre in [true, false]:
-				var l: float = TAILLE_MOUETTE * (0.8 if ombre else 1.0)
-				ci.draw_set_transform(m[0] - Vector2(0.0, 0.0 if ombre else ALTITUDE), m[1].angle(), Vector2(1.0, bat))
-				ci.draw_texture_rect_region(tex, Rect2(-l * 0.5, -l * 0.5, l, l), _source(MOUETTE), Color(0.0, 0.05, 0.12, 0.22 * a) if ombre else Color(1.0, 1.0, 1.0, a))
-	ci.draw_set_transform(Vector2.ZERO)
+			var colonne: int = int(t * 9.0 + k) % 4 if fposmod(t * 0.35 + k * 0.4, 1.0) < 0.45 else 1
+			var rang: int = RANG_MOUETTE + (0 if absf(m[1].x) > absf(m[1].y) else 1 if m[1].y > 0.0 else 2)
+			_bete(ci, rang, colonne, m[0], Color(0.0, 0.05, 0.12, 0.22 * a), m[1].x > 0.0, Vector2(TAILLE * 0.8, TAILLE * 0.45))
+			_bete(ci, rang, colonne, m[0] - Vector2(0.0, ALTITUDE), Color(1.0, 1.0, 1.0, a), m[1].x > 0.0)
 
 
 ## In the additive layer: a few pale lights that breathe under the surface at night

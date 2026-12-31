@@ -1171,6 +1171,8 @@ func _draw_castle(cs: VendettaBuilding) -> void:
 		if _neige > 0.0 and str(GameDB.peoples[fief.people_idx].get("image", "")) != "Dragons":   # not on the volcano
 			draw_texture_rect_region(NeigeBatiments.feuille(ctex, cs.width, cs.height), Rect2(float(cs.x), float(cs.y), float(cs.width), float(cs.height)),
 				Rect2(0.0, float(state * cs.height), float(cs.width), float(cs.height)), Color(1.0, 1.0, 1.0, _neige))
+	if LumieresRendu.eclaire(cs):
+		LumieresRendu.dessiner(self, Vector2(cs.x, cs.y), LumieresRendu.chateau(cs, fief), _temps, LumieresRendu.allume(-1 - cs.fief_id, Nuit.obscurite(sim)), LumieresRendu.TAILLE_CHATEAU)
 	if cs.hp < float(cs.max_hp):
 		_draw_hp_bar(float(cs.x), float(cs.y + cs.height + 2), float(cs.width), 5.0, cs.hp, float(cs.max_hp))
 	if fief.changing_age:
@@ -1225,6 +1227,8 @@ func _draw_house(h: VendettaBuilding, _font: Font) -> void:
 			draw_texture_rect_region(NeigeBatiments.feuille(btex, int(cw), int(ch), 0.4), Rect2(float(h.x), float(h.y), float(h.width), float(h.height)),
 				Rect2(float(h.anim_frame) * cw, float(state) * ch, cw, ch), Color(1.0, 1.0, 1.0, neige))
 	PharesRendu.dessiner(self, h, _temps)
+	if LumieresRendu.eclaire(h):
+		LumieresRendu.dessiner(self, Vector2(h.x, h.y), LumieresRendu.points(h), _temps, LumieresRendu.allume(h.id, Nuit.obscurite(sim)))
 	if h.effective_hp() < float(h.max_hp):
 		_draw_hp_bar(float(h.x), float(h.y + h.height + 1), float(h.width), 4.0, h.effective_hp(), float(h.max_hp))
 
@@ -1526,7 +1530,7 @@ func _dessiner_lueurs(couche: CanvasItem) -> void:
 	if sim == null or not _effets:
 		return
 	var vue: Rect2 = _get_viewport_world_rect()
-	_dessiner_fenetres(couche, vue)
+	_dessiner_lumieres(couche, vue)
 	var nuit: float = Nuit.obscurite(sim)
 	for h in sim.houses:
 		if Phares.est(h.building_type) and vue.grow(320.0).has_point(Vector2(h.x, h.y)) and _en_vue(h.x + h.width * 0.5, h.y + h.height * 0.5):
@@ -1589,25 +1593,29 @@ func _dessiner_pluie() -> void:
 		draw_multiline(traits, Color(0.72, 0.82, 0.96, 0.45), 1.0)
 
 
-## At night, a light in the houses with somebody inside; the more drinkers in a
-## tavern, the brighter
-func _dessiner_fenetres(couche: CanvasItem, vue: Rect2) -> void:
+## At night, the light of the buildings: their torches and lanterns, and the
+## windows of those with somebody inside; the more drinkers in a tavern, the brighter
+func _dessiner_lumieres(couche: CanvasItem, vue: Rect2) -> void:
 	var nuit: float = Nuit.obscurite(sim)
 	if nuit <= 0.0:
 		return
 	var gens: Dictionary = Nuit.occupants(sim)
-	for i in gens:
-		if i < 0 or i >= sim.houses.size():
-			continue
+	for i in range(sim.houses.size()):
 		var h: VendettaBuilding = sim.houses[i]
 		var r := Rect2(float(h.x), float(h.y), float(h.width), float(h.height))
-		if not h.is_visible() or not vue.intersects(r.grow(80.0)) or not _en_vue(r.get_center().x, r.get_center().y):
+		if not vue.intersects(r.grow(60.0)) or not LumieresRendu.eclaire(h) or not _en_vue(r.get_center().x, r.get_center().y):
 			continue
-		var fete: float = minf(1.0, int(gens[i]) / 5.0) if Nuit.est_taverne(sim, i) else 0.0
-		var rayon: float = float(h.width) * (0.8 + 0.7 * fete)
-		var vacille: float = 0.94 + 0.06 * sin(_temps * 5.0 + float(h.x) * 0.37)
-		couche.draw_mesh(_maillage_halo, null, Transform2D(0.0, Vector2(rayon, rayon * 0.8), 0.0, r.get_center() + Vector2(0.0, r.size.y * 0.15)),
-			Color(1.0, 0.62, 0.25, nuit * vacille * (0.35 + 0.35 * fete)))
+		LumieresRendu.eclairer(couche, _maillage_halo, r.position, LumieresRendu.points(h), _temps, LumieresRendu.allume(h.id, nuit), r.end.y)
+		if gens.has(i):
+			LumieresRendu.fenetres(couche, _maillage_halo, h, nuit, _temps, minf(1.0, int(gens[i]) / 5.0) if Nuit.est_taverne(sim, i) else 0.0)
+	for cs in sim.castles:
+		var r := Rect2(float(cs.x), float(cs.y), float(cs.width), float(cs.height))
+		if vue.intersects(r.grow(60.0)) and LumieresRendu.eclaire(cs) and _en_vue(r.get_center().x, r.get_center().y):
+			LumieresRendu.eclairer(couche, _maillage_halo, r.position, LumieresRendu.chateau(cs, sim.fiefs[cs.fief_id]), _temps, LumieresRendu.allume(-1 - cs.fief_id, nuit), 0.0, LumieresRendu.TAILLE_CHATEAU)
+	for f in Caravanes.marches(sim):
+		var v: Vector2 = Caravanes.lieu(sim, f)
+		if vue.grow(160.0).has_point(v) and _en_vue(v.x, v.y):
+			LumieresRendu.eclairer(couche, _maillage_halo, v, LumieresRendu.MARCHES, _temps, LumieresRendu.allume(-1 - f.id, nuit), 0.0)
 
 
 ## What gives light: fire, lightning, magic; not a blade, a stone, some smoke

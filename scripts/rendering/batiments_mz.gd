@@ -17,9 +17,8 @@ const T: int = 48
 const Q: int = 24
 const FEUILLES: Array[String] = ["Outside_A2", "Outside_A3", "Outside_A4", "Outside_B", "Outside_C", "Nature",
 	"Inside_A2", "Inside_B", "Inside_C", "IconSet"]
-const BELIER: String = "res://assets/images/Persos/Monstres/Beliers/Belier.png"   # the game's own ram (MZ has no sheep)
+const ENCLOS: String = "res://assets/images/Decors/Enclos.png"   # our small beasts of the pens: ram (side, front), horse (side, front), dog
 const VACHE: String = "res://assets/images/Decors/Vaches.png"   # our small cows: pied (side, front), russet (side, front)
-const CHEVAL: String = "res://assets/images/Persos/Monstres/Chevaux/Cheval.png"   # and horse
 
 # A3 blocks (96x96: a 2x2-tile piece cut in 24 px quarters, edges outside)
 const TOIT_BARDEAUX := Vector2i(384, 0)     # wooden shingles
@@ -102,11 +101,6 @@ const BANNIERE_MAUVE := Rect2i(96, 576, 48, 96)
 const TOUR_RONDE := Rect2i(384, 288, 96, 240)
 const COLONNE := Rect2i(96, 0, 48, 96)
 # Nature (character frames, 48x48): the dog
-const CHIEN_GAUCHE := Rect2i(480, 48, 48, 48)
-# Belier (the game's, 48x64 frames)
-const MOUTON_GAUCHE: int = 1
-const MOUTON_FACE: int = 2
-const MOUTON_DROITE: int = 3
 # Vaches: one row
 const VACHES: int = 4
 const VACHE_PROFIL: int = 0
@@ -291,6 +285,8 @@ const C_ROCHERS := ["Outside_C", Rect2i(96, 144, 48, 48)]
 const C_COLONNE_BRISEE := ["Outside_C", Rect2i(48, 96, 48, 48)]
 const CROIX := Rect2i(672, 48, 48, 48)
 const LAMPADAIRE := Rect2i(0, 48, 48, 144)
+## What has panes that shine at night
+const VITREES: Array[Rect2i] = [FENETRE, FENETRE_PETITE, FENETRE_FLEURS, FENETRE_GRANDE, FENETRE_AUVENT, FENETRE_ARC, Rect2i(144, 686, 48, 76)]
 const BUISSON := Rect2i(672, 192, 48, 48)
 const C_FLECHE := ["Outside_C", Rect2i(576, 384, 96, 144)]   # a turret's pointed spire
 const BOULET := Rect2i(432, 0, 48, 48)
@@ -311,10 +307,13 @@ const OR := Color(0.98, 0.8, 0.25)
 # Outside_A4: a rocky cliff (top autotile, face)
 const FALAISE_HAUT := Vector2i(576, 480)
 const FALAISE_MUR := Vector2i(576, 624)
-# Cheval (the game's, 48x64 frames)
-const CHEVAL_DROITE: int = 1
-const CHEVAL_FACE: int = 2
-const CHEVAL_GAUCHE: int = 3
+# Enclos: its beasts, seen from the side (looking left) or facing out
+const BETES: int = 5
+const BELIER_PROFIL: int = 0
+const BELIER_FACE: int = 1
+const CHEVAL_PROFIL: int = 2
+const CHEVAL_FACE: int = 3
+const CHIEN_PROFIL: int = 4
 
 ## Buildings with an MZ design (image name): a drawing function of their
 ## own, or a shop described by data (see _boutique). A shop's "meubles" are
@@ -718,8 +717,13 @@ static func _entree(nom: String, w: int, h: int, lignes: int, neige: bool = fals
 			for f in ["Outside_A2", "Outside_B"]:
 				_feuilles_neige[f] = NeigeBatiments.verdure(_feuilles[f])
 		_feuilles = _feuilles_neige
+	var releves: Array = []
 	for i in range(lignes):
+		_releve = {"fenetres": [], "facade": {}}
 		var img: Image = _dessiner(DESSINS[nom], i, lignes)
+		_releve["vitres"] = _vitres(img, _releve["fenetres"]) if i >= lignes - 2 and not neige else null
+		_releve["taille"] = img.get_size()
+		releves.append(_releve)
 		if neige:
 			NeigeBatiments.coiffer(img, EPAISSEUR_NEIGE)
 		var ph: int = roundi(float(img.get_width()) * float(h) / float(w))
@@ -728,8 +732,45 @@ static func _entree(nom: String, w: int, h: int, lignes: int, neige: bool = fals
 		images.append(img)
 		tailles.append({})
 	_feuilles = feuilles_ete
-	_cache[cle] = {"images": images, "tailles": tailles}
+	_cache[cle] = {"images": images, "tailles": tailles, "releves": releves}
 	return _cache[cle]
+
+
+## What the drawing of a finished stage says to the lights (LumieresRendu), so
+## that they always sit where the walls and windows really are:
+## {"taille": the canvas, "facade": see _boutique, "vitres": the panes alone,
+## as they shine when somebody is in}, or {} without a design
+static func releve(nom: String, w: int, h: int, lignes: int, e: int) -> Dictionary:
+	var entree: Dictionary = _entree(nom, w, h, lignes)
+	return {} if entree.is_empty() else entree.releves[clampi(e, 0, lignes - 1)]
+
+
+static var _releve: Dictionary = {"fenetres": [], "facade": {}}
+
+## The panes of the windows [source, position] put on `img`: black ones turn to
+## candle light, stained glass keeps its colours. What stands before them hides them.
+static func _vitres(img: Image, fenetres: Array) -> Image:
+	if fenetres.is_empty():
+		return null
+	var b: Image = _feuilles["Outside_B"]
+	var out := Image.create(img.get_width(), img.get_height(), false, Image.FORMAT_RGBA8)
+	for f in fenetres:
+		var src: Rect2i = f[0]
+		var vitrail: bool = src == B_VITRAIL[1]
+		for y in range(src.size.y):
+			for x in range(src.size.x):
+				var p: Vector2i = Vector2i(f[1]) + Vector2i(x, y)
+				if p.x < 0 or p.y < 0 or p.x >= img.get_width() or p.y >= img.get_height():
+					continue
+				var c: Color = b.get_pixel(src.position.x + x, src.position.y + y)
+				if c.a < 0.99 or not img.get_pixelv(p).is_equal_approx(c):
+					continue
+				if vitrail:
+					if c.s > 0.25 and c.v > 0.5:
+						out.set_pixelv(p, c)
+				elif c.v < 0.09:
+					out.set_pixelv(p, Color(1.0, 0.86, 0.50).lerp(Color(1.0, 0.60, 0.22), float(y) / src.size.y))
+	return out
 
 
 ## Draws every building of the game ahead, on the loading thread: the first
@@ -859,9 +900,8 @@ static func _charger() -> bool:
 				_feuilles.clear()
 				return false
 			_feuilles[f] = _image(DOSSIER + f + ".png")
-		_feuilles["Belier"] = _image(BELIER)
+		_feuilles["Enclos"] = _image(ENCLOS)
 		_feuilles["Vache"] = _image(VACHE)
-		_feuilles["Cheval"] = _image(CHEVAL)
 	return not _feuilles.is_empty()
 
 
@@ -1084,6 +1124,12 @@ static func _boutique(e: int, n: int, d: Dictionary) -> Image:
 		for f in fenetres:
 			var v: Rect2i = _visible(f[0])
 			_objet(c, f[0], Vector2i(int(f[1]) - v.position.x, mur_haut + (murs * Q - v.size.y) / 2 - v.position.y - 2))
+		var baies: Array = [Vector2i(porte_x + pv.position.x, porte_x + pv.end.x)]   # what the wall opens on, left to right
+		for f in fenetres:
+			baies.append(Vector2i(int(f[1]), int(f[1]) + _visible(f[0]).size.x))
+		baies.sort()
+		_releve["facade"] = {"gauche": x0, "droite": x0 + largeur, "mur": mur_haut, "bas": bas, "baies": baies,
+			"porte": Vector2i(porte_x + pv.position.x, porte_x + pv.end.x), "cour": 1 if gauche else 0 if sans_cour else -1}
 		var enseigne := Vector2i(porte_x + _largeur(porte) / 2 - Q, porte_haut - 42)
 		if d.has("enseigne"):
 			_tuile(c, d.enseigne, enseigne)
@@ -1193,13 +1239,12 @@ static func _bergerie(e: int, n: int) -> Image:
 		_tuile(c, SEAU_EAU, Vector2i(2 * T + 18, 4 * T + 4))
 	if e >= fini:
 		_tuile(c, PORTE_BOIS, Vector2i(Q, 4 * T + Q - 50))
-		# (a ram's body fills about x 6..66, y 30..84 of its 72x96 frame)
-		var moutons: Array = [[MOUTON_DROITE, Vector2i(128, 20)], [MOUTON_FACE, Vector2i(190, 120)]]
+		_bete(c, BELIER_PROFIL, Vector2i(164, 106), true)
 		if e > fini:
-			moutons += [[MOUTON_GAUCHE, Vector2i(198, 34)], [MOUTON_DROITE, Vector2i(124, 120)]]
-		for m in moutons:
-			_bete(c, m[0], m[1], "Belier")
-		_tuile(c, CHIEN_GAUCHE, Vector2i(164, 204), Color.WHITE, "Nature")
+			_bete(c, BELIER_PROFIL, Vector2i(236, 122))
+			_bete(c, BELIER_PROFIL, Vector2i(160, 204), true)
+		_bete(c, BELIER_FACE, Vector2i(228, 206))
+		_bete(c, CHIEN_PROFIL, Vector2i(194, 252))
 	_enclos(c, Vector2i(2 * T, 0), Vector2i(4, 6), _parmi(t, 0.0, 1.0, 16))
 	return c
 
@@ -1287,12 +1332,11 @@ static func _ecurie(e: int, n: int) -> Image:
 		[IB_SAC_FARINE, Vector2i(6, 92)], [FOIN, Vector2i(96, 96)], [IB_SEAU, Vector2i(54, 112)]], _parmi(t, 0.0, 0.45, 6), grange)
 	_chantier(c, grange, 3, 4, MUR_PLANCHES, TOIT_VERT, t)
 	# the paddock: trough and hay at the front, the horses behind them
-	# (a horse fills about x 6..66, y 24..90 of its 72x96 frame): one once
-	# it is finished, a second when there are some to sell
+	# one once it is finished, a second when there are some to sell
 	if e >= fini:
-		_bete(c, CHEVAL_GAUCHE, Vector2i(3 * T + 18, 0), "Cheval")
+		_bete(c, CHEVAL_PROFIL, Vector2i(3 * T + 62, 94))
 	if e > fini:
-		_bete(c, CHEVAL_FACE, Vector2i(4 * T + 12, 40), "Cheval")
+		_bete(c, CHEVAL_FACE, Vector2i(4 * T + 56, 142))
 	if t >= 0.3:
 		_tuile(c, SEAU_EAU, Vector2i(3 * T + 22, 3 * T - 26))
 	if e >= fini:
@@ -1496,13 +1540,14 @@ static func _nid(e: int, n: int) -> Image:
 	return c
 
 
-## An animal of the game standing in the frame of 72 x 96 at `pos`; `rang`: row of its sheet
-static func _bete(c: Image, rang: int, pos: Vector2i, feuille: String) -> void:
-	var f: Image = _feuilles[feuille]
-	var t := Vector2i(f.get_width() / 3, f.get_height() / 4)
-	var m: Image = f.get_region(Rect2i(t.x, rang * t.y, t.x, t.y))
-	m.resize(roundi(t.x * 1.3 / AppearanceComposer.FINESSE), roundi(t.y * 1.3 / AppearanceComposer.FINESSE), Image.INTERPOLATE_BILINEAR)
-	c.blend_rect(m, Rect2i(Vector2i.ZERO, m.get_size()), pos + Vector2i(36 - m.get_width() / 2, 92 - m.get_height()))
+## One beast of the pens, its feet at `pied`: whole pixels, never resized
+static func _bete(c: Image, rang: int, pied: Vector2i, vers_la_droite: bool = false) -> void:
+	var f: Image = _feuilles["Enclos"]
+	var t := Vector2i(f.get_width() / BETES, f.get_height())
+	var m: Image = f.get_region(Rect2i(rang * t.x, 0, t.x, t.y))
+	if vers_la_droite:
+		m.flip_x()
+	c.blend_rect(m, Rect2i(Vector2i.ZERO, t), pied - Vector2i(t.x / 2, t.y))
 
 
 ## One cow of the pen, its feet at `pied`: whole pixels, never resized
@@ -1514,6 +1559,8 @@ static func _vache(c: Image, rang: int, pied: Vector2i) -> void:
 
 static func _tuile(c: Image, src: Rect2i, pos: Vector2i, teinte: Color = Color.WHITE, feuille: String = "Outside_B", echelle: float = 1.0) -> void:
 	var f: Image = _feuilles[feuille]
+	if feuille == "Outside_B" and echelle == 1.0 and src in VITREES:
+		_releve["fenetres"].append([src, pos])
 	if teinte == Color.WHITE and echelle == 1.0:
 		c.blend_rect(f, src, pos)
 		return
