@@ -4689,8 +4689,8 @@ func appliquer_apparence_sauvegarde(d: Dictionary) -> void:
 			appearance_files.append(str(a))
 	if str(d.get("race_sprite_file", "")) != "":
 		race_sprite_file = str(d["race_sprite_file"])
-	if d.has("choose_appearance"):
-		choose_appearance = bool(d["choose_appearance"])
+	if d.has("choose_appearance") and not equipped.any(func(o: int) -> bool: return o >= 0 and bool(VB.of(o, "morph_appearance", false))):
+		choose_appearance = bool(d["choose_appearance"])   # else they are a wolf for now
 
 
 func charger_sauvegarde_interface(d: Dictionary) -> void:

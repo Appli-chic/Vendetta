@@ -429,7 +429,7 @@ func sauver_heros_local() -> void:
 		return
 	var p: VendettaCharacter = client.sim.get_player()
 	if p != null and p.name == str(heros_local.get("name", "")) and SaveManager.has_character(p.name):
-		SaveManager.save_character(p.to_persistent_dict())
+		SaveManager.save_character_progress(p.to_persistent_dict())
 
 
 var _temps_sauvegarde: float = 0.0

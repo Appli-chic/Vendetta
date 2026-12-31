@@ -1399,7 +1399,7 @@ func enregistrement_periodique(p: VendettaCharacter, temps: float) -> void:
 	if cfg_sav_periodique and not confrontation:
 		if absf(temps - _heure_derniere_sauvegarde) > cfg_periode_sav:
 			if _est_heros(p):
-				SaveManager.save_character(p.to_persistent_dict())
+				SaveManager.save_character_progress(p.to_persistent_dict())
 			_heure_derniere_sauvegarde = temps
 
 
@@ -1435,7 +1435,7 @@ func fin_partie(sauver_monde: bool = cfg_sav_monde_en_quittant, ecran: Image = n
 	if elapsed_seconds > 10.0:
 		for p in characters:
 			if _est_heros(p):
-				SaveManager.save_character(p.to_persistent_dict())
+				SaveManager.save_character_progress(p.to_persistent_dict())
 	for i in range(nombre_joueurs):
 		var pj: VendettaCharacter = characters[nopersos[i]]
 		if _est_heros(pj):

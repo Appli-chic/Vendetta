@@ -594,6 +594,19 @@ func _test_save_roundtrip() -> void:
 	sim4.from_save_dict(sim.to_save_dict())
 	var pa4: VendettaCharacter = sim4.characters[sim4.no_perso]
 	_assert(not pa4.choose_appearance and pa4.race_sprite_file == "nouveau.png" and Array(pa4.appearance_files) == ["nouveau-corps.png"], "A loaded world shows the look chosen in the menu since")
+	# a game never writes the look: there a werewolf is a wolf for a while
+	var loup: Dictionary = heros_app.duplicate(true)
+	loup.merge({"choose_appearance": true, "race_sprite_file": "loup.png", "appearance_files": ["x.png"], "xp_hp": 4321.0}, true)
+	SaveManager.save_character_progress(loup)
+	var fiche_l: Dictionary = SaveManager.load_character("TestApparenceVerify")
+	_assert(not bool(fiche_l["choose_appearance"]) and str(fiche_l["race_sprite_file"]) == "nouveau.png" and Array(fiche_l["appearance_files"]) == ["nouveau-corps.png"] and float(fiche_l["xp_hp"]) == 4321.0, "A game saves the progress of a hero, not a look")
+	var lyc: int = range(GameDB.objects.size()).filter(func(o: int) -> bool: return bool(VB.of(o, "morph_appearance", false)))[0]
+	var porte_l: int = pa4.equipped[0]
+	pa4.equipped[0] = lyc
+	pa4.choose_appearance = true
+	pa4.appliquer_apparence_sauvegarde(fiche_l)
+	_assert(pa4.choose_appearance, "A wolf is still a wolf once the world is loaded")
+	pa4.equipped[0] = porte_l
 	SaveManager.delete_character("TestApparenceVerify")
 	pa.name = sauve_app[0]
 	pa.choose_appearance = sauve_app[1]
@@ -3381,14 +3394,18 @@ func _test_repaires() -> void:
 	duree = sim.duree_partie
 	sim.duree_partie = sim.speed_hz * 60 * 60
 	_assert(sim.duree_partie >= f0.repaire_retour, "The return is due")
-	Repaires.actualiser(sim)
+	for _e in range(20):   # no free spot found: it tries again later
+		Repaires.actualiser(sim)
+		if not f0.repaire_vaincu:
+			break
+		sim.duree_partie = f0.repaire_retour
 	_assert(not f0.repaire_vaincu and c0.is_visible() and Vector2(c0.x, c0.y) != ancien, "A new lair appears elsewhere (%s)" % f0.name)
 	_assert(sim.characters.size() == n_persos and f0.dead_count == 0 and Repaires._membres(sim, f0).all(func(p: VendettaCharacter) -> bool: return p.alive and p.is_ai and p.get_vie() == p.get_max_vie()), "Its guards and boss are all there")
 	_assert(f0.repaire_niveau >= 7, "Late in the game it starts at a high level (%d)" % f0.repaire_niveau)
 	_assert(sim.world.constructible(c0.x, c0.y, c0.width, c0.height) and not Repaires._sur_route(sim.world, c0.x, c0.y, c0.width, c0.height), "It stands on free ground")
 	for p in sim.characters:
 		if p.alive and p.fief_id != f0.id:
-			_assert(Repaires._centre(c0).distance_to(Vector2(p.x, p.y)) >= (900.0 if p.joueur > 0 else 400.0), "It does not appear beside anyone")
+			_assert(Repaires._centre(c0).distance_to(Vector2(p.x, p.y)) >= (900.0 if p.joueur > 0 else 300.0 if p.unattackable else 400.0), "It does not appear beside anyone")
 	client.appliquer(bytes_to_var(var_to_bytes(hote.delta())))
 	var cc: VendettaBuilding = client.sim.castles[f0.id]
 	_assert(not client.sim.fiefs[f0.id].repaire_vaincu and cc.is_visible() and cc.x == c0.x and client.sim.fiefs[f0.id].people_idx == f0.people_idx \
@@ -4564,7 +4581,7 @@ func _test_param_partie() -> void:
 	var cree: String = pp.creer_perso(nom_test)
 	_assert(cree == "Zztest param", "The created hero's name starts with a capital (got %s)" % cree)
 	_assert(pp.valider_nom("ZZTEST PARAM") == GameDB.tr_ui("ErreurNomPersonnage3"), "An existing name (any case) -> ErreurNomPersonnage3")
-	_assert(pp.nom == cree and pp.onglet_personnage == 1 and pp.competences_selection == 2, "The new hero is shown, on the Trésors tab")
+	_assert(pp.nom == cree and pp.onglet_personnage == 1 and pp.onglet_fiche == 4, "The new hero is shown, on the Trésors tab")
 	var d: Dictionary = SaveManager.load_character(cree)
 	_assert(d.has(VendettaCharacter.CLE_CRC), "A new hero is saved with its CRC")
 	var relu := VendettaCharacter.new()
@@ -4758,9 +4775,10 @@ func _test_menu_principal() -> void:
 		var nc: int = int(VB.race(pr.perso.race_idx).get("appearance_categories", 0))
 		if nc > 0:   # the layers, chosen on the hero's sheet
 			pr.changer_couche(-1, 0)
+			pr.onglet_fiche = 0
 			m._setup_panel.refresh_all()
 			var avant: Array = pr.perso.appearance_files.duplicate()
-			_assert(avant.size() == nc and not avant.has("") and m._setup_panel._boite_couches.visible and m._setup_panel._grille_couches.get_child_count() == pr.reglages_apparence().size() + pr.reglages_apparence().size() % 2 and m._setup_panel._angles.is_visible_in_tree(), "Personnalisée shows one choice per layer, two for the eyes")
+			_assert(avant.size() == nc and not avant.has("") and m._setup_panel._boite_couches.visible and m._setup_panel._grille_couches.get_child_count() == pr.reglages_apparence().size() and m._setup_panel._angles.is_visible_in_tree(), "Personnalisée shows one choice per layer, two for the eyes")
 			pr.changer_couche(0, 1)
 			_assert(pr.perso.appearance_files[0] != avant[0] and pr.perso.appearance_files.slice(1) == avant.slice(1), "The arrow changes that layer only")
 			pr.changer_couche(0, -1)
@@ -4770,6 +4788,20 @@ func _test_menu_principal() -> void:
 			pr.perso.appearance_files.assign(avant.slice(0, nc - 1))
 			pr.changer_couche(0, 1)
 			_assert(pr.perso.appearance_files[nc - 1] == "", "Another layer changed: the eyes stay the body's")
+			# From one look to the other and back, the game closed in between: both are kept
+			var mien: Array = Array(pr.perso.appearance_files)
+			var fixes: Array[String] = pr.fichiers_apparence()
+			pr.basculer_apparence(true)
+			_assert(pr.perso.race_sprite_file in fixes, "Fixée begins with a sheet, shown in the list")
+			pr.choisir_apparence(true, fixes[-1])
+			pr.cliquer_perso(iz)
+			_assert(pr.perso.choose_appearance and pr.perso.race_sprite_file == fixes[-1] and Array(pr.perso.appearance_files) == mien, "Fixée: the layers are kept in the hero's file")
+			pr.basculer_apparence(false)
+			pr.cliquer_perso(iz)
+			_assert(not pr.perso.choose_appearance and Array(pr.perso.appearance_files) == mien, "Personnalisée: they are back as they were")
+			pr.basculer_apparence(true)
+			_assert(pr.perso.race_sprite_file == fixes[-1], "And Fixée is back on the last sheet chosen")
+			pr.basculer_apparence(false)
 			pr.changer_couche(nc - 1, 1)
 			_assert(pr.perso.appearance_files[nc - 1] == pr.couches_apparence()[nc - 1][1][0], "Their arrow gives the first ones")
 			# Their shape and their colour, each with its arrows

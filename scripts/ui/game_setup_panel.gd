@@ -52,7 +52,6 @@ var _boite_couches: VBoxContainer
 var _grille_couches: GridContainer
 var _opt_ia: Array[CheckBox] = []
 var _lst_ia: ItemList
-var _onglets_comp: TabContainer
 var _lst_competences: ItemList
 var _lst_bestiaire: ItemList
 var _boite_tresors: VBoxContainer
@@ -376,13 +375,19 @@ func _construire_personnage(parent: Control) -> void:
 			param.changer_equipe(i))
 	he.add_child(_combo_equipe)
 
-	# Apparence / IA: shares the free height with the tabs below (1 part to 2)
-	# while its file list is shown, else only wraps the radio buttons
+	# Everything about the hero, in one row of tabs over the free height
 	_onglets_fichiers = TabContainer.new()
 	_onglets_fichiers.tab_changed.connect(func(i: int) -> void:
 		if not _maj:
-			param.fichiers_selection = i
-		_ajuster_onglets_fichiers())
+			param.onglet_fiche = i)
+	_onglets_fichiers.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_onglets_fichiers.add_theme_constant_override("side_margin", 0)
+	_onglets_fichiers.ready.connect(func() -> void:   # the theme is known only then
+		for etat: String in ["tab_unselected", "tab_selected"]:   # five of them in the width of the sheet
+			var boite: StyleBox = _onglets_fichiers.get_theme_stylebox(etat).duplicate()
+			boite.content_margin_left = 5
+			boite.content_margin_right = 5
+			_onglets_fichiers.add_theme_stylebox_override(etat, boite))
 	_fiche.add_child(_onglets_fichiers)
 	var pa := VBoxContainer.new()
 	pa.name = _t("BandeApparencePersonnage", "Apparence")
@@ -391,25 +396,24 @@ func _construire_personnage(parent: Control) -> void:
 	pa.add_child(hap)
 	_opt_apparence = _radios(hap, [_t("ChoixPersonnaliserApparencePersonnage"), _t("ChoixFixerApparencePersonnage")],
 		func(i: int) -> void:
-			if i == 1:
-				param.choisir_apparence(true)
-			else:
-				param.changer_couche(-1, 0)   # a look of their own from the first moment
+			param.basculer_apparence(i == 1)
 			_rafraichir_fiche())
 	# "Personnalisée": the layers are chosen here, seen at once on the hero
 	_boite_couches = VBoxContainer.new()
+	_boite_couches.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	pa.add_child(_boite_couches)
 	_angles = Control.new()
-	_angles.custom_minimum_size = Vector2(0, 50)
+	_angles.custom_minimum_size = Vector2(0, 80)
+	_angles.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	_angles.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_angles.draw.connect(func() -> void:
 		if param.nom != "":
 			_composer.dessiner_angles(_angles, param.perso, 4, _pas_apercu))
-	_boite_couches.add_child(_angles)
 	_grille_couches = GridContainer.new()
 	_grille_couches.columns = 2
 	_grille_couches.add_theme_constant_override("h_separation", 18)
 	_boite_couches.add_child(_grille_couches)
+	_boite_couches.add_child(_angles)   # the four sides, as large as there is room
 	_lst_fichiers_apparence = _liste(pa)
 	_lst_fichiers_apparence.custom_minimum_size.y = hauteur_lignes(_lst_fichiers_apparence, LIGNES_FICHIERS)
 	_lst_fichiers_apparence.item_selected.connect(func(i: int) -> void:
@@ -435,26 +439,18 @@ func _construire_personnage(parent: Control) -> void:
 		if bouton == MOUSE_BUTTON_RIGHT:   # FileIA_MouseDown: PopupMenu MenuOptions
 			_popup(_menu_options, _lst_ia, pos))
 
-	_onglets_comp = TabContainer.new()
-	_onglets_comp.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	_onglets_comp.size_flags_stretch_ratio = 3.0
-	_onglets_comp.custom_minimum_size = Vector2(0, 90)
-	_onglets_comp.tab_changed.connect(func(i: int) -> void:
-		if not _maj:
-			param.competences_selection = i)
-	_fiche.add_child(_onglets_comp)
 	_lst_competences = ItemList.new()
 	_lst_competences.name = _t("BandeCompetencesPersonnage", "Compétences")
 	_lst_competences.item_clicked.connect(func(_i: int, pos: Vector2, bouton: int) -> void:
 		if bouton == MOUSE_BUTTON_RIGHT:
 			_popup(_menu_competences, _lst_competences, pos))
-	_onglets_comp.add_child(_lst_competences)
+	_onglets_fichiers.add_child(_lst_competences)
 	_lst_bestiaire = ItemList.new()
 	_lst_bestiaire.name = _t("BandeBestiairePersonnage", "Bestiaire")
-	_onglets_comp.add_child(_lst_bestiaire)
+	_onglets_fichiers.add_child(_lst_bestiaire)
 	var pt := HBoxContainer.new()
 	pt.name = _t("BandeTresorsPersonnage", "Trésors")
-	_onglets_comp.add_child(pt)
+	_onglets_fichiers.add_child(pt)
 	var defil := ScrollContainer.new()
 	defil.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	pt.add_child(defil)
@@ -1168,7 +1164,7 @@ func _rafraichir_fiche() -> void:
 		for i in range(6):
 			_lbl_carac[i].text = c[i]
 		_combo_equipe.select(clampi(p.fief_id, 0, _combo_equipe.item_count - 1))
-		_onglets_fichiers.current_tab = param.fichiers_selection
+		_onglets_fichiers.current_tab = param.onglet_fiche
 		var imposee: bool = param.apparence_imposee()
 		_opt_apparence[0].button_pressed = not (p.choose_appearance or imposee)
 		_opt_apparence[1].button_pressed = p.choose_appearance or imposee
@@ -1185,11 +1181,9 @@ func _rafraichir_fiche() -> void:
 			_opt_ia[i].button_pressed = i == choix_ia
 		_opt_ia[2].visible = false   # FichiersIAScripts: no IAScripts folder
 		_lst_ia.visible = choix_ia == 1
-		_ajuster_onglets_fichiers()
 		var ia: int = GameDB.ai_player_list.find(p.ai_file)
 		if ia >= 0:
 			_lst_ia.select(ia)
-		_onglets_comp.current_tab = param.competences_selection
 		_remplir_liste(_lst_competences, param.lignes_competences(), -1)
 		_remplir_liste(_lst_bestiaire, param.lignes_bestiaire(), -1)
 		var lt: Array[String] = param.lignes_tresors()
@@ -1216,7 +1210,6 @@ func _rafraichir_fiche() -> void:
 
 ## One "Cheveux  ◀ 12 / 45 ▶" per layer of the hero's look, two for the eyes
 func _remplir_couches() -> void:
-	_angles.get_parent().remove_child(_angles)
 	for ch in _grille_couches.get_children():
 		_grille_couches.remove_child(ch)
 		ch.queue_free()
@@ -1239,11 +1232,7 @@ func _remplir_couches() -> void:
 				var n: Label = _etiquette(h, "%d / %d" % [reglage[3] + 1, reglage[2]] if reglage[3] >= 0 else "–")
 				n.custom_minimum_size.x = 48
 				n.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	# The four sides: in the cell left free, else on a line of their own (the height is counted)
-	(_grille_couches if reglages.size() % 2 == 1 else _boite_couches).add_child(_angles)
 	_angles.queue_redraw()
-	_onglets_comp.custom_minimum_size.y = 90.0 if reglages.size() < 6 else 60.0   # one line more
-	_angles.custom_minimum_size.y = 50.0 if reglages.size() < 6 else 42.0
 
 
 func _rafraichir_nouveau() -> void:
@@ -1380,13 +1369,6 @@ func _commencer() -> void:
 	param.remplir_config(GameConfig)
 	param.enregistrer()
 	launch_requested.emit()
-
-
-func _ajuster_onglets_fichiers() -> void:
-	var liste: ItemList = _lst_fichiers_apparence if _onglets_fichiers.current_tab == 0 else _lst_ia
-	if liste == null:   # tab_changed fires while the pages are being added
-		return
-	_onglets_fichiers.size_flags_vertical = Control.SIZE_EXPAND_FILL if liste.visible else Control.SIZE_FILL
 
 
 func _dessiner_apercu() -> void:

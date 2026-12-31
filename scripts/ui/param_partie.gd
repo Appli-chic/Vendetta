@@ -90,8 +90,8 @@ var indice_perso: int = -1             # LstPerso.ListIndex
 var nom: String = ""                   # LblNom: the hero shown (and played)
 var perso: VendettaCharacter = VendettaCharacter.new()   # Persos(NoPerso) of FrmParam
 var onglet_personnage: int = 0         # TabStripPersonnage: 0 nouveau, 1 charger
-var fichiers_selection: int = 0        # TabStripFichiers: 0 apparence, 1 IA
-var competences_selection: int = 0     # TabStripCompBest: 0 compétences, 1 bestiaire, 2 trésors
+var onglet_fiche: int = 0              # 0 apparence, 1 IA, 2 compétences, 3 bestiaire, 4 trésors
+
 var competences_afficher_toutes: bool = false
 var competences_tri: int = 2           # MDIFrmMain.TriCompetences
 var competences_affichage: int = 0     # MDIFrmMain.AffichageCompetences
@@ -239,8 +239,7 @@ func charger() -> void:
 	competences_afficher_toutes = _ini.get_int("Personnages", "CompetencesAfficherToutes", 0) != 0
 	competences_tri = clampi(_ini.get_int("Personnages", "CompetencesTri", 2), 0, 2)
 	competences_affichage = clampi(_ini.get_int("Personnages", "CompetencesAffichage", 0), 0, 2)
-	fichiers_selection = clampi(_ini.get_int("Personnages", "FichiersSelection", 0), 0, 1)
-	competences_selection = clampi(_ini.get_int("Personnages", "CompetencesSelection", 0), 0, 2)
+	onglet_fiche = clampi(_ini.get_int("Personnages", "FichiersSelection", 0), 0, 4)
 	actualiser_liste_persos()
 	if not persos.is_empty():
 		for i in range(_ini.get_int("Personnages", "NombrePersonnages", 0)):
@@ -294,8 +293,7 @@ func enregistrer() -> void:
 		SaveManager.definir_option_ini(FICHIER, section, cle, str(valeur))
 	w.call("Campagnes", "DerniereCampagne", campagne)
 	w.call("Campagnes", "DernierScenario", scenario_campagne)
-	w.call("Personnages", "FichiersSelection", fichiers_selection)
-	w.call("Personnages", "CompetencesSelection", competences_selection)
+	w.call("Personnages", "FichiersSelection", onglet_fiche)
 	w.call("Personnages", "CompetencesAfficherToutes", 1 if competences_afficher_toutes else 0)
 	w.call("Personnages", "CompetencesTri", competences_tri)
 	w.call("Personnages", "CompetencesAffichage", competences_affichage)
@@ -1033,12 +1031,21 @@ func changer_couche(couche: int, pas: int) -> void:
 		var j: int = fichiers.find(Coiffures.coupe(porte))
 		if i == couche and j >= 0:
 			j = posmod(j + pas, fichiers.size())
-		elif i != couche and i >= perso.appearance_files.size() and not perso.appearance_files.is_empty():
+		elif i != couche and porte == "" and perso.appearance_files.any(func(f: String) -> bool: return f != ""):
 			choix.append("")
 			continue
 		choix.append(Coiffures.avec(str(fichiers[maxi(j, 0)]), teinte) if not fichiers.is_empty() else "")
 	perso.appearance_files = choix
 	choisir_apparence(false)
+
+
+## The other of the two looks: each keeps what was chosen for it, in the hero's file
+func basculer_apparence(fixee: bool) -> void:
+	if not fixee:
+		changer_couche(-1, 0)   # a look of their own from the first moment
+		return
+	var fichiers: Array[String] = fichiers_apparence()
+	choisir_apparence(true, "" if fichiers.is_empty() or perso.race_sprite_file in fichiers else fichiers[0])
 
 
 ## OptionApparence_Click / FileApparence_Click
@@ -1153,7 +1160,7 @@ func creer_perso(n: String) -> String:
 		if persos[i] == p.name:
 			selection[i] = true
 			cliquer_perso(i)
-	competences_selection = 2
+	onglet_fiche = 4
 	onglet_personnage = 1
 	return p.name
 

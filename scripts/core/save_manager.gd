@@ -312,6 +312,17 @@ func save_character(char_data: Dictionary, nom: String = "") -> bool:
 	return true
 
 
+## What a game writes in a hero's file: their progress. Their look is only chosen
+## in the menu: in a game they may be a wolf for a while
+func save_character_progress(char_data: Dictionary) -> bool:
+	var fiche: Dictionary = load_character(str(char_data.get("name", "")))
+	var d: Dictionary = char_data.duplicate()
+	for k: String in ["choose_appearance", "race_sprite_file", "appearance_files"]:
+		if fiche.has(k):
+			d.erase(k)
+	return save_character(d)
+
+
 func has_character(nom: String) -> bool:
 	return nom != "" and FileAccess.file_exists(CHARS_DIR + "/" + _sanitize_filename(nom) + ".json")
 
