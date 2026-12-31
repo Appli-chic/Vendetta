@@ -47,6 +47,7 @@ func _run_all() -> void:
 	_test_alliages()
 	_test_souffles()
 	_test_panoplies()
+	_test_croissants()
 	_test_textes_flottants()
 	_test_sorts()
 	_test_grimoire()
@@ -3033,6 +3034,45 @@ func _test_souffles() -> void:
 	VB.sim = vb_avant
 	for k in avant:
 		GameConfig.set(k, avant[k])
+
+
+func _test_croissants() -> void:
+	print("[5a11d] What a blow leaves in the air...")
+	var composer := AppearanceComposer.new()
+	Croissants.charger(composer)
+	_assert(Croissants._tex != null and Croissants._tex.get_size() == Vector2(4 * Croissants.IMAGES, Croissants.ECLAT + 1) * Croissants.CASE, "The sheet of the crescents is whole")
+	var justes: int = 0
+	for d in range(16):
+		for sens: int in [1, -1]:
+			var p: Array = Croissants.pose(d * TAU / 16.0, sens)
+			var base: Array = Croissants.BASES[p[0]]
+			var u := Vector2.from_angle(int(base[0]) * TAU / 16.0)
+			var vers: Vector2 = p[1] * u.x + p[2] * u.y
+			var tourne: int = int(base[1]) * int(signf((p[1] as Vector2).cross(p[2])))
+			if vers.distance_to(Vector2.from_angle(d * TAU / 16.0)) < 0.01 and tourne == sens:
+				justes += 1
+	_assert(justes == 32, "Sixteen directions, both ways round: %d of 32" % justes)
+	_assert(Croissants.image(0.0) == 0 and Croissants.image(Croissants.DUREE) == -1, "A crescent begins and ends")
+	_assert(Choregraphie.sens("taillade") == 1 and Choregraphie.sens("revers") == -1 and Choregraphie.sens("estoc") == 0, "A cut, the other way, a thrust")
+	# ---- those struck are squeezed, those who die sink and crumble, then it is over
+	var g := Gestes.new()
+	var c := VendettaCharacter.new()
+	c.alive = false
+	_assert(g.corps(c, []) == [Vector2.ZERO, 0.0, Vector2.ONE], "Nobody strikes: nothing moves")
+	g._reculs[c.get_instance_id()] = [0.0, Vector2.RIGHT]
+	var k: Array = g.corps(c, [])
+	_assert(k[0].x > 0.0 and k[2].y < 1.0 and k[2].x > 1.0, "Struck: pushed back and squashed")
+	g.mourir(c)
+	_assert(g.morts().size() == 1 and Gestes.etat_mort(g.morts()[0])[2] == 0.0, "Dying: still whole")
+	g.avancer(Gestes.DUREE_MORT * 0.8)
+	var e: Array = Gestes.etat_mort(g.morts()[0])
+	_assert(e[1].y < 0.6 and e[2] > 0.3, "... then flat and crumbling")
+	g.avancer(Gestes.DUREE_MORT)
+	_assert(g.morts().is_empty() and g._reculs.is_empty(), "... then gone")
+	g.mourir(c)
+	c.spawn_gen += 1
+	g.avancer(0.01)
+	_assert(g.morts().is_empty(), "Somebody else has taken its place: no body")
 
 
 func _test_panoplies() -> void:

@@ -210,7 +210,7 @@ func _dessiner_main_gauche(canvas: CanvasItem, tex: Texture2D, pied: Vector2, de
 	if row == 0 or row == 2:
 		var ancre := Vector2(pied.x - decal.x, pied.y + decal.y)
 		if frappe:
-			_tourner(canvas, ancre, genre, row, true, mod, tex)
+			_tourner(canvas, ancre, genre, row, true)
 			ligne_eau = INF
 		var c: Vector2 = cadre(tex)
 		var x: float = roundf(ancre.x - c.x * 0.5)
@@ -221,7 +221,7 @@ func _dessiner_main_gauche(canvas: CanvasItem, tex: Texture2D, pied: Vector2, de
 	else:
 		var ancre: Vector2 = pied + decal + Vector2(MAIN_GAUCHE.x if row == 1 else -MAIN_GAUCHE.x, MAIN_GAUCHE.y)
 		if frappe:
-			_tourner(canvas, ancre, genre, row, true, mod, tex)
+			_tourner(canvas, ancre, genre, row, true)
 			ligne_eau = INF
 		_dessiner_couche(canvas, tex, ancre, col, row, Color(mod.r * 0.78, mod.g * 0.78, mod.b * 0.84, mod.a), ligne_eau)
 	if frappe:
@@ -263,7 +263,6 @@ const PORT: Array = [   # by kind (Panoplies)
 	[0, Vector2(4, -12), Vector2(6, -12), 6], [0, Vector2(3, -12), Vector2(3, -12), 8], [0, Vector2(0, -11), Vector2(5, -10), 14],
 	[-90, Vector2(1, -9), Vector2(8, -9), 8], [-90, Vector2(8, -10), Vector2(7, -10), 4], [-90, Vector2(5, -10), Vector2(-7, -10), 4],
 ]
-const TRAINE: int = 5            # pieces of the trail of a blade
 
 
 ## The angle a weapon is carried at, seen this way (radians)
@@ -306,33 +305,15 @@ func _en_geste(gauche: bool) -> bool:
 	return not geste.is_empty() and geste[1] and (geste[4] == 2 or (geste[4] == 1) == gauche)
 
 
-## Turns the canvas for a weapon held by somebody who strikes; the trail of its
-## blade is drawn first. Whoever calls puts the canvas back
-func _tourner(canvas: CanvasItem, pied: Vector2, genre: int, row: int, gauche: bool, mod: Color, tex: Texture2D) -> void:
+## Turns the canvas for a weapon held by somebody who strikes.
+## Whoever calls puts the canvas back
+func _tourner(canvas: CanvasItem, pied: Vector2, genre: int, row: int, gauche: bool) -> void:
 	var k: float = geste[2]
 	var e: Array = _angle(k, genre, row, gauche)
 	var prise: Vector2 = pied + _prise(genre, row, gauche)
 	var ici: Vector2 = prise + geste[3] * float(e[1][1]) - Vector2(0.0, float(e[1][2]))
 	var long: float = float(PORT[genre][3]) + 6.0
 	pointe = ici + Vector2.from_angle(e[0]) * long
-	var g: Array = Choregraphie.GESTES[geste[0]]
-	if g[2] > 0.0 and k > g[1] and k < g[2] + 0.12 and genre > Panoplies.POING and genre < Panoplies.ARC:
-		var c: Color = _lueur(tex)
-		var a: float = 0.62 * mod.a * clampf((g[2] + 0.12 - k) / 0.12, 0.0, 1.0)
-		var a0: float = e[0]
-		for j in range(TRAINE):
-			var kj: float = k - 0.030 * (j + 1) * (0.4 / g[0])
-			if kj < g[1]:
-				break
-			var a1: float = _angle(kj, genre, row, gauche)[0]
-			if absf(a1 - a0) > 1.6:
-				break
-			var u0 := Vector2.from_angle(a0)
-			var u1 := Vector2.from_angle(a1)
-			var c0 := Color(c, a * (1.0 - float(j) / TRAINE))
-			var c1 := Color(c, a * (1.0 - float(j + 1) / TRAINE))
-			canvas.draw_primitive([ici + u0 * long * 0.45, ici + u0 * long, ici + u1 * long * (1.0 - 0.02 * j), ici + u1 * long * (0.45 + 0.08 * j)], [Color(c, 0.0), c0, c1, Color(c, 0.0)], PackedVector2Array())
-			a0 = a1
 	canvas.draw_set_transform_matrix(penche * Transform2D(0.0, ici) * Transform2D(e[0] - _port(genre, row, gauche), Vector2.ZERO) * Transform2D(0.0, -prise))
 
 
@@ -367,7 +348,7 @@ func _dessiner_arme(canvas: CanvasItem, tex: Texture2D, pied: Vector2, col: int,
 	if not _en_geste(false):
 		_dessiner_couche(canvas, tex, pied, col, row, mod, ligne_eau)
 		return
-	_tourner(canvas, pied, genre, row, false, mod, tex)
+	_tourner(canvas, pied, genre, row, false)
 	_dessiner_couche(canvas, tex, pied, col, row, mod, INF)
 	canvas.draw_set_transform_matrix(penche)
 

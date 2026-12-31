@@ -5,7 +5,9 @@ extends RefCounted
 ## runs from the caster to the target. Read from what changes between two ticks
 ## (the attack that drops, the life that drops), so it is the same on a client.
 
-const DUREE_RECUL: float = 0.2
+const DUREE_RECUL: float = 0.28
+const DUREE_MORT: float = 0.62
+const RETARD: float = 0.03         # s from the blow to its crescent: the blade comes down
 const DUREE_JET: float = 0.45
 const DUREE_BOUCHE: float = 0.32
 const ARMEMENT: float = 0.86       # its attack is this full again: it raises its weapon, its arms, its head
@@ -24,10 +26,14 @@ const FEERIE: int = 2
 const VIE: int = 3
 const ECLAIR: int = 9
 const JETS: Dictionary = {2: FEU, 5: FEU, 7: FEU, 12: MORT, 22: FEERIE, 28: ECLAIR}
+const CHOC: int = 11                # its effect has its own star
 const TIRS: Array[int] = [18, 29]  # a cannon, a gun
 const TUILE := Vector2(32.0, 24.0)
 const FINESSE: float = 3.0
 const RAYON_CHAINE: float = 80.0
+const ELAN: float = 1.35           # a blow leans that much more than its keys say
+const SANS_ELAN: Dictionary = {"incante": 1, "incante_ciel": 1, "incante_sol": 1, "tir": 1, "tir_cloche": 1, "tir_genou": 1, "volee": 1, "haleine": 1,
+	"cri": 1, "ralliement": 1, "parade": 1}
 
 var _composer: AppearanceComposer
 var _flux: Texture2D
@@ -42,6 +48,8 @@ var _temps: float = 0.0
 var _reculs: Dictionary = {}       # instance id -> [age, direction]
 var _jets: Array = []              # {"genre", "de": character, "vers": character or building, "autres": [], "age"}
 var _bouches: Array = []           # [age, where, angle]
+var _croissants: Array = []        # [age, striker, direction, sense, kind, size, colour, target, a spark?]
+var _morts: Dictionary = {}        # instance id -> [age, who, where, generation, direction they fall]
 var _touches: Array = []           # who lost life in the last tick
 var _vue: Rect2
 static var _tireurs: Dictionary = {}   # race of a projectile -> does it leave with a flame
@@ -49,15 +57,17 @@ static var _tireurs: Dictionary = {}   # race of a projectile -> does it leave w
 
 func charger(composer: AppearanceComposer) -> void:
 	_composer = composer
+	Croissants.charger(composer)
 	_flux = composer.get_tex("Decors/Flux")
 	_bouche = composer.get_tex("Decors/Bouche")
 
 
 func vider() -> void:
-	for d in [_attaques, _coups, _reculs, _suites, _leves, _magies, _arts]:
+	for d in [_attaques, _coups, _reculs, _suites, _leves, _magies, _arts, _morts]:
 		d.clear()
 	_jets.clear()
 	_bouches.clear()
+	_croissants.clear()
 
 
 func debut_tick(vue: Rect2, sim: GameSimulation) -> void:
@@ -139,9 +149,11 @@ func suivre(sim: GameSimulation, c: VendettaCharacter, blesse: bool) -> void:
 	if but is VendettaCharacter and genre == 0:
 		_reculs[but.get_instance_id()] = [0.0, sens]
 	var en_cours = _coups.get(id)
+	var n: int = _suites.get(id, 0) + 1
+	if genre == 0:
+		_trancher(c, but, sens, gens, effet, en_cours[2] if en_cours != null and en_cours[7] != "" else Choregraphie.coup(c, n))
 	if en_cours != null and (en_cours[7] != "" or not gens and en_cours[0] < en_cours[5] * 0.6):   # an art, or quick blows: the gesture runs to its end
 		return
-	var n: int = _suites.get(id, 0) + 1
 	_suites[id] = n
 	var nom: String = Choregraphie.coup(c, n)
 	var main: int = 0
@@ -158,6 +170,53 @@ func suivre(sim: GameSimulation, c: VendettaCharacter, blesse: bool) -> void:
 	elif genre > 0:
 		nom = "incante" if genre == 1 else "lancer"
 	_commencer(c, sens, nom, gens, main, (SoufflesRendu.RANGS[{FEU: "feu", MORT: "ame", FEERIE: "lumiere", ECLAIR: "foudre"}[JETS[effet]]] if JETS.get(effet, -1) in [FEU, MORT, FEERIE, ECLAIR] else -1) if nom == "incante" else -1)
+
+
+## The crescent of a blow, that follows what the arm does: a thrust, a cut one way
+## or the other, claws
+func _trancher(c: VendettaCharacter, but: Object, sens: Vector2, gens: bool, effet: int, nom: String) -> void:
+	var g: int = Panoplies.genres(c)[0] if gens else Panoplies.POING
+	var quoi: int = -1
+	if gens and g > Panoplies.POING and g < Panoplies.ARC:
+		quoi = [Croissants.LAME, Croissants.LAME, Croissants.PETIT, Croissants.GRAND, Croissants.LAME, Croissants.LAME, Croissants.GRAND, Croissants.GRAND, Croissants.LAME][g]
+		if nom in ["estoc", "pique", "long", "percee", "bout_baton"]:
+			quoi = Croissants.ESTOC
+	elif Croissants.EFFETS.has(effet):
+		quoi = Croissants.EFFETS[effet]
+	if quoi < 0:
+		return
+	var tourne: int = Choregraphie.sens(nom)
+	if tourne == 0:
+		tourne = 1 if (int(_suites.get(c.get_instance_id(), 0)) + c.id) % 2 == 0 else -1
+	if _vers(sens) == 4:   # as the arm is, turned to the left (AppearanceComposer._angle)
+		tourne = -tourne
+	var teinte: Color = Color.WHITE
+	if gens and _composer != null and c._eq_cat(0) == 0:
+		var tex: Texture2D = _composer.feuille_arme(c._eq_num(0))
+		if tex != null:
+			teinte = AppearanceComposer._lueur(tex)
+	_croissants.append([-RETARD, c, sens, tourne, quoi, clampf(c.width / 34.0, 1.0, 2.2) if not gens else 1.0, teinte, but, effet != CHOC])
+
+
+## Somebody has just died: they redden, sink and crumble
+func mourir(c: VendettaCharacter) -> void:
+	var recul = _reculs.get(c.get_instance_id())
+	_morts[c.get_instance_id()] = [0.0, c, Vector2(c.x, c.y), c.spawn_gen, recul[1] if recul != null else Vector2.ZERO]
+
+
+func morts() -> Array:
+	return _morts.values()
+
+
+## A body that sinks: [where, how it is squeezed, how much of it has crumbled]
+static func etat_mort(m: Array) -> Array:
+	var k: float = m[0] / DUREE_MORT
+	var e: float = smoothstep(0.10, 0.34, k)
+	var rebond: float = 0.12 * sin(clampf((k - 0.34) / 0.2, 0.0, 1.0) * PI)
+	var t := Vector2(1.0 + 0.30 * e - rebond * 0.5, 1.0 - 0.58 * e + rebond)
+	if k < 0.10:
+		t = Vector2(0.92, 1.10)
+	return [m[2] + m[4] * 7.0 * smoothstep(0.0, 0.34, k), t, smoothstep(0.46, 1.0, k)]
 
 
 ## A spell has been cast: the way they hold themselves says which kind
@@ -215,6 +274,14 @@ func avancer(delta: float) -> void:
 		_jets[i]["age"] += delta
 		if _jets[i]["age"] >= DUREE_JET:
 			_jets.remove_at(i)
+	for i in range(_croissants.size() - 1, -1, -1):
+		_croissants[i][0] += delta
+		if _croissants[i][0] >= Croissants.DUREE:
+			_croissants.remove_at(i)
+	for id in _morts.keys():
+		_morts[id][0] += delta
+		if _morts[id][0] >= DUREE_MORT or _morts[id][1].spawn_gen != _morts[id][3] or _morts[id][1].alive:
+			_morts.erase(id)
 	for i in range(_bouches.size() - 1, -1, -1):
 		_bouches[i][0] += delta
 		if _bouches[i][0] >= DUREE_BOUCHE:
@@ -271,10 +338,11 @@ static func sens_coup(g: Array) -> int:
 	return s
 
 
-## The body: [how far from its place, how it leans]
+## The body: [how far from its place, how it leans, how it is squeezed]
 func corps(c: VendettaCharacter, g: Array) -> Array:
 	var v := Vector2.ZERO
 	var penche: float = 0.0
+	var forme := Vector2.ONE
 	if not g.is_empty():
 		var k: Array
 		var part: float = 1.0
@@ -291,13 +359,29 @@ func corps(c: VendettaCharacter, g: Array) -> Array:
 			penche = deg_to_rad(float(k[2])) * signf(g[3].x) * part
 		else:   # seen from the front or the back it would only tilt sideways
 			penche = deg_to_rad(float(k[2])) * 0.25 * part
+		if not SANS_ELAN.has(g[0]):   # gathers itself, stretches with the blow, lands
+			penche *= ELAN
+			var f: float = 0.0
+			if g[2] < 0.0:
+				f = -0.09 * part
+			elif g[2] < 0.3:
+				f = 0.10 * sin(PI * g[2] / 0.3)
+			elif g[2] < 0.6:
+				f = -0.10 * sin(PI * (g[2] - 0.3) / 0.3)
+			forme = Vector2(1.0 - 0.8 * f, 1.0 + f)
 		if monte:
 			penche *= 0.3
+			forme = Vector2.ONE
 	if not _reculs.is_empty():
 		var recul = _reculs.get(c.get_instance_id())
 		if recul != null:
-			v += recul[1] * 3.0 * (1.0 - recul[0] / DUREE_RECUL)
-	return [v.round(), penche]
+			var r: float = recul[0] / DUREE_RECUL
+			v += recul[1] * 5.0 * (1.0 - r) * (1.0 - r)
+			var e: float = 0.24 * cos(r * TAU * 0.8) * (1.0 - r)   # squashed, then it springs back
+			forme *= Vector2(1.0 + 0.8 * e, 1.0 - e)
+			if c.mount_obj_idx < 0:
+				penche += 0.20 * recul[1].x * (1.0 - r)
+	return [v.round(), penche, forme]
 
 
 ## What gathers in the hand of a caster, once they are drawn; the trail of a blade
@@ -318,6 +402,21 @@ func magie(R: WorldRenderer, c: VendettaCharacter, ici: Vector2) -> void:
 
 # ---------------------------------------------------------------- over the people
 func dessiner(R: WorldRenderer) -> void:
+	for l: Array in _croissants:
+		var i: int = Croissants.image(l[0]) if l[0] >= 0.0 else -1
+		if i < 0 or not l[1].is_visible():
+			continue
+		var ici: Vector2 = _place(R, l[1])
+		if not R._en_vue(ici.x, ici.y):
+			continue
+		var gros: float = l[5]
+		var la: Vector2 = _place(R, l[7])
+		if l[4] == Croissants.GRIFFES:   # on what they tear
+			Croissants.dessiner(R, l[4], i, la - l[2] * 20.0 * gros, l[2].angle(), l[3], gros, l[6])
+		else:
+			Croissants.dessiner(R, l[4], i, ici + l[2] * maxf(2.0, ici.distance_to(la) - 27.0), l[2].angle(), l[3], gros, l[6])
+			if l[0] > 0.04 and l[8]:
+				Croissants.dessiner(R, Croissants.ECLAT, Croissants.image(l[0] - 0.04), la - l[2] * 3.0, 0.0)
 	for b: Array in _bouches:
 		if _bouche == null or not R._en_vue(b[1].x, b[1].y):
 			continue

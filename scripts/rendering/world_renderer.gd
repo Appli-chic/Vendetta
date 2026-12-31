@@ -112,9 +112,10 @@ var _couche_brouillard: BrouillardRendu
 var _couche_lueurs: _CoucheLueurs      # additive layer drawing the halos
 var _couleurs_lueurs: Dictionary = {}  # effect index -> Color (a = strength)
 var _pv_vus: Dictionary = {}           # instance id -> hp at the last tick
+var _vivants: Dictionary = {}          # instance ids of those alive at the last tick
 var _flashs: Dictionary = {}           # instance id -> seconds of hit flash left
 const COL_AMI := Color(0.30, 1.0, 0.42)   # the other players: ring, name, map
-const DUREE_FLASH: float = 0.16
+const DUREE_FLASH: float = 0.2
 var _temps: float = 0.0
 
 
@@ -152,6 +153,7 @@ func _ready() -> void:
 	_astres_tex = composer.get_tex("Decors/Astres")
 	GrimoireRendu.charger(composer)
 	_gestes.charger(composer)
+	material = Croissants.materiau()
 	SoufflesRendu.charger(composer)
 	_maillage_ombre = _creer_disque(Color.BLACK, [Vector2(0.0, 1.0), Vector2(0.6, 0.7), Vector2(1.0, 0.0)])
 	_maillage_halo = _creer_disque(Color.WHITE, [Vector2(0.0, 0.8), Vector2(0.35, 0.55), Vector2(0.7, 0.18), Vector2(1.0, 0.0)])
@@ -254,6 +256,11 @@ func _suivre_gestes() -> void:
 		return
 	_gestes.debut_tick(get_view_world_rect(), sim)
 	for c in sim.characters:
+		if not c.alive and not c.is_projectile and _pv_vus.has(c.get_instance_id()):
+			if _vivants.erase(c.get_instance_id()) and c.is_visible() and voit_perso(c) and int(_gen_precedentes.get(c.get_instance_id(), -1)) == c.spawn_gen:
+				_gestes.mourir(c)
+		elif c.alive:
+			_vivants[c.get_instance_id()] = true
 		if (c.is_projectile or c.is_summon) and not c.alive:
 			continue
 		var id: int = c.get_instance_id()
@@ -299,6 +306,7 @@ func bind_simulation(p_sim: GameSimulation) -> void:
 	_gen_precedentes.clear()
 	_pv_vus.clear()
 	_flashs.clear()
+	_vivants.clear()
 	_gestes.vider()
 	_embarques.clear()
 	interp_alpha = 1.0
@@ -1072,6 +1080,9 @@ func _draw() -> void:
 	var debout: Array = GrimoireRendu.debout(self, view_rect) if not sim.sorts.is_empty() else []
 	if not sim.souffles.is_empty():
 		debout.append_array(SoufflesRendu.debout(self))
+	for m: Array in _gestes.morts():
+		if _en_vue(m[2].x, m[2].y):
+			debout.append([m[2].y + m[1].height - 2.0, _dessiner_mourant.bind(m)])
 	debout.sort_custom(func(a: Array, b: Array) -> bool: return a[0] < b[0])
 	var persos: Array[Dictionary] = _persos_a_dessiner(view_rect)
 	var arbres := PackedInt32Array() if _foret == null else _foret.devant(persos)
@@ -1111,7 +1122,7 @@ func _draw() -> void:
 
 	# 10. Visual Effects
 	for ve in sim.effects:
-		if not ve.active or not _en_vue(ve.x + 24.0, ve.y + 24.0):
+		if _effets and Croissants.EFFETS.has(ve.effect_idx) or not ve.active or not _en_vue(ve.x + 24.0, ve.y + 24.0):
 			continue
 		var etex: Texture2D = composer.get_effect_tex(ve.effect_idx)
 		if etex != null:
@@ -1437,11 +1448,11 @@ func _draw_character_entity(c: VendettaCharacter, player: VendettaCharacter, _fo
 
 	var alpha: float = 1.0 if c.alive else 0.45
 	var teinte := Color.WHITE
+	var touche: float = 0.0
 	var flash = _flashs.get(c.get_instance_id())
 	if flash != null:
-		# Hit: the sprite brightens towards white-red, then fades back
-		var k: float = clampf(float(flash) / DUREE_FLASH, 0.0, 1.0)
-		teinte = Color(1.0 + 2.2 * k, 1.0 + 1.1 * k, 1.0 + 1.1 * k)
+		# Hit: red all over, then back to their colours
+		touche = smoothstep(0.0, 0.5, float(flash) / DUREE_FLASH)
 	if c.alive and not c.temp_effects.is_empty() and Sorts.givre(c):
 		teinte *= TEINTE_GIVRE
 	if c.alive and not c.temp_effects.is_empty() and c.bonus_berserk > c.berserk:   # red as long as the rage lasts
@@ -1449,15 +1460,18 @@ func _draw_character_entity(c: VendettaCharacter, player: VendettaCharacter, _fo
 	var esprit: Color = GrimoireRendu.teinte(c)
 	teinte *= Color(esprit.r, esprit.g, esprit.b)
 	alpha *= esprit.a
+	if touche > 0.0:
+		teinte = Croissants.silhouette(touche)
 	var geste: Array = _gestes.geste(c) if _effets and not c.is_projectile else []
 	var corps: Array = _gestes.corps(c, geste)
 	pos += corps[0]
 	composer.geste = geste
 	composer.pose = _gestes.pose(c, geste)
 	composer.pose_sens = Gestes.sens_coup(geste)
-	if corps[1] != 0.0:   # leaning, round their feet
+	var deforme: bool = corps[1] != 0.0 or corps[2] != Vector2.ONE
+	if deforme:   # leaning, squeezed, round their feet
 		var appui: Vector2 = pos + Vector2(c.width * 0.5, c.height)
-		composer.penche = Transform2D(0.0, appui) * Transform2D(corps[1], Vector2.ZERO) * Transform2D(0.0, -appui)
+		composer.penche = Transform2D(0.0, appui) * Transform2D(corps[1], corps[2], 0.0, Vector2.ZERO) * Transform2D(0.0, -appui)
 		draw_set_transform_matrix(composer.penche)
 	var repaire: Fief = RepairesMZ.fief_de(sim, c)
 	if GrimoireRendu.dessiner(self, c, pos, alpha, water_clip, teinte) or FauneRendu.dessiner(self, composer, sim, c, pos, alpha, water_clip, teinte):
@@ -1466,7 +1480,7 @@ func _draw_character_entity(c: VendettaCharacter, player: VendettaCharacter, _fo
 		composer.draw_character(self, c, pos, alpha, water_clip, teinte, barque)
 	else:
 		composer.draw_character(self, c, pos, alpha, water_clip, teinte, false, RepairesMZ.image(repaire, c))
-	if corps[1] != 0.0:
+	if deforme:
 		draw_set_transform(Vector2.ZERO)
 	composer.penche = Transform2D.IDENTITY
 	composer.geste = []
@@ -1498,6 +1512,21 @@ func _draw_character_entity(c: VendettaCharacter, player: VendettaCharacter, _fo
 			_draw_hp_bar(pos.x, by_off, float(c.width), 3.0, c.defense, float(c.bonus_max_defense), Color(0.15, 0.45, 1.0))
 	elif not c.alive and c.action == VendettaCharacter.ACTION_RESURRECT:
 		_draw_hp_bar(pos.x, pos.y - 6.0, float(c.width), 3.0, 100.0 - c.resurrection_timer, 100.0, Color(0.95, 0.95, 1.0))
+
+
+## They redden, sink and crumble (Gestes.etat_mort)
+func _dessiner_mourant(m: Array) -> void:
+	var c: VendettaCharacter = m[1]
+	var e: Array = Gestes.etat_mort(m)
+	var appui: Vector2 = (e[0] as Vector2).round() + Vector2(c.width * 0.5, c.height)
+	composer.penche = Transform2D(0.0, e[1], 0.0, appui) * Transform2D(0.0, -appui)
+	draw_set_transform_matrix(composer.penche)
+	var teinte: Color = Croissants.silhouette(1.0, e[2])
+	var repaire: Fief = RepairesMZ.fief_de(sim, c)
+	if not GrimoireRendu.dessiner(self, c, appui - Vector2(c.width * 0.5, c.height), 1.0, 0, teinte) and not FauneRendu.dessiner(self, composer, sim, c, appui - Vector2(c.width * 0.5, c.height), 1.0, 0, teinte):
+		composer.draw_character(self, c, appui - Vector2(c.width * 0.5, c.height), 1.0, 0, teinte, true, RepairesMZ.image(repaire, c) if repaire != null else "")
+	draw_set_transform(Vector2.ZERO)
+	composer.penche = Transform2D.IDENTITY
 
 
 func _dessiner_kraken(c: VendettaCharacter, player: VendettaCharacter, pos: Vector2) -> void:
@@ -1567,7 +1596,7 @@ func _dessiner_lueurs(couche: CanvasItem) -> void:
 	if _vie_eau != null:
 		_vie_eau.dessiner_meduses(couche, _maillage_halo, vue, _temps, Nuit.obscurite(sim), maxf(0.0, _neige))
 	for ve in sim.effects:
-		if not ve.active or not _en_vue(ve.x + 24.0, ve.y + 24.0):
+		if _effets and Croissants.EFFETS.has(ve.effect_idx) or not ve.active or not _en_vue(ve.x + 24.0, ve.y + 24.0):
 			continue
 		var lueur: Color = _couleur_lueur(ve.effect_idx)
 		if lueur.a <= 0.0:

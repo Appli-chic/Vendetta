@@ -276,18 +276,9 @@ static func _etincelles(R: WorldRenderer, ici: Vector2, age: float, n: int, r: f
 static func _entaille(R: WorldRenderer, ici: Vector2, angle: float, l: float, k: float, c: Color) -> void:
 	if k <= 0.0 or k >= 1.0:
 		return
-	var avant: float = clampf(k / 0.35, 0.0, 1.0)
-	var arriere: float = clampf((k - 0.3) / 0.7, 0.0, 1.0)
-	var u := Vector2.from_angle(angle)
-	var n: Vector2 = u.orthogonal()
-	for q in range(6):
-		var a: float = lerpf(arriere, avant, q / 6.0)
-		var b: float = lerpf(arriere, avant, (q + 1) / 6.0)
-		var pa: Vector2 = ici + u * l * (a - 0.5) + n * l * 0.22 * (1.0 - pow(2.0 * a - 1.0, 2.0))
-		var pb: Vector2 = ici + u * l * (b - 0.5) + n * l * 0.22 * (1.0 - pow(2.0 * b - 1.0, 2.0))
-		var large: float = l * 0.13 * sin(PI * (a + b) * 0.5)
-		R.draw_line(pa, pb, Color(0.12, 0.05, 0.06, 0.55 * c.a), large + 1.8)
-		R.draw_line(pa, pb, c, maxf(0.8, large))
+	var gros: float = maxf(0.75, roundf(l / 25.0 * 2.0) * 0.5)
+	var vers: float = angle - PI * 0.5   # the cut runs along `angle`, bulging that way
+	Croissants.dessiner(R, Croissants.PETIT, mini(int(k * Croissants.IMAGES), Croissants.IMAGES - 1), ici - Vector2.from_angle(vers) * 17.0 * gros, vers, 1, gros, c)
 
 
 ## The marks on its target of a bite, of claws, of a blow
@@ -338,20 +329,7 @@ static func _balayer(R: WorldRenderer, c: VendettaCharacter, z: Dictionary, d: A
 	var r: float = c.width * 0.5 + float(d[2]) * 0.85
 	var tours: float = 1.0 if z["type"] == "queue" else 1.6
 	var debut: float = (Vector2(z["x"], z["y"]) - pied).angle()
-	var a: float = clampf((1.15 - k) / 0.3, 0.0, 1.0)
-	var bout: float = debut + minf(k, 1.0) * TAU * tours
-	R.draw_set_transform_matrix(Transform2D(0.0, Vector2(1.0, PLAT), 0.0, pied))
-	for j in range(16):
-		var a0: float = bout - 0.13 * j
-		if a0 < debut:
-			break
-		var u0 := Vector2.from_angle(a0)
-		var u1 := Vector2.from_angle(a0 - 0.13)
-		var f0: float = a * (1.0 - j / 16.0)
-		var f1: float = a * (1.0 - (j + 1) / 16.0)
-		var teinte: Color = Color(0.85, 0.75, 0.55) if z["type"] == "queue" else Color(0.92, 0.96, 1.0)
-		R.draw_primitive([u0 * r * 0.72, u0 * r, u1 * r, u1 * r * 0.72], [Color(teinte, 0.0), Color(teinte, 0.8 * f0), Color(teinte, 0.8 * f1), Color(teinte, 0.0)], PackedVector2Array())
-	R.draw_set_transform(Vector2.ZERO)
+	Croissants.tourner(R, pied, debut, minf(k, 1.0) * tours, 0 if k < 1.0 else 1 if k < 1.07 else 2, r / 36.0)
 	for j in range(6):   # and the dust it lifts
 		var age: float = (k - j / 6.0) / 0.5
 		if age > 0.0 and age < 1.0:

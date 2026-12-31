@@ -124,6 +124,17 @@ static func coup(c: VendettaCharacter, n: int) -> String:
 	return f[(n + c.id) % f.size()]
 
 
+## Which way the weapon turns in its first cut: 1, -1, 0: it does not
+static func sens(nom: String) -> int:
+	if not GESTES.has(nom):
+		return 0
+	var l: Array = GESTES[nom][3]
+	for i in range(l.size() - 1):
+		if l[i][1] != REPOS and l[i + 1][1] != REPOS and absf(l[i + 1][1] - l[i][1]) > 60.0:
+			return signi(int(l[i + 1][1] - l[i][1]))
+	return 0
+
+
 static func duree(nom: String, gens: bool) -> float:
 	return GESTES[nom][0] if gens else CORPS[nom][0]
 
