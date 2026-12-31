@@ -112,6 +112,10 @@ func _planter(W: WorldMap) -> void:
 				continue
 			var c: int = floori(v.y / W.tile_h) * W.width + floori(v.x / W.tile_w)
 			var fond: int = m[c]
+			var cime: int = W.sommets[c] if W.sommets.size() == m.size() else 0
+			if cime > 0 and de / 200 % 100 < (12 if cime == 3 else 42):   # firs on the ranges
+				par_bande[floori(v.y / BANDE)].append([v, SAPINS[de / 900000 % SAPINS.size()], cime == 2])
+				continue
 			if fond == 0 or de / 200 % 100 >= (55 if fond < COEUR else 74):
 				continue
 			var neige: bool = W.terrain_type[c] == WorldMap.T_NEIGE

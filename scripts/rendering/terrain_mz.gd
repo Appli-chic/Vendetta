@@ -210,6 +210,9 @@ func _construire_decor() -> void:
 			var co := Vector2i(int(d[0]), int(d[1]))
 			if not tuiles.has(co):
 				tuiles.append(co)
+	for co: Vector2i in MassifsRendu.ROCHERS + MassifsRendu.ROCHERS_NEIGE + MassifsRendu.FLEURS:
+		if not tuiles.has(co):
+			tuiles.append(co)
 	var cols: int = 8
 	var lignes: int = ceili(float(tuiles.size()) / float(cols))
 	var atlas := Image.create(cols * PAS, lignes * PAS, false, Image.FORMAT_RGBA8)
@@ -362,6 +365,11 @@ func creer_couches(world: WorldMap) -> Array[Node2D]:
 	var w: int = world.width
 	var h: int = world.height
 	var vis: PackedInt32Array = _types_visuels(world)
+	var massifs: MassifsRendu = MassifsRendu.creer(world) if world.massifs else null
+	var sols := PackedInt32Array()
+	if massifs != null:
+		sols = massifs.sols_autour()
+		massifs.sous_les_massifs(vis, sols)
 	var couche: TileMapLayer = _nouvelle_couche(world, tileset)
 	for y in range(h):
 		for x in range(w):
@@ -377,7 +385,10 @@ func creer_couches(world: WorldMap) -> Array[Node2D]:
 	_donner_profondeur(world, profondeur)
 	couches.append_array(_creer_decors(world, vis, profondeur))
 	couches.append_array(VieEau.rives(world, profondeur))
-	couches.append(_creer_montagnes(world, vis))
+	if massifs != null:
+		couches.append_array(massifs.couches(self, sols))
+	else:
+		couches.append(_creer_montagnes(world, vis))
 	return couches
 
 
@@ -420,6 +431,8 @@ func _creer_decors(world: WorldMap, vis: PackedInt32Array, profondeur: PackedInt
 					var de: int = hash(Vector2i(x * 31 + 7, y * 17 + 3)) & 0x7FFFFFFF
 					# density follows the patch noise: 0.2x between patches, 1.8x in them
 					var densite: float = float((DECORS[t] as Array)[0]) * (1.0 + groupes.get_noise_2d(x, y) * 0.8 / 0.5)
+					if world.massifs and world.passages().en_vallee(Vector2((x + 0.5) * tw, (y + 0.5) * th)):
+						densite = densite * 3.0 + 0.02   # flowers and lilies in the valleys
 					if float(de % 10000) / 10000.0 >= densite:
 						continue
 					var choix: float = float(de / 10000 % 1000) / 1000.0 * float(cumuls[t])

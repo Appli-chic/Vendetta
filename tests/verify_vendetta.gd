@@ -39,6 +39,7 @@ func _run_all() -> void:
 	_test_nuit()
 	_test_lumieres()
 	_test_forets()
+	_test_massifs()
 	_test_saisons()
 	_test_mode_auto()
 	_test_peche()
@@ -2009,6 +2010,104 @@ func _test_faune() -> void:
 
 
 ## What gives light at night (LumieresRendu): on every building, castle and lair
+## The ranges between the kingdoms: closed but by the valleys, walked round
+func _test_massifs() -> void:
+	print("[massifs] Ranges, valleys and falls...")
+	for preset in [1, 3, 4]:
+		GameConfig.use_premade_map = false
+		GameConfig.world_width = 300
+		GameConfig.world_height = 300
+		GameConfig.world_preset_idx = preset
+		GameConfig.resource_count = 150
+		GameConfig.repaires = 2
+		GameConfig.fief_configs = []
+		for i in range(3):
+			GameConfig.fief_configs.append({"people_idx": 0, "team_id": i + 1, "citizens": 6, "name": "M%d" % i})
+		var S := GameSimulation.new()
+		S.setup_custom_world(GameConfig)
+		VB.sim = S
+		var W: WorldMap = S.world
+		var P: Passages = W.passages()
+		var part: float = float(W.terrain_type.count(WorldMap.T_MONTAGNE)) / W.terrain_type.size()
+		_assert(W.massifs and part > 0.03 and part < 0.25, "Preset %d has its ranges (%.1f pct)" % [preset, part * 100.0])
+		var a: Vector2 = Repaires._centre(S.castles[0])
+		for i in range(3):
+			_assert(P.pays_de(Repaires._centre(S.castles[i])) == P.pays_de(a) and P.pays_de(a) > 0, "The castles can all be reached on foot")
+		var hors: int = 0
+		for r in S.resources:
+			hors += 1 if P.pays_de(Vector2(r.x + 16, r.y + 16)) != P.pays_de(a) else 0
+		_assert(hors == 0, "So can the deposits (%d cannot)" % hors)
+		_assert(not P.lieux.is_empty(), "Water runs by the cliffs")
+		# from a castle to the others, on foot: never in the mountain, and there in the end
+		for i in range(1, 3):
+			var p: VendettaCharacter = S.characters[S.fiefs[0].citizen_count - 1]
+			p.changer_race_personnage(0)
+			p.set_visible(true)
+			p.is_ai = false
+			p.x = int(a.x)
+			p.y = S.castles[0].y + S.castles[0].height + 4
+			p.path_dir_x = -1
+			var but := Vector2i(S.castles[i].x, S.castles[i].y + S.castles[i].height + 4)
+			p.aller_a(but.x, but.y)
+			var dedans: int = 0
+			p.calculer_chemin()
+			p.path_dir_x = p.dir_x
+			p.path_dir_y = p.dir_y
+			var ici_p: Vector2 = Passages.pied(p.x, p.y, p.height)
+			for k in range(p.path_x.size()):
+				var la_p: Vector2 = Passages.pied(p.path_x[k], p.path_y[k], p.height)
+				_assert(P.libre(ici_p, la_p), "Step %d of the way %s -> %s keeps off the ranges" % [k, str(ici_p), str(la_p)])
+				ici_p = la_p
+			for _k in range(9000):
+				if not p.moving:
+					break
+				p.calculer_longueur_pas()
+				p.marcher3()
+				dedans += 1 if W.terrain_at_px(p.x, p.y + p.height - W.tile_h) == WorldMap.T_MONTAGNE else 0
+			_assert(dedans == 0 and absi(int(p.x) - but.x) < 40 and absi(int(p.y) - but.y) < 40, "On foot to castle %d, round the ranges (%d steps inside, at %d,%d for %s)" % [i, dedans, int(p.x), int(p.y), str(but)])
+		# nobody stays on a range, nor is sent there
+		var roche := Vector2(-1, -1)
+		for k in range(P.fermes.size()):
+			if P.fermes[k] == 1:
+				roche = P.milieu(Vector2i(k % P.w, k / P.w))
+				if k > P.fermes.size() / 2:
+					break
+		var q: VendettaCharacter = S.characters[1]
+		q.changer_race_personnage(0)
+		q.set_visible(true)
+		q.aller_a(int(roche.x) - 8, int(roche.y) - q.height + 8)
+		q.calculer_chemin()
+		_assert(not P.ferme(Passages.pied(q.dir_x, q.dir_y, q.height)), "Sent on a range: as near as one can stand")
+		q.x = roche.x - 8
+		q.y = roche.y - q.height + 8
+		q.moving = false
+		P.deloger(q)
+		_assert(not P.ferme(Passages.pied(q.x, q.y, q.height)), "Fallen on a range: out of it")
+		q.x = roche.x - 8
+		q.y = roche.y - q.height + 8
+		q.bonus_flying = true
+		q.dir_x = int(q.x) + 64
+		q.dir_y = int(q.y)
+		_assert(q._contourner(P).is_empty() or q.get_volant(), "Who flies goes over")
+		P.deloger(q)
+		_assert(q.x == roche.x - 8, "and may stay there")
+		# saved, and drawn
+		var W2 := WorldMap.new()
+		W2.from_dict(JSON.parse_string(JSON.stringify(W.to_dict())))
+		_assert(W2.massifs and W2.passages().fermes == P.fermes, "The ranges are saved")
+		var vieux: Dictionary = W.to_dict()
+		vieux.erase("massifs")
+		W2.from_dict(vieux)
+		_assert(not W2.massifs and W2.passages() == null, "An older world keeps its mountains, slow but open")
+		var m: MassifsRendu = MassifsRendu.creer(W)
+		var faux: int = 0
+		for k in range(W.width * W.height):
+			faux += 1 if (m.niveau[k] > 0) != (W.terrain_type[k] == WorldMap.T_MONTAGNE) else 0
+		_assert(faux == 0, "The cliffs stand exactly on what cannot be crossed")
+		for r in m.bassins:
+			_assert(W.terrain_type[r.end.y * W.width + r.position.x] == WorldMap.T_EAU, "A fall ends in the water")
+
+
 func _test_forets() -> void:
 	seed(11)
 	GameConfig.use_premade_map = false

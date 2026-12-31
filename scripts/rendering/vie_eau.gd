@@ -143,6 +143,8 @@ func _trouver_spots(d: PackedInt32Array) -> void:
 				continue   # too narrow
 			var de: int = hash(Vector2i(b.x * 97 + 5, b.y * 61 + 2)) & 0x7FFFFFFF
 			var espece: String = ["mouette", "", "", "saut", "saut", "meduse", "meduse", "", "", ""][de % 10] if grand else ["canard", ""][de % 2]
+			if _monde.massifs and _monde.passages().en_vallee(Vector2((i % w + 0.5) * _monde.tile_w, (i / w + 0.5) * _monde.tile_h)):
+				espece = ["canard", "canard", "saut", "mouette", "saut"][de % 5]   # the lakes of the mountains teem with life
 			if i == fond:   # every water has some life
 				espece = "mouette" if grand else "canard"
 			if espece != "":

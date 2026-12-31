@@ -699,7 +699,7 @@ func _ia_attaquer_perso(n: int) -> Array:
 			if distance_adversaire[n] > Nuit.vue(S, me, DISTANCE_ADVERSAIRE_MAX):
 				distance_adversaire[n] = VB.clng(DISTANCE_ADVERSAIRE_MIN)
 		var t: VendettaCharacter = S.characters[indice_adversaire[n]]
-		if t.team_id != me.team_id and t.is_attackable() and distance_adversaire[n] > _dist(me.x, me.y, t.x, t.y) and not Repaires.ignore(S, me, t.fief_id) and Brouillard.sait_perso(S, me.fief_id, t):
+		if t.team_id != me.team_id and t.is_attackable() and distance_adversaire[n] > _dist(me.x, me.y, t.x, t.y) and not Repaires.ignore(S, me, t.fief_id) and Brouillard.sait_perso(S, me.fief_id, t) and _a_portee(me, t.x, t.y, _dist(me.x, me.y, t.x, t.y), distance_adversaire[n]):
 			return [true, indice_adversaire[n]]
 		indice_adversaire[n] += 1
 	return [false, -1]
@@ -733,7 +733,7 @@ func _ia_attaquer_maison(n: int) -> Array:
 				distance_maison_ennemi[n] = VB.clng(DISTANCE_ADVERSAIRE_MIN)
 		var k: int = indice_maison_ennemi[n]
 		var h: VendettaBuilding = _h(k)
-		if distance_maison_ennemi[n] > _dist(me.x, me.y, h.x, h.y) and _p(k).team_id != me.team_id and h.is_visible() and not Repaires.ignore(S, me, _p(k).fief_id) and Brouillard.sait_batiment(S, me.fief_id, h):
+		if distance_maison_ennemi[n] > _dist(me.x, me.y, h.x, h.y) and _p(k).team_id != me.team_id and h.is_visible() and not Repaires.ignore(S, me, _p(k).fief_id) and Brouillard.sait_batiment(S, me.fief_id, h) and _a_portee(me, h.x, h.y, _dist(me.x, me.y, h.x, h.y), distance_maison_ennemi[n]):
 			return [true, k]
 		indice_maison_ennemi[n] += 1
 	return [false, -1]
@@ -784,14 +784,16 @@ func trouver_ennemi(i: int, x: int = -1, y: int = -1) -> int:
 	var equipe: int = _p(i).team_id
 	var brume: Brouillard = Brouillard.pour(S, _p(i).fief_id)
 	var out: int = -1
-	var distance: int = VB.clng(S.world.diagonal)
+	var distance: int = VB.clng(S.world.diagonal * DETOUR)
 	for j in range(S.characters.size()):
 		var q: VendettaCharacter = _p(j)
 		if q.team_id != equipe and q.is_attackable() and not Repaires.ignore(S, _p(i), q.fief_id):
 			var td: int = VB.clng(_dist(x, y, q.x, q.y))
 			if distance > td and (brume == null or brume.voit_perso(S, q)):
-				distance = td
-				out = j
+				td = VB.clng(_chemin_vers(_p(i), q.x, q.y, td, distance))
+				if distance > td:
+					distance = td
+					out = j
 	return out
 
 
@@ -1055,14 +1057,16 @@ func ia_trouver_ressource(i: int, type_ressource: int) -> void:
 	if S.resources.is_empty():
 		return
 	var p: VendettaCharacter = _p(i)
-	var distance: int = _monde_px_w() + _monde_px_h()
+	var distance: int = (_monde_px_w() + _monde_px_h()) * int(DETOUR)
 	if type_ressource == Peche.BANC and not Peche.il_y_en_a(S):
 		return   # VB would send them to the first deposit
 	var idx: int = 0
 	for j in range(S.resources.size()):
 		var r: ResourceNode = S.resources[j]
-		var d: float = _dist(p.x, p.y, r.x, r.y)
-		if r.appearance == type_ressource and distance > d:
+		if r.appearance != type_ressource:
+			continue
+		var d: float = _chemin_vers(p, r.x, r.y, _dist(p.x, p.y, r.x, r.y), distance)
+		if distance > d:
 			distance = VB.clng(d)
 			idx = j
 	p.aller_ressource(S.resources[idx], idx, AFF_RES_W, AFF_RES_H)
@@ -1261,7 +1265,7 @@ func _trouver_ressource_proche(perso: VendettaCharacter, n: int, type_ressource:
 	distance_ressource[n] = VB.clng(distance_ressource[n] + AFF_RES_W * VB.rnd() * 10)
 	for i in range(S.resources.size()):
 		var r: ResourceNode = S.resources[i]
-		if r.resource_type == type_ressource and distance_ressource[n] >= _dist(perso.x, perso.y, r.x, r.y):
+		if r.resource_type == type_ressource and distance_ressource[n] >= _dist(perso.x, perso.y, r.x, r.y) and _a_portee(perso, r.x, r.y, _dist(perso.x, perso.y, r.x, r.y), distance_ressource[n]):
 			_x = i
 			distance_ressource[n] = 0
 			return true
@@ -1276,7 +1280,7 @@ func _trouver_tresor_proche(perso: VendettaCharacter, n: int) -> bool:
 	else:
 		for i in range(S.treasures.size()):
 			var t: Treasure = S.treasures[i]
-			if not t.ile and distance_tresor[n] >= _dist(perso.x, perso.y, t.x, t.y):
+			if not t.ile and distance_tresor[n] >= _dist(perso.x, perso.y, t.x, t.y) and _a_portee(perso, t.x, t.y, _dist(perso.x, perso.y, t.x, t.y), distance_tresor[n]):
 				_x = i
 				distance_tresor[n] = 0
 				return true
@@ -1288,13 +1292,14 @@ func ia_trouver_tresor(i: int) -> void:
 	var S = _S()
 	if S.treasures.size() > 0:
 		var p: VendettaCharacter = _p(i)
-		var distance: int = _monde_px_w() + _monde_px_h()
+		var distance: int = (_monde_px_w() + _monde_px_h()) * int(DETOUR)
 		var idx: int = -1
 		for j in range(S.treasures.size()):
 			var t: Treasure = S.treasures[j]
 			var d: float = _dist(p.x, p.y, t.x, t.y)
 			if t.ile and (d > DISTANCE_TRESOR_MAX or Iles.gardee(S, Vector2(t.x, t.y))):
 				continue   # its island keeps the secret
+			d = _chemin_vers(p, t.x, t.y, d, distance)
 			if distance > d:
 				distance = VB.clng(d)
 				idx = j
@@ -1351,6 +1356,19 @@ func trouver_maison_proche(perso: VendettaCharacter, n: int, type_ressource: int
 	return out
 
 
+## Beyond a range, the way is about DETOUR times as long as it looks: such a goal
+## is only better when nothing nearer is on this side (`mieux`: the best so far)
+const DETOUR: float = 3.0
+
+## The same for who looks for the nearest of all: beyond a range it counts for more
+func _chemin_vers(p: VendettaCharacter, x: float, y: float, d: float, mieux: float) -> float:
+	return d if d >= mieux or p.get_volant() or not _S().world.separes(p.x, p.y, x, y) else d * DETOUR
+
+
+func _a_portee(p: VendettaCharacter, x: float, y: float, d: float, mieux: float) -> bool:
+	return d * DETOUR < mieux or p.get_volant() or not _S().world.separes(p.x, p.y, x, y)
+
+
 ## Trouver_Emplacement_Maison -> [found, x, y]
 func trouver_emplacement_maison(numero_joueur: int, type_maison: int) -> Array:
 	var S = _S()
@@ -1371,6 +1389,7 @@ func trouver_emplacement_maison(numero_joueur: int, type_maison: int) -> Array:
 	if batissable(numero_joueur, type_maison, x, y, true):
 		distance_obstacle[nf] = _c(nf).width
 		return [true, x, y]
+	var ancre := Vector2(p.x, p.y) if p.is_summon or not _c(nf).is_visible() else Vector2(_c(nf).x + _c(nf).width * 0.5, _c(nf).y + _c(nf).height)   # a village stays on its side of the mountains
 	for _i in range(NOMBRE_RECHERCHES_EMPLACEMENT_MAISON + 1):
 		distance_obstacle[nf] += tw
 		var d: int = distance_obstacle[nf]
@@ -1404,7 +1423,7 @@ func trouver_emplacement_maison(numero_joueur: int, type_maison: int) -> Array:
 			y = VB.clng(VB.rnd() * tw)
 		elif y > _monde_px_h() - bh:
 			y = VB.clng(_monde_px_h() - bh - VB.rnd() * th)
-		if batissable(numero_joueur, type_maison, x, y, true):
+		if batissable(numero_joueur, type_maison, x, y, true) and not S.world.separes(ancre.x, ancre.y, x + bw * 0.5, y + bh * 0.5):
 			distance_obstacle[nf] = _c(nf).width
 			return [true, x, y]
 	return [false, x, y]

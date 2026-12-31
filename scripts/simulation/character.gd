@@ -1579,8 +1579,12 @@ func marcher3() -> bool:
 		var dy: int = path_y[0] - int(y)
 		var l: float = sqrt(float(dx * dx + dy * dy))
 		if l >= step_len and l > 0.0:
+			var ax: float = x
+			var ay: float = y
 			x = VB.clng(step_len * dx / l + x)
 			y = VB.clng(step_len * dy / l + y)
+			if VB.sim.world.massifs:
+				_longer(ax, ay, dx, dy)
 			set_visible(true)
 		else:
 			if path_x.size() > 1:
@@ -1595,14 +1599,37 @@ func marcher3() -> bool:
 					y = dir_y
 					moving = false
 				else:
+					var ax: float = x
+					var ay: float = y
 					x = VB.clng(step_len * dx / l + x)
 					y = VB.clng(step_len * dy / l + y)
+					if VB.sim.world.massifs:
+						_longer(ax, ay, dx, dy)
 					set_visible(true)
 			else:
 				x = dir_x
 				y = dir_y
 				moving = false
 	return moving
+
+
+## (not in VB) Whole pixels make a slow walker leave the straight line: against
+## a cliff, it goes along it. From (ax, ay), towards (dx, dy)
+func _longer(ax: float, ay: float, dx: int, dy: int) -> void:
+	var P: Passages = VB.sim.world.passages()
+	if not P.ferme(Passages.pied(x, y, height)) or P.ferme(Passages.pied(ax, ay, height)) or is_projectile or hp <= 0.0 or get_volant():
+		return
+	var pas: int = maxi(1, step_len)
+	var cote_x := Vector2(ax + clampi(dx, -pas, pas), ay)
+	var cote_y := Vector2(ax, ay + clampi(dy, -pas, pas))
+	for v: Vector2 in ([cote_x, cote_y] if absi(dx) > absi(dy) else [cote_y, cote_x]):
+		if v != Vector2(ax, ay) and not P.ferme(Passages.pied(v.x, v.y, height)):
+			x = v.x
+			y = v.y
+			return
+	x = ax
+	y = ay
+	path_dir_x = -1   # in a corner: the way is to be searched again from there
 
 
 ## Calculer_Chemin (greedy 8-direction path, terrain-cost aware). Units ask
@@ -1613,11 +1640,14 @@ func calculer_chemin() -> void:
 	var W: WorldMap = S.world
 	var cx := PackedInt32Array()  # CheminX / CheminY
 	var cy := PackedInt32Array()
+	var tours := PackedVector2Array()   # to go round the ranges
+	if W.massifs and is_alive() and not is_projectile and not get_volant():
+		tours = _contourner(W.passages())
 	if not get_volant() and is_alive() and int(S.rule_pathfinding) > 0 and not Mer.est_kraken(S, self):
 		var nb_max: int = 1024
 		path_complete = true
 		var tgt: VendettaCharacter = _perso(target_char_id)
-		if action == 300 and tgt != null and tgt.moving:
+		if action == 300 and tgt != null and tgt.moving and tours.is_empty():
 			nb_max = 2
 			path_complete = false
 		var pas: int = W.tile_w  # VB: IntervalX = IntervalY = Monde.LargeurCase
@@ -1636,12 +1666,17 @@ func calculer_chemin() -> void:
 		var temp_y: int = 0
 		var temp_pi: int = -1    # direction of the previous step
 		W.preparer_vitesses()
-		var coefs: PackedFloat64Array = W.coefs
+		var coefs: PackedFloat64Array = W.coefs_chemin
 		var colonnes: PackedInt32Array = W.colonnes
 		var rangees: PackedInt32Array = W.rangees
 		var l: int = colonnes.size()
 		var h: int = rangees.size()
 		var etapes: int = 0
+		var tour: int = 0
+		var debut_tour: int = 0
+		if not tours.is_empty():
+			but_x = int(tours[0].x)
+			but_y = int(tours[0].y)
 		while (absi(temp_x - but_x) > pas or absi(temp_y - but_y) > pas) and cx.size() < nb_max:
 			var dx: int = ici_x - but_x
 			var dy: int = ici_y - but_y
@@ -1679,7 +1714,28 @@ func calculer_chemin() -> void:
 			ici_x = temp_x
 			ici_y = temp_y
 			etapes += 1
+			if tour < tours.size() and absi(ici_x - but_x) <= pas and absi(ici_y - but_y) <= pas:
+				ici_x = but_x   # this turn is reached: on to the next
+				ici_y = but_y
+				cx.append(ici_x)
+				cy.append(ici_y)
+				temp_pi = -1
+				tour += 1
+				debut_tour = cx.size()
+				but_x = int(tours[tour].x) if tour < tours.size() else dir_x
+				but_y = int(tours[tour].y) if tour < tours.size() else dir_y
 		S.etapes_chemin_restantes -= etapes
+		if W.massifs and path_complete and (absi(temp_x - but_x) > pas or absi(temp_y - but_y) > pas):
+			cx.resize(debut_tour)   # it got lost round some lake: straight on instead, no mountain is there
+			cy.resize(debut_tour)
+			for k in range(tour, tours.size()):
+				cx.append(int(tours[k].x))
+				cy.append(int(tours[k].y))
+			cx.append(dir_x)
+			cy.append(dir_y)
+		elif not tours.is_empty():
+			cx.append(dir_x)
+			cy.append(dir_y)
 	else:
 		path_complete = true
 	if cx.is_empty():
@@ -1699,8 +1755,51 @@ func calculer_chemin() -> void:
 				cy = r[1]
 				if cx.size() == avant or cx.size() < 3 or guard > 4096:
 					break
+	if W.massifs and cx.size() > 1 and is_alive() and not is_projectile and not get_volant() and not _hors_des_roches(W.passages(), cx, cy):
+		cx.clear()   # a corner was cut: from turn to turn, whatever the ground
+		cy.clear()
+		for t in tours:
+			cx.append(int(t.x))
+			cy.append(int(t.y))
+		cx.append(dir_x)
+		cy.append(dir_y)
 	path_x.assign(cx)
 	path_y.assign(cy)
+
+
+func _hors_des_roches(P: Passages, cx: PackedInt32Array, cy: PackedInt32Array) -> bool:
+	var ici: Vector2 = Passages.pied(x, y, height)
+	for k in range(cx.size()):
+		var la: Vector2 = Passages.pied(cx[k], cy[k], height)
+		if not P.libre(ici, la) and not P.ferme(ici):
+			return false
+		ici = la
+	return true
+
+
+## (not in VB) The turns that lead round the ranges, as places for x and y;
+## none when the way is straight. A place nobody can stand on is changed for the
+## nearest one
+func _contourner(P: Passages) -> PackedVector2Array:
+	var a: Vector2 = Passages.pied(x, y, height)
+	var b: Vector2 = Passages.pied(dir_x, dir_y, height)
+	if P.libre(a, b):
+		return PackedVector2Array()
+	var tours := PackedVector2Array()
+	if P.ferme(a):   # fallen there: out by the nearest side
+		a = P.milieu(P.ouvert(a))
+		tours.append(a)
+	var chez: int = P.pays_de(a)
+	if P.pays_de(b) != chez:
+		b = P.milieu(P.ouvert(b, chez))
+		dir_x = int(b.x) - 8
+		dir_y = int(b.y) - height + 8
+	if not P.libre(a, b):
+		tours.append_array(P.chemin(a, b))
+	var ecart := Vector2(-8, 8 - height)
+	for k in range(tours.size()):
+		tours[k] = (tours[k] + ecart).round()
+	return tours
 
 
 ## Chemin_Supprimer_EtapesSuperflues: drops the steps between which the
@@ -1711,7 +1810,7 @@ func _chemin_supprimer_etapes_superflues(W: WorldMap, cx: PackedInt32Array, cy: 
 	var pas: int = base_step
 	var l2: int = pas * pas
 	W.preparer_vitesses()
-	var coefs: PackedFloat64Array = W.coefs
+	var coefs: PackedFloat64Array = W.coefs_chemin
 	var colonnes: PackedInt32Array = W.colonnes
 	var rangees: PackedInt32Array = W.rangees
 	var lm: int = colonnes.size()

@@ -17,7 +17,11 @@ var world_preset_idx: int = 0        # TypeTerrain
 var terrain_type: PackedInt32Array = PackedInt32Array()        # TerrainCategorie
 var terrain_appearance: PackedInt32Array = PackedInt32Array()  # TerrainApparence
 var iles: Array[Dictionary] = []     # Iles (not in VB)
+var massifs: bool = false            # its mountains are ranges nobody crosses (Massifs)
+var sommets := PackedByteArray()      # where trees stand on them, for the display (MassifsRendu)
+var part_montagnes: int = 0          # while a world is made: the cells the preset gives them
 var _forets := PackedByteArray()     # the same for the woods
+var _passages: Passages = null       # the ways round the ranges
 var _barques: Barques = null         # what follows from the shape of the waters
 
 
@@ -26,6 +30,7 @@ var _barques: Barques = null         # what follows from the shape of the waters
 var coefs: PackedFloat64Array = PackedFloat64Array()   # coef_speed, by cell
 var colonnes: PackedInt32Array = PackedInt32Array()    # x in px -> its column, CLng(x / tile_w)
 var rangees: PackedInt32Array = PackedInt32Array()     # y in px -> CLng(y / tile_h) * width
+var coefs_chemin: PackedFloat64Array = PackedFloat64Array()   # the same for the path search, which keeps off the ranges
 var _a_effet: PackedByteArray = PackedByteArray()      # 1: this ground does something to who walks there
 var _coefs_de: PackedInt32Array = PackedInt32Array()   # the terrain_type they were made from
 
@@ -56,11 +61,19 @@ func preparer_vitesses() -> void:
 		var connu: bool = c >= 0 and c < par_type.size()
 		coefs[t] = par_type[c] if connu else 0.0
 		_a_effet[t] = effets[c] if connu else 0
+	coefs_chemin = coefs
+	if massifs:
+		coefs_chemin = coefs.duplicate()
+		for t in range(terrain_type.size()):
+			if terrain_type[t] == T_MONTAGNE:
+				coefs_chemin[t] = 0.0001
 
 
 func init_size(w: int, h: int, preset_idx: int = 0) -> void:
 	_barques = null
+	_passages = null
 	iles.clear()
+	massifs = false
 	width = w
 	height = h
 	tile_w = GameDB.tile_w
@@ -92,7 +105,9 @@ func _terrain(i: int) -> int:
 
 
 ## Generer_Monde
-func generate_procedural(preset_idx: int = 0) -> void:
+## en_massifs: no mountains yet, Massifs raises them once the castles are placed
+func generate_procedural(preset_idx: int = 0, en_massifs: bool = false) -> void:
+	part_montagnes = 0
 	world_preset_idx = clampi(preset_idx, 0, maxi(0, GameDB.world_presets.size() - 1))
 	var n: int = (width + 1) * (height + 1) + 1
 	terrain_type.resize(n)
@@ -105,7 +120,7 @@ func generate_procedural(preset_idx: int = 0) -> void:
 	var preset: Dictionary = GameDB.world_presets[world_preset_idx]
 	var surfaces: Array = preset.get("surfaces", [])
 	if BIOMES_COHERENTS and not _surfaces_hors_biomes(surfaces):
-		_generer_biomes(preset)
+		_generer_biomes(preset, en_massifs)
 		return
 	var nt: int = GameDB.terrains.size() - 1  # NombreTypesTerrains
 	var relief: float = 1.0 - float(preset.get("relief", 0.0))
@@ -193,7 +208,7 @@ static func _surfaces_hors_biomes(surfaces: Array) -> bool:
 ## The preset's biomes in the proportions of its Surfaces, laid out by
 ## elevation, moisture and climate (replaces Generer_Monde's random growth,
 ## whose amounts depended on luck: 0.2 to 4 % of mountains on the same preset)
-func _generer_biomes(preset: Dictionary) -> void:
+func _generer_biomes(preset: Dictionary, en_massifs: bool = false) -> void:
 	var surfaces: Array = preset.get("surfaces", [])
 	var somme: int = 0
 	for t in ORDRE_BIOMES:
@@ -211,6 +226,9 @@ func _generer_biomes(preset: Dictionary) -> void:
 			compte[T_EAU] = int(float(n) * PART_EAU_MIN)
 		if int(compte.get(T_MONTAGNE, 0)) > 0 and not compte.has(T_NEIGE):
 			compte[T_NEIGE] = int(float(compte[T_MONTAGNE]) * NEIGE_PAR_MONTAGNE)
+	if en_massifs:
+		part_montagnes = int(compte.get(T_MONTAGNE, 0))
+		compte.erase(T_MONTAGNE)
 	_placer_biomes(compte)
 	reformer_terrain()
 	Chargement.etape(0.8)
@@ -526,7 +544,7 @@ func _routes_contournant(castles: Array, road_t: int) -> void:
 	var g := AStarGrid2D.new()
 	g.region = Rect2i(0, 0, width, height)
 	g.cell_size = Vector2.ONE
-	g.diagonal_mode = AStarGrid2D.DIAGONAL_MODE_ALWAYS
+	g.diagonal_mode = AStarGrid2D.DIAGONAL_MODE_ONLY_IF_NO_OBSTACLES if massifs else AStarGrid2D.DIAGONAL_MODE_ALWAYS
 	g.default_compute_heuristic = AStarGrid2D.HEURISTIC_OCTILE
 	g.default_estimate_heuristic = AStarGrid2D.HEURISTIC_OCTILE
 	g.update()
@@ -537,6 +555,8 @@ func _routes_contournant(castles: Array, road_t: int) -> void:
 			var t: int = terrain_type[i]
 			var cout: float = COUT_ROUTE_EXISTANTE if t == road_t else float(COUT_ROUTE.get(t, COUT_ROUTE_AUTRE))
 			g.set_point_weight_scale(Vector2i(x, y), cout + ondul[i] * ONDULATION_ROUTE)
+			if massifs and t == T_MONTAGNE:
+				g.set_point_solid(Vector2i(x, y))
 	for i in range(castles.size()):
 		var c1 = castles[i]
 		var c2 = castles[(i + 1) % castles.size()]
@@ -547,7 +567,7 @@ func _routes_contournant(castles: Array, road_t: int) -> void:
 		for p in g.get_id_path(a, b):
 			for d in [Vector2i.ZERO, Vector2i(1, 0), Vector2i(0, 1), Vector2i(1, 1)]:
 				var q: Vector2i = p + d
-				if q.x < width and q.y < height:
+				if q.x < width and q.y < height and not g.is_point_solid(q):
 					_set_cat(q.y * width + q.x, road_t)
 					g.set_point_weight_scale(q, COUT_ROUTE_EXISTANTE)
 
@@ -648,7 +668,21 @@ func barques() -> Barques:
 
 func oublier_eaux() -> void:
 	_barques = null
+	_passages = null
+	sommets = PackedByteArray()
 	_forets = PackedByteArray()
+
+
+## null in the worlds whose mountains only slow (campaigns, older saves)
+func passages() -> Passages:
+	if _passages == null and massifs:
+		_passages = Passages.creer(self)
+	return _passages
+
+
+## A range between these two points: the way round may be long
+func separes(ax: float, ay: float, bx: float, by: float) -> bool:
+	return massifs and not passages().libre(Vector2(ax + 8.0, ay + 24.0), Vector2(bx + 8.0, by + 24.0))
 
 
 ## Foret.creer
@@ -922,12 +956,14 @@ func to_dict() -> Dictionary:
 		"terrain_type": Array(terrain_type),
 		"terrain_appearance": Array(terrain_appearance),
 		"iles": iles.duplicate(true),
+		"massifs": massifs,
 	}
 
 
 func from_dict(d: Dictionary) -> void:
 	oublier_eaux()
 	init_size(int(d.get("width", 100)), int(d.get("height", 75)), int(d.get("preset", 0)))
+	massifs = bool(d.get("massifs", false))
 	for ile in d.get("iles", []):
 		iles.append({"x": int(ile["x"]), "y": int(ile["y"]), "r": int(ile["r"]), "repaire": bool(ile["repaire"])})
 	var tt = d.get("terrain_type", [])

@@ -104,7 +104,8 @@ static func est(S: GameSimulation, p: VendettaCharacter) -> bool:
 static func nombre(W: WorldMap) -> int:
 	var cases: int = W.width * W.height
 	@warning_ignore("integer_division")
-	return 0 if cases < CASES_MIN else clampi((mini(cases, GRANDE_CARTE) + maxi(0, cases - GRANDE_CARTE) / 2) / CASES_PAR_HARDE, 2, HARDES_MAX)
+	var n: int = 0 if cases < CASES_MIN else clampi((mini(cases, GRANDE_CARTE) + maxi(0, cases - GRANDE_CARTE) / 2) / CASES_PAR_HARDE, 2, HARDES_MAX)
+	return mini(n + n / 5, HARDES_MAX) if W.massifs else n   # the valleys feed a few more
 
 
 ## Every 10 ticks, in the worlds with events
@@ -209,8 +210,12 @@ static func _place(S: GameSimulation, espece: int) -> Vector2:
 	var mieux := Vector2(-1, -1)
 	var ecart_mieux: float = -1.0
 	var bois: bool = Foret.existent(W)
+	var P: Passages = W.passages()
 	for e in range(120):
 		var v := Vector2(80.0 + VB.rnd() * (W.width * W.tile_w - 160.0), 80.0 + VB.rnd() * (W.height * W.tile_h - 160.0))
+		if P != null and e < 60 and espece != LAPIN and (e + espece) % 2 == 0 and not P.lieux.is_empty():   # many by the lakes of the mountains
+			var b: int = P.lieux[mini(int(VB.rnd() * P.lieux.size()), P.lieux.size() - 1)]
+			v = P.milieu(Vector2i(b % P.w, b / P.w)).clamp(Vector2(80, 80), Vector2(W.width * W.tile_w - 80.0, W.height * W.tile_h - 80.0))
 		var t: int = W.terrain_type[floori(v.y / W.tile_h) * W.width + floori(v.x / W.tile_w)]
 		if not (t == WorldMap.T_PLAINE or t == WorldMap.T_HERBES or (t == WorldMap.T_NEIGE and espece == LOUP)):
 			continue

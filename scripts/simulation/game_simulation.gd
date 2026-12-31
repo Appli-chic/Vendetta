@@ -1245,6 +1245,7 @@ func deplacer_persos() -> void:
 	world.preparer_vitesses()
 	type_pecherie = int(GameDB.building_id_map.get(Peche.PECHERIE, -2))
 	var n: int = characters.size()
+	var roches: Passages = world.passages()
 	var murs: Array = Grimoire.murs(self) if not sorts.is_empty() else []
 	for i in range(n):
 		var p: VendettaCharacter = characters[i]
@@ -1268,6 +1269,8 @@ func deplacer_persos() -> void:
 		p.deplacement2(pc, mh, ch)
 		if not murs.is_empty():
 			Grimoire.buter(p, de, murs)
+		if roches != null and (duree_partie + i) % 10 == 0:
+			roches.deloger(p)
 		if not p.moving:
 			p.travailler(_at(resources, p.target_resource_id), mh, ch, _at(fiefs, p.fief_id))
 		if no_commentaire >= 0:
@@ -1910,8 +1913,9 @@ func setup_custom_world(cfg: Node) -> void:
 		Repaires.creer(self, int(_cfg(cfg, "repaires", 0)))
 		ecarter_ressources()
 	else:
-		world.generate_procedural(int(_cfg(cfg, "world_preset_idx", 0)))
+		world.generate_procedural(int(_cfg(cfg, "world_preset_idx", 0)), true)
 		placer_chateaux()
+		Massifs.creer(world, castles, world.part_montagnes)
 		world.degager_chateaux(castles)
 		Chargement.etape(0.82)
 		world.build_roads_between_castles(castles, decors)

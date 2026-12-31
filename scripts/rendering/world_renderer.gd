@@ -653,11 +653,13 @@ func _suivre_neige() -> void:
 	var pluie: float = Saisons.pluie(sim) if _effets and Saisons.saison(sim) != Saisons.HIVER else 0.0
 	TerrainMZ.materiau().set_shader_parameter("pluie", pluie)
 	TerrainMZ.materiau().set_shader_parameter("nuit", Nuit.obscurite(sim))
+	MassifsRendu.materiau().set_shader_parameter("nuit", Nuit.obscurite(sim))
 	var n: float = snappedf(Saisons.neige(sim), 0.005)
 	if n != _neige:
 		_neige = n
 		TerrainMZ.materiau().set_shader_parameter("neige", n)
 		TerrainMZ.materiau_plantes().set_shader_parameter("neige", n)
+		MassifsRendu.materiau().set_shader_parameter("neige", n)
 		ForetRendu.materiau().set_shader_parameter("neige", maxf(0.0, n))
 
 
