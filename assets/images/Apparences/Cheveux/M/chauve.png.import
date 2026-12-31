@@ -2,16 +2,6 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://dc3xroc3h142s"
-path="res://.godot/imported/chauve.png-b785b189265189395cd00c3d878d3a83.ctex"
-metadata={
-"vram_texture": false
-}
-
-[deps]
-
-source_file="res://assets/images/Apparences/Cheveux/M/chauve.png"
-dest_files=["res://.godot/imported/chauve.png-b785b189265189395cd00c3d878d3a83.ctex"]
 
 [params]
 

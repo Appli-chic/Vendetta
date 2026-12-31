@@ -2,16 +2,6 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://btu8elks2xxyk"
-path="res://.godot/imported/rase.png-1bbf6c0f52d6ecdf69b85aa3c38b40c0.ctex"
-metadata={
-"vram_texture": false
-}
-
-[deps]
-
-source_file="res://assets/images/Apparences/Cheveux/M/rase.png"
-dest_files=["res://.godot/imported/rase.png-1bbf6c0f52d6ecdf69b85aa3c38b40c0.ctex"]
 
 [params]
 

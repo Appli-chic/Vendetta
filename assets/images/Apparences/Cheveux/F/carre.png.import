@@ -2,16 +2,6 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://cl8x1wk73doj2"
-path="res://.godot/imported/carre.png-4186307d95fdb69413ffc4f430a0489e.ctex"
-metadata={
-"vram_texture": false
-}
-
-[deps]
-
-source_file="res://assets/images/Apparences/Cheveux/F/carre.png"
-dest_files=["res://.godot/imported/carre.png-4186307d95fdb69413ffc4f430a0489e.ctex"]
 
 [params]
 

@@ -2,16 +2,6 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://xo50ir1tltnd"
-path="res://.godot/imported/chignon.png-b38012397190a67cf99cac8b5e6b02e5.ctex"
-metadata={
-"vram_texture": false
-}
-
-[deps]
-
-source_file="res://assets/images/Apparences/Cheveux/Fees/chignon.png"
-dest_files=["res://.godot/imported/chignon.png-b38012397190a67cf99cac8b5e6b02e5.ctex"]
 
 [params]
 

@@ -2,16 +2,6 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://bwn6ggp62i3qb"
-path="res://.godot/imported/bol.png-a8fdb7b03d88e47167e773c03110f80c.ctex"
-metadata={
-"vram_texture": false
-}
-
-[deps]
-
-source_file="res://assets/images/Apparences/Cheveux/M/bol.png"
-dest_files=["res://.godot/imported/bol.png-a8fdb7b03d88e47167e773c03110f80c.ctex"]
 
 [params]
 

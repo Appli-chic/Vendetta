@@ -2,16 +2,6 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://hlnoxng8g4cr"
-path="res://.godot/imported/macarons.png-1b13e97eefbac4de07aedf7a1c8a4a99.ctex"
-metadata={
-"vram_texture": false
-}
-
-[deps]
-
-source_file="res://assets/images/Apparences/Cheveux/F/macarons.png"
-dest_files=["res://.godot/imported/macarons.png-1b13e97eefbac4de07aedf7a1c8a4a99.ctex"]
 
 [params]
 

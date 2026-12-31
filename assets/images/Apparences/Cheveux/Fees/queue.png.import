@@ -2,16 +2,6 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://dgny47di3q855"
-path="res://.godot/imported/queue.png-0dc772edb6c963c5b2aa3e8a90ebf899.ctex"
-metadata={
-"vram_texture": false
-}
-
-[deps]
-
-source_file="res://assets/images/Apparences/Cheveux/Fees/queue.png"
-dest_files=["res://.godot/imported/queue.png-0dc772edb6c963c5b2aa3e8a90ebf899.ctex"]
 
 [params]
 

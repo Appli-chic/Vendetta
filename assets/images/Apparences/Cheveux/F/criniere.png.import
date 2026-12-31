@@ -2,16 +2,6 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://b1bkrrp6hofki"
-path="res://.godot/imported/criniere.png-ec03d23f39d435f90316d50de809dd05.ctex"
-metadata={
-"vram_texture": false
-}
-
-[deps]
-
-source_file="res://assets/images/Apparences/Cheveux/F/criniere.png"
-dest_files=["res://.godot/imported/criniere.png-ec03d23f39d435f90316d50de809dd05.ctex"]
 
 [params]
 

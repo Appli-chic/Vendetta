@@ -2,16 +2,6 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://cu7cpq7r33vwr"
-path="res://.godot/imported/catogan.png-882276699c930180333735a8bb815999.ctex"
-metadata={
-"vram_texture": false
-}
-
-[deps]
-
-source_file="res://assets/images/Apparences/Cheveux/M/catogan.png"
-dest_files=["res://.godot/imported/catogan.png-882276699c930180333735a8bb815999.ctex"]
 
 [params]
 

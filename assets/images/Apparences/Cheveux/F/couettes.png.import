@@ -2,16 +2,6 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://dlepe50tcufxe"
-path="res://.godot/imported/couettes.png-1b66a9253775135ac8558c0d52363936.ctex"
-metadata={
-"vram_texture": false
-}
-
-[deps]
-
-source_file="res://assets/images/Apparences/Cheveux/F/couettes.png"
-dest_files=["res://.godot/imported/couettes.png-1b66a9253775135ac8558c0d52363936.ctex"]
 
 [params]
 

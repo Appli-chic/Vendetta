@@ -2,16 +2,6 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://g05h2v0bd5ob"
-path="res://.godot/imported/longue.png-1174a0a1ff9837be76220edefeec1ffd.ctex"
-metadata={
-"vram_texture": false
-}
-
-[deps]
-
-source_file="res://assets/images/Apparences/Cheveux/Fees/longue.png"
-dest_files=["res://.godot/imported/longue.png-1174a0a1ff9837be76220edefeec1ffd.ctex"]
 
 [params]
 

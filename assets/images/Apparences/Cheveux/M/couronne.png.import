@@ -2,16 +2,6 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://b1bicdkultq7d"
-path="res://.godot/imported/couronne.png-c45f83caa2041ce62aa9d244dbd692d0.ctex"
-metadata={
-"vram_texture": false
-}
-
-[deps]
-
-source_file="res://assets/images/Apparences/Cheveux/M/couronne.png"
-dest_files=["res://.godot/imported/couronne.png-c45f83caa2041ce62aa9d244dbd692d0.ctex"]
 
 [params]
 

@@ -2,16 +2,6 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://eyq7r8df534j"
-path="res://.godot/imported/viking.png-61868dfe98ab88f147de2b875e93967a.ctex"
-metadata={
-"vram_texture": false
-}
-
-[deps]
-
-source_file="res://assets/images/Apparences/Cheveux/M/viking.png"
-dest_files=["res://.godot/imported/viking.png-61868dfe98ab88f147de2b875e93967a.ctex"]
 
 [params]
 

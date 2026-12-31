@@ -2,16 +2,6 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://cfy6xv6n2kgu7"
-path="res://.godot/imported/tressee.png-151ffd238ca9e9f5038eb411c9b79bde.ctex"
-metadata={
-"vram_texture": false
-}
-
-[deps]
-
-source_file="res://assets/images/Apparences/Cheveux/F/tressee.png"
-dest_files=["res://.godot/imported/tressee.png-151ffd238ca9e9f5038eb411c9b79bde.ctex"]
 
 [params]
 

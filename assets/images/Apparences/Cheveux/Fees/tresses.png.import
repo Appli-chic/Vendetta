@@ -2,16 +2,6 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://dd8crcg6m4e2y"
-path="res://.godot/imported/tresses.png-65cdd08d466e294167b4509c7f59e93c.ctex"
-metadata={
-"vram_texture": false
-}
-
-[deps]
-
-source_file="res://assets/images/Apparences/Cheveux/Fees/tresses.png"
-dest_files=["res://.godot/imported/tresses.png-65cdd08d466e294167b4509c7f59e93c.ctex"]
 
 [params]
 

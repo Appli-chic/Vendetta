@@ -2,16 +2,6 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://br7jrlnp2jlvt"
-path="res://.godot/imported/crete.png-3bbe7ea68799cb373dfa77d734b4e8ab.ctex"
-metadata={
-"vram_texture": false
-}
-
-[deps]
-
-source_file="res://assets/images/Apparences/Cheveux/M/crete.png"
-dest_files=["res://.godot/imported/crete.png-3bbe7ea68799cb373dfa77d734b4e8ab.ctex"]
 
 [params]
 
