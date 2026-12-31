@@ -4496,11 +4496,11 @@ func _test_gameplay_fixes() -> void:
 		var rtex: Texture2D = comp.get_resource_icon(ri)
 		_assert(rtex != null and rtex.get_width() == 64 and rtex.get_height() == 64, "Resource %d icon resolved as 64x64" % ri)
 		_assert(rtex is CanvasTexture and (rtex as CanvasTexture).texture_filter == CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS, "Resource %d icon uses linear-mipmap filtering" % ri)
-	var gtex: Texture2D = comp.get_tex("Ressources/Or")
+	var gtex: Texture2D = comp.get_tex("Ressources/Pieces d or")
 	_assert(gtex != null and gtex.get_width() == 64 and gtex.get_height() == 64, "Gold icon resolved as 64x64")
 	_assert(gtex is CanvasTexture and (gtex as CanvasTexture).texture_filter == CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS, "Gold icon uses linear-mipmap filtering")
 	var map_rtex: Texture2D = comp.get_tex("Decors/Ressources")
-	_assert(map_rtex != null and map_rtex.get_width() == 8 * WorldRenderer.RES_PX and map_rtex.get_height() == WorldRenderer.RES_PX, "Map deposits: 8 drawings of 96x96")
+	_assert(map_rtex != null and Vector2i(map_rtex.get_size()) == WorldRenderer.RES_TAILLE * AppearanceComposer.FINESSE * Vector2i(8 * WorldRenderer.RES_VARIANTES, WorldRenderer.RES_RANGS), "Map deposits: three drawings of each kind, with their snow and their feet")
 	_assert(map_rtex is CanvasTexture and (map_rtex as CanvasTexture).texture_filter == CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS, "Map deposits are smoothed when scaled")
 	# All 23 redesigned medieval-fantasy HUD icons resolve as 64x64 linear-mipmap CanvasTextures
 	var hud_ui_icons: Array[String] = []

@@ -67,11 +67,22 @@ var _delta: float = 0.0
 const DUREE_EMBARQUER: float = 0.4     # s
 var _vie_eau: VieEau                  # animals, jetties and boats, null without the MZ terrain
 var _poissons_tex: Texture2D           # a school of fish, POISSONS_ETAPES frames in a row
-const POISSONS_ETAPES: int = 32       # of 64 px, drawn over 32 world px
+const POISSONS_ETAPES: int = 32
+const POISSONS_PX: float = 96.0       # one frame, drawn over 32 world px
 const TORNADE_ETAPES: int = 8
 const TEINTE_GARDIEN := Color(1.15, 0.8, 1.45)
 const TEINTE_GIVRE := Color(0.55, 0.85, 1.45)
-const RES_PX: int = 96   # one deposit in Decors/Ressources, drawn 32 units wide: as fine as the 48 px tiles
+# Decors/Ressources: RES_VARIANTES drawings of each kind side by side, RES_TAILLE
+# world pixels each (sheet enlarged by FINESSE), standing on the bottom middle of
+# the 32x32 deposit. Rows: the deposit, its copy under the snow, then what covers
+# its foot on grass, earth, sand and snow
+const RES_TAILLE := Vector2i(40, 48)
+const RES_SOL: int = 45               # the ground's row in a drawing
+const RES_VARIANTES: int = 3
+const RES_RANGS: int = 6
+const PIED_HERBE: int = 2
+const PIED_NEIGE: int = 5
+const PIEDS := {WorldMap.T_TERRE: 3, WorldMap.T_MONTAGNE: 3, WorldMap.T_DESERT: 4, WorldMap.T_NEIGE: PIED_NEIGE}   # anything else is grass
 const POISSONS_MS: int = 110
 var _treasures_tex: Texture2D
 
@@ -446,8 +457,6 @@ func preparer_couches_terrain(world: WorldMap, peuples_neige: Array = []) -> voi
 		_terrain_mz_essaye = true
 		_terrain_mz = TerrainMZ.creer()
 	BatimentsMZ.preparer(not peuples_neige.is_empty())
-	if not peuples_neige.is_empty() and _res_tex != null:
-		NeigeBatiments.feuille(_res_tex, RES_PX, RES_PX, 1.0, RES_PX / 32)
 	for i in peuples_neige:   # the castles under the snow (`peuples_neige`: empty in a world without seasons)
 		NeigeBatiments.feuille(composer.get_castle_tex(i), int(GameDB.peoples[i].get("castle_w", 128)), int(GameDB.peoples[i].get("castle_h", 128)))
 	Chargement.etape(0.9)
@@ -804,6 +813,36 @@ func _batiments_a_dessiner(view_rect: Rect2) -> Array[VendettaBuilding]:
 	return liste
 
 
+static func _cadre_gisement(rn: ResourceNode) -> Rect2:
+	return Rect2(Vector2(rn.x + (rn.width - RES_TAILLE.x) / 2, rn.y + rn.height - RES_SOL), RES_TAILLE)
+
+
+## One deposit and what covers its foot, as the ground around it: grass turns to
+## snow with the season
+func _dessiner_gisement(rn: ResourceNode) -> void:
+	var cadre: Rect2 = _cadre_gisement(rn)
+	var col: int = rn.appearance * RES_VARIANTES + (rn.x * 7 + rn.y * 13) / 16 % RES_VARIANTES   # from its place: the same for every player
+	var pied: int = PIEDS.get(sim.world.terrain_at_px(rn.x + rn.width * 0.5, rn.y + rn.height - 2.0), PIED_HERBE)
+	var neige: float = 1.0 if pied == PIED_NEIGE else maxf(0.0, _neige)
+	_rang_gisement(cadre, col, 0)
+	if neige > 0.0:
+		_rang_gisement(cadre, col, 1, neige)
+	if pied != PIED_HERBE:
+		_rang_gisement(cadre, col, pied)
+		if pied != PIED_NEIGE and neige > 0.0:   # a dusting on earth and sand
+			_rang_gisement(cadre, col, PIED_NEIGE, neige * 0.45)
+		return
+	if neige < 1.0:
+		_rang_gisement(cadre, col, PIED_HERBE)
+	if neige > 0.0:
+		_rang_gisement(cadre, col, PIED_NEIGE, neige)
+
+
+func _rang_gisement(cadre: Rect2, col: int, rang: int, force: float = 1.0) -> void:
+	var t := Vector2(RES_TAILLE * AppearanceComposer.FINESSE)
+	draw_texture_rect_region(_res_tex, cadre, Rect2(Vector2(col, rang) * t, t), Color(1.0, 1.0, 1.0, force))
+
+
 ## Characters and projectiles to draw, back to front, each with the position
 ## it is drawn at ({"obj", "pos"}). Afficher_Persos draws them after every
 ## building, decor and treasure, so a unit is never hidden by a house; among
@@ -901,21 +940,19 @@ func _draw() -> void:
 					var app: int = sim.world.terrain_appearance[idx]
 					draw_texture_rect_region(_plaine_tex, Rect2(float(tx * tw), float(ty * th), float(tw), float(th)), Rect2(float(app * tw), float(w_row * th), float(tw), float(th)))
 
-	# 3. Resource nodes (Afficher_Ressources)
+	# 3. Resource nodes (Afficher_Ressources). The shoals now, the others among
+	# the buildings: a tree in front of a house must not lose its top
+	var gisements: Array[ResourceNode] = []
 	if _res_tex != null:
 		for rn in sim.resources:
-			if rn.qty <= 0.0:
+			if rn.qty <= 0.0 or not view_rect.intersects(_cadre_gisement(rn)):
 				continue
-			if not view_rect.intersects(Rect2(float(rn.x), float(rn.y), 32.0, 32.0)):
-				continue
-			if rn.appearance == Peche.BANC:
-				if _poissons_tex != null:
-					var ep: int = (Time.get_ticks_msec() / POISSONS_MS + rn.id * 5) % POISSONS_ETAPES
-					draw_texture_rect_region(_poissons_tex, Rect2(float(rn.x), float(rn.y), 32.0, 32.0), Rect2(ep * 64.0, 0.0, 64.0, 64.0))
-				continue
-			draw_texture_rect_region(_res_tex, Rect2(float(rn.x), float(rn.y), 32.0, 32.0), Rect2(float(rn.appearance * RES_PX), 0.0, RES_PX, RES_PX))
-			if _neige > 0.0:   # snow on the trees, the bushes and the rocks
-				draw_texture_rect_region(NeigeBatiments.feuille(_res_tex, RES_PX, RES_PX, 1.0, RES_PX / 32), Rect2(float(rn.x), float(rn.y), 32.0, 32.0), Rect2(float(rn.appearance * RES_PX), 0.0, RES_PX, RES_PX), Color(1.0, 1.0, 1.0, _neige))
+			if rn.appearance != Peche.BANC:
+				gisements.append(rn)
+			elif _poissons_tex != null:
+				var ep: int = (Time.get_ticks_msec() / POISSONS_MS + rn.x + rn.y * 3) % POISSONS_ETAPES
+				draw_texture_rect_region(_poissons_tex, Rect2(float(rn.x), float(rn.y), 32.0, 32.0), Rect2(ep * POISSONS_PX, 0.0, POISSONS_PX, POISSONS_PX))
+		gisements.sort_custom(func(a: ResourceNode, b: ResourceNode) -> bool: return a.y < b.y or a.y == b.y and a.id < b.id)
 
 	if _vie_eau != null:
 		_vie_eau.dessiner_pontons(self, sim, view_rect, _temps, maxf(0.0, _neige))
@@ -928,11 +965,18 @@ func _draw() -> void:
 	# layers in a fixed order with no depth sort between them: resources,
 	# buildings, decors, treasures, then every character on top.
 	MarcheRendu.dessiner(self, sim, view_rect, _neige)
+	var ig: int = 0
 	for b in _batiments_a_dessiner(view_rect):
+		while ig < gisements.size() and gisements[ig].y + gisements[ig].height <= b.y + b.height:
+			_dessiner_gisement(gisements[ig])
+			ig += 1
 		if b.is_castle:
 			_draw_castle(b, font)
 		else:
 			_draw_house(b, font)
+	while ig < gisements.size():
+		_dessiner_gisement(gisements[ig])
+		ig += 1
 
 	# 5. Decors (Afficher_Decors, after the buildings)
 	for dec in sim.decors:

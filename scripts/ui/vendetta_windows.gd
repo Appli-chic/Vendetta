@@ -402,7 +402,7 @@ func init_assets(p_composer: AppearanceComposer) -> void:
 	_tex_confirm = composer.get_tex("Fenetres/Fenêtre-Confirmation")
 	_tex_action = composer.get_tex("Boutons/Action")
 	_tex_menu = composer.get_tex("Boutons/Menu")
-	_tex_gold = composer.get_tex("Ressources/Or")
+	_tex_gold = composer.get_tex("Ressources/Pieces d or")   # money: coins, not the ore
 	_tex_demolir = composer.get_demolish_icon()
 
 

@@ -164,7 +164,7 @@ func _load_assets() -> void:
 	_tex_demolir = composer.get_demolish_icon()
 	_tex_vic_fr = composer.get_tex("Fenetres/VictoireDefaiteFR")
 	_tex_vic_en = composer.get_tex("Fenetres/VictoireDefaiteEN")
-	_tex_gold = composer.get_tex("Ressources/Or")
+	_tex_gold = composer.get_tex("Ressources/Pieces d or")   # money: coins, not the ore
 	_tex_action = composer.get_tex("Boutons/Action")
 
 	_build_hw_cursors(SaveManager.ui_scale())

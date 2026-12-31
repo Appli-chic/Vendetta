@@ -18,7 +18,7 @@ const Q: int = 24
 const FEUILLES: Array[String] = ["Outside_A2", "Outside_A3", "Outside_A4", "Outside_B", "Outside_C", "Nature",
 	"Inside_A2", "Inside_B", "Inside_C", "IconSet"]
 const BELIER: String = "res://assets/images/Persos/Monstres/Beliers/Belier.png"   # the game's own ram (MZ has no sheep)
-const VACHE: String = "res://assets/images/Persos/Monstres/Vaches/Vache.png"      # and cow
+const VACHE: String = "res://assets/images/Decors/Vaches.png"   # our small cows: pied (side, front), russet (side, front)
 const CHEVAL: String = "res://assets/images/Persos/Monstres/Chevaux/Cheval.png"   # and horse
 
 # A3 blocks (96x96: a 2x2-tile piece cut in 24 px quarters, edges outside)
@@ -107,9 +107,10 @@ const CHIEN_GAUCHE := Rect2i(480, 48, 48, 48)
 const MOUTON_GAUCHE: int = 1
 const MOUTON_FACE: int = 2
 const MOUTON_DROITE: int = 3
-# Vache (the game's, same layout)
-const VACHE_GAUCHE: int = 1
-const VACHE_FACE: int = 2
+# Vaches: one row
+const VACHES: int = 4
+const VACHE_PROFIL: int = 0
+const VACHE_ROUSSE_FACE: int = 3
 
 # Objects: [sheet, region]. Inside_B (IB) / Inside_C (IC) furniture and
 # trade goods, Outside_C (C) palace pieces, Nature (N) animals.
@@ -1149,7 +1150,7 @@ static func _poser(c: Image, item: Variant, defaut: Callable) -> void:
 
 ## Livestock farm, 4x4 tiles: a log barn on the right (straw, hay and
 ## trough first), the pen on the left whose fence goes up post by post,
-## its cows when in stock (the game's sprite, whole pixels: MZ has none)
+## its cows when in stock (our own sprites, whole pixels: MZ has none)
 static func _elevage(e: int, n: int) -> Image:
 	var c := Image.create(4 * T, 4 * T, false, Image.FORMAT_RGBA8)
 	var fini: int = n - 2
@@ -1163,12 +1164,16 @@ static func _elevage(e: int, n: int) -> Image:
 		_tuile(c, SEAU_EAU, Vector2i(14, 64))
 	if e >= fini:
 		_tuile(c, PORTE_BOIS, Vector2i(5 * Q + 12, 4 * T - 50))
-		# one drinking at the trough as soon as it is finished, a second
-		# facing out when there are some to sell
-		_bete(c, VACHE_GAUCHE, Vector2i(30, 44), "Vache")
-		if e > fini:
-			_bete(c, VACHE_FACE, Vector2i(60, 84), "Vache")
 	_enclos(c, Vector2i(0, T), Vector2i(3, 3), _parmi(t, 0.0, 1.0, 8))
+	if e >= fini:
+		# one at the trough as soon as it is finished, a second facing out when
+		# there are some to sell: in front of the far rails, behind the near ones
+		_vache(c, VACHE_PROFIL, Vector2i(76, 130))
+		if e > fini:
+			_vache(c, VACHE_ROUSSE_FACE, Vector2i(92, 166))
+		var cl := Image.create(3 * T, 4 * T, false, Image.FORMAT_RGBA8)
+		_enclos(cl, Vector2i(0, T), Vector2i(3, 3), 8)
+		c.blend_rect(cl, Rect2i(0, 3 * T - 6, 3 * T, T + 6), Vector2i(0, 3 * T - 6))
 	return c
 
 
@@ -1498,6 +1503,13 @@ static func _bete(c: Image, rang: int, pos: Vector2i, feuille: String) -> void:
 	var m: Image = f.get_region(Rect2i(t.x, rang * t.y, t.x, t.y))
 	m.resize(roundi(t.x * 1.3 / AppearanceComposer.FINESSE), roundi(t.y * 1.3 / AppearanceComposer.FINESSE), Image.INTERPOLATE_BILINEAR)
 	c.blend_rect(m, Rect2i(Vector2i.ZERO, m.get_size()), pos + Vector2i(36 - m.get_width() / 2, 92 - m.get_height()))
+
+
+## One cow of the pen, its feet at `pied`: whole pixels, never resized
+static func _vache(c: Image, rang: int, pied: Vector2i) -> void:
+	var f: Image = _feuilles["Vache"]
+	var t := Vector2i(f.get_width() / VACHES, f.get_height())
+	c.blend_rect(f, Rect2i(rang * t.x, 0, t.x, t.y), pied - Vector2i(t.x / 2, t.y))
 
 
 static func _tuile(c: Image, src: Rect2i, pos: Vector2i, teinte: Color = Color.WHITE, feuille: String = "Outside_B", echelle: float = 1.0) -> void:
