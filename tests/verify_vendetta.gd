@@ -40,6 +40,7 @@ func _run_all() -> void:
 	_test_lumieres()
 	_test_forets()
 	_test_massifs()
+	_test_lieux()
 	_test_saisons()
 	_test_mode_auto()
 	_test_peche()
@@ -917,7 +918,7 @@ func _test_mer() -> void:
 		GameConfig.world_preset_idx = 1 + graine % 4
 		sim = GameSimulation.new()
 		sim.setup_custom_world(GameConfig)
-		avec_tresor = sim.world.iles.filter(func(i: Dictionary) -> bool: return not i["repaire"])
+		avec_tresor = sim.world.iles.filter(func(i: Dictionary) -> bool: return Lieux.est_ile(i) and not i["repaire"])
 		avec_repaire = sim.world.iles.filter(func(i: Dictionary) -> bool: return i["repaire"])
 		if not avec_tresor.is_empty() and not avec_repaire.is_empty() and sim.fiefs.any(func(f: Fief) -> bool: return f.repaire and Iles.sur(sim.world, Repaires._centre(sim.castles[f.id]))):
 			break
@@ -925,7 +926,7 @@ func _test_mer() -> void:
 	var W: WorldMap = sim.world
 	var B: Barques = W.barques()
 	_assert(not avec_tresor.is_empty() and not avec_repaire.is_empty(), "Islands of both kinds")
-	for ile: Dictionary in W.iles:
+	for ile: Dictionary in W.iles.filter(Lieux.est_ile):
 		var c: Vector2 = Iles.centre(W, ile)
 		var seche: bool = B.lac_en(c) == 0
 		for k in range(32):
@@ -957,10 +958,10 @@ func _test_mer() -> void:
 	# the guards of the treasures
 	Iles.actualiser(sim)
 	var postes: Array = sim.fiefs.filter(func(f: Fief) -> bool: return f.ile >= 0)
-	_assert(postes.size() == avec_tresor.size() and postes.all(func(f: Fief) -> bool: return Repaires._membres(sim, f).size() >= 2), "Every treasure is guarded")
+	_assert(postes.size() == W.iles.filter(func(i: Dictionary) -> bool: return not i["repaire"]).size() and postes.all(func(f: Fief) -> bool: return Repaires._membres(sim, f).size() >= 2), "Every treasure is guarded")
 	Iles.actualiser(sim)
 	_assert(sim.fiefs.filter(func(f: Fief) -> bool: return f.ile >= 0).size() == postes.size() and sim.castles.size() == sim.fiefs.size() and sim.houses.size() == sim.characters.size(), "Once, and the lists stay aligned")
-	var poste: Fief = postes[0]
+	var poste: Fief = postes.filter(func(f: Fief) -> bool: return Lieux.est_ile(W.iles[f.ile]))[0]
 	var gardes: Array = Repaires._membres(sim, poste)
 	_assert(gardes.all(func(p: VendettaCharacter) -> bool: return p.alive and p.is_visible() and Iles.debarque(sim, poste, p)), "They stand on their island")
 	_assert(Repaires.ignore(sim, sim.characters.filter(func(p: VendettaCharacter) -> bool: return p.fief_id == 0 and p.is_ai)[0], poste.id), "The villagers do not go for them")
@@ -1060,6 +1061,7 @@ func _test_mer() -> void:
 			break
 	heros.set_vie(heros.get_max_vie())
 	heros.arreter()
+	heros.bonus_flying = false   # what the treasure held may give wings
 	Mer.suivre_kraken(sim, kraken)
 	_assert(kraken.action == 300 and kraken.target_char_id == heros.id, "It attacks a swimmer")
 	var vie: float = heros.hp + heros.defense
@@ -2010,6 +2012,54 @@ func _test_faune() -> void:
 
 
 ## What gives light at night (LumieresRendu): on every building, castle and lair
+## The guarded treasures of the dry land: every biome has its own
+func _test_lieux() -> void:
+	print("[lieux] Guarded places in every biome...")
+	var vus: Dictionary = {}
+	for graine in range(10):
+		seed(graine)
+		GameConfig.use_premade_map = false
+		GameConfig.world_width = 300
+		GameConfig.world_height = 300
+		GameConfig.world_preset_idx = graine % 5
+		GameConfig.resource_count = 150
+		GameConfig.repaires = 2
+		GameConfig.fief_configs = []
+		for i in range(2):
+			GameConfig.fief_configs.append({"people_idx": 0, "team_id": i + 1, "citizens": 5, "name": "L%d" % i})
+		var S := GameSimulation.new()
+		S.setup_custom_world(GameConfig)
+		VB.sim = S
+		var W: WorldMap = S.world
+		var genres: Array = W.iles.filter(func(l: Dictionary) -> bool: return not l["repaire"]).map(Lieux.genre)
+		_assert(genres.size() >= 2 and genres.count(Lieux.ILE) <= 2, "World %d: several places, few islands (%s)" % [graine, str(genres)])
+		Iles.actualiser(S)
+		for k in range(W.iles.size()):
+			var l: Dictionary = W.iles[k]
+			vus[Lieux.genre(l)] = int(vus.get(Lieux.genre(l), 0)) + 1
+			if l["repaire"] or Lieux.est_ile(l):
+				continue
+			var c: Vector2 = Iles.centre(W, l)
+			_assert(W.constructible(int(c.x) - 16, int(c.y) - 16, 32, 32) and Iles._tresor(S, c), "%s: a treasure on dry land" % l["genre"])
+			_assert(W.passages() == null or W.passages().pays_de(c) == W.passages().pays_de(Repaires._centre(S.castles[0])), "%s: reached on foot" % l["genre"])
+			_assert(S.treasures.any(func(t: Treasure) -> bool: return t.ile and t.nom() in Lieux.GENRES[l["genre"]]["nom"]), "%s: its treasure has its name" % l["genre"])
+			var gardes: Array = S.fiefs.filter(func(f: Fief) -> bool: return f.ile == k)
+			_assert(gardes.size() == 1 and gardes[0].people_idx in Lieux.GENRES[l["genre"]]["peuples"], "%s: its own guards" % l["genre"])
+			_assert(not LieuxRendu._composer(W, l).is_empty(), "%s: something stands there" % l["genre"])
+			for b in S.castles:
+				_assert(not b.is_visible() or Lieux.autour(W, Repaires._centre(b)) != l, "%s: nobody lives there" % l["genre"])
+			if l["genre"] == Lieux.CLAIRIERE:
+				var arbres: int = 0
+				for a in range(32):
+					arbres += 1 if Foret.en(W, c + Vector2.from_angle(TAU * a / 32.0) * 8.0 * W.tile_w) else 0
+				_assert(arbres >= 14 and arbres < 32 and not Foret.en(W, c), "A clearing: trees round it, and a way in (%d)" % arbres)
+		var W2 := WorldMap.new()
+		W2.from_dict(JSON.parse_string(JSON.stringify(W.to_dict())))
+		_assert(W2.iles == W.iles, "They are saved")
+	print("   ", vus)
+	_assert(vus.size() == Lieux.GENRES.size() + 1, "Every kind is met (%s)" % str(vus))
+
+
 ## The ranges between the kingdoms: closed but by the valleys, walked round
 func _test_massifs() -> void:
 	print("[massifs] Ranges, valleys and falls...")
@@ -2106,6 +2156,18 @@ func _test_massifs() -> void:
 		_assert(faux == 0, "The cliffs stand exactly on what cannot be crossed")
 		for r in m.bassins:
 			_assert(W.terrain_type[r.end.y * W.width + r.position.x] == WorldMap.T_EAU, "A fall ends in the water")
+		_assert(m.lacs.size() == m.bassins.size(), "A lake for each fall")
+		for k in range(m.lacs.size()):   # up the water, from the foot to the lake
+			var vus: Dictionary = {}
+			var file: Array[int] = [(m.bassins[k].end.y - 1) * W.width + m.bassins[k].position.x]
+			while not file.is_empty():
+				var c: int = file.pop_back()
+				if vus.has(c) or not (m.ruisseau.has(c) or m._en_chute(c)):
+					continue
+				vus[c] = true
+				file.append_array([c - 1, c + 1, c - W.width, c + W.width])
+			var milieu: Vector2i = m.lacs[k].get_center()
+			_assert(vus.has(milieu.y * W.width + milieu.x) and m.lacs[k].size.x >= 5, "The fall comes from its lake")
 
 
 func _test_forets() -> void:

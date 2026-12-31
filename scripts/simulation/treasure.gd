@@ -72,7 +72,7 @@ func nom() -> String:
 		if Epiques.est(o):
 			return str(VB.of(o, "name", ""))
 	if ile:
-		return "Island treasure" if GameDB.lang_idx == 1 else "Trésor de l'île"
+		return Lieux.nom_tresor(VB.sim.world, Vector2(x, y))
 	if image_idx >= 0 and image_idx < GameDB.treasure_tiers.size():
 		return str(GameDB.treasure_tiers[image_idx].get("name", ""))
 	return ""

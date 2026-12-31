@@ -3,15 +3,14 @@ extends RefCounted
 ## Islands (not in the VB game), raised in the widest lakes of the generated
 ## worlds: one with a monster lair, the others with a treasure that comes back
 ## long after it was taken, and a few monsters to guard it. A reason to swim, or to build a fishing hut and row.
-## WorldMap.iles keeps them: [{"x", "y": middle, in cells, "r": radius, "repaire"}]
+## WorldMap.iles keeps them: [{"x", "y": middle, in cells, "r": radius, "repaire",
+## "genre"}], with the treasures of the dry land, which are guarded alike (Lieux)
 
 const RAYON_REPAIRE: int = 8           # cells: the camp and a walk round it
 const RAYON_TRESOR: int = 4
 const RAYON_ILOT: int = 3              # on small maps, whose lakes are narrow
 const ANNEAU: int = 4                  # cells of water all around, at least (one less round an islet)
 const ECART: int = 12                  # between two islands
-const CASES_PAR_TRESOR: int = 32768    # of the map, for each treasure island
-const TRESORS_MAX: int = 6
 const ESSAIS: int = 200
 
 const RETOUR_TRESOR: float = 20.0      # minutes between the last theft and a new treasure
@@ -21,15 +20,11 @@ const NIVEAU_GARDES: int = 6           # at most: the lair stays harder
 const PARI_REPAIRE: float = 0.5        # chance that a lair coming back takes the free island
 
 
-static func creer(W: WorldMap, avec_repaire: bool) -> void:
+static func creer(W: WorldMap, avec_repaire: bool, chateaux: Array = []) -> void:
 	var au_large: PackedByteArray = W.barques().au_large
-	@warning_ignore("integer_division")
-	var tresors: int = clampi(W.width * W.height / CASES_PAR_TRESOR, 1, TRESORS_MAX)
 	if avec_repaire:
 		_lever(W, au_large, RAYON_REPAIRE, true)
-	for _i in range(tresors):
-		if not _lever(W, au_large, RAYON_TRESOR, false):
-			_lever(W, au_large, RAYON_ILOT, false)
+	Lieux.creer(W, chateaux, func() -> bool: return _lever(W, au_large, RAYON_TRESOR, false) or _lever(W, au_large, RAYON_ILOT, false))
 	if not W.iles.is_empty():
 		W.reformer_terrain()
 		W.oublier_eaux()
@@ -63,7 +58,7 @@ static func _lever(W: WorldMap, au_large: PackedByteArray, r: int, repaire: bool
 			if d <= bord:
 				var t: int = WorldMap.T_NEIGE if neige else (WorldMap.T_DESERT if d > bord - 1.6 else WorldMap.T_PLAINE)
 				W.terrain_type[(centre.y + y) * W.width + centre.x + x] = t
-	W.iles.append({"x": centre.x, "y": centre.y, "r": r, "repaire": repaire})
+	W.iles.append({"x": centre.x, "y": centre.y, "r": r, "repaire": repaire, "genre": Lieux.ILE})
 	return true
 
 
@@ -185,6 +180,11 @@ static func _poster_gardes(S: GameSimulation) -> void:
 static func _lever_gardes(S: GameSimulation, f: Fief) -> void:
 	var c: Vector2 = centre(S.world, S.world.iles[f.ile])
 	var type: Dictionary = Repaires._choisir_type(minf(0.4, Repaires._eloignement_de(S, c)), [] as Array[int])
+	var lieu: Dictionary = S.world.iles[f.ile]
+	if not Lieux.est_ile(lieu):   # those who live in such places
+		var peuples: Array = Lieux.GENRES[Lieux.genre(lieu)]["peuples"]
+		var peuple: int = peuples[mini(int(VB.rnd() * peuples.size()), peuples.size() - 1)]
+		type = Repaires.TYPES.filter(func(t: Dictionary) -> bool: return t["peuple"] == peuple)[0]
 	f.set_type_peuple(int(type["peuple"]))
 	f.dead_count = 0
 	f.repaire_niveau = clampi(Repaires.niveau_vise(EvenementsMonde.minutes(S), 0.0), 1, NIVEAU_GARDES)

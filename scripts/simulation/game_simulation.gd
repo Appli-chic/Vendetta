@@ -1920,7 +1920,7 @@ func setup_custom_world(cfg: Node) -> void:
 		Chargement.etape(0.82)
 		world.build_roads_between_castles(castles, decors)
 		world.oublier_eaux()
-		Iles.creer(world, int(_cfg(cfg, "repaires", 0)) > 0)
+		Iles.creer(world, int(_cfg(cfg, "repaires", 0)) > 0, castles)
 		Chargement.etape(0.85)
 		Repaires.creer(self, int(_cfg(cfg, "repaires", 0)))
 		placer_ressources()

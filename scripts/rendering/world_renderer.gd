@@ -308,6 +308,11 @@ func bind_simulation(p_sim: GameSimulation) -> void:
 		for b in _foret.bandes:
 			_couches_terrain.append(b)
 			add_child(b)
+	if _terrain_mz != null:
+		for n in LieuxRendu.creer(sim.world):
+			n.show_behind_parent = true
+			_couches_terrain.append(n)
+			add_child(n)
 	_vie_eau = VieEau.creer(sim.world) if _terrain_mz != null and sim != null else null
 	if camera != null and sim != null and sim.world.pixel_w > 0 and sim.world.pixel_h > 0:
 		camera.limit_left = 0

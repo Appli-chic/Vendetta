@@ -423,7 +423,7 @@ static func _approche(S: GameSimulation, centre: Vector2) -> Vector2i:
 	for e in range(400):
 		var serre: bool = e >= 200   # a crowded or broken country: closer to people, on less ground
 		var v: Vector2 = centre + Vector2.from_angle(VB.rnd() * TAU) * lerpf(DISTANCE_MIN, DISTANCE_MAX, VB.rnd())
-		if not _libre(S, v, 64 if serre else 160):
+		if not _libre(S, v, 64 if serre else 160, not serre):
 			continue
 		if S.characters.any(func(p: VendettaCharacter) -> bool:
 				return p.alive and not p.is_projectile and v.distance_to(Vector2(p.x, p.y)) < (DISTANCE_HEROS if p.joueur > 0 else (DISTANCE_GENS * 0.5 if serre else DISTANCE_GENS))):
@@ -433,10 +433,11 @@ static func _approche(S: GameSimulation, centre: Vector2) -> Vector2i:
 
 
 ## A square of side 2 x `rayon` that is inside the map and can be walked
-static func _libre(S: GameSimulation, v: Vector2, rayon: int) -> bool:
+## hors_lieux: and away from the guarded places (Lieux)
+static func _libre(S: GameSimulation, v: Vector2, rayon: int, hors_lieux: bool = true) -> bool:
 	var W: WorldMap = S.world
 	return v.x > rayon and v.y > rayon and v.x < W.width * W.tile_w - rayon and v.y < W.height * W.tile_h - rayon \
-		and W.constructible(int(v.x) - rayon, int(v.y) - rayon, rayon * 2, rayon * 2)
+		and W.constructible(int(v.x) - rayon, int(v.y) - rayon, rayon * 2, rayon * 2) and (not hors_lieux or Lieux.autour(W, v, rayon).is_empty())
 
 
 static func _recompenser(S: GameSimulation, horde: Fief, chef: VendettaCharacter) -> void:

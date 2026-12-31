@@ -42,11 +42,7 @@ static func creer(W: WorldMap) -> PackedByteArray:
 			var v: float = b.get_noise_2d(x, y) - s
 			if v > 0.0 and _degage(W, x, y):
 				m[y * w + x] = clampi(1 + int(v * 1000.0), 1, 255)
-	for ile in W.iles:   # their guards and their treasure stay in sight
-		var r: int = int(ile["r"]) + 1
-		for y in range(maxi(0, int(ile["y"]) - r), mini(h, int(ile["y"]) + r + 1)):
-			for x in range(maxi(0, int(ile["x"]) - r), mini(w, int(ile["x"]) + r + 1)):
-				m[y * w + x] = 0
+	m = Lieux.boiser(W, m)
 	_retirer_bosquets(m, w, h)
 	return m
 

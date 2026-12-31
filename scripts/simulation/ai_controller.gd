@@ -1753,6 +1753,8 @@ func batissable(np: int, type_maison: int, x: int, y: int, gisements: bool = fal
 		if est_superpose(x, y, d.x, d.y, l, h, d.width, d.height):
 			return false
 	if gisements:
+		if not Lieux.autour(S.world, Vector2(x + l * 0.5, y + h * 0.5), 60.0).is_empty():
+			return false
 		for r: ResourceNode in S.resources:
 			if est_superpose(x, y, r.x, r.y, l, h, AFF_RES_W, AFF_RES_H):
 				return false

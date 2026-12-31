@@ -19,11 +19,14 @@ const NEIGE: int = 3
 const SOLS: Array = [[384, Vector2i(0, 0)], [480, Vector2i(0, 288)], [576, Vector2i(0, 432)], [672, Vector2i(384, 0)]]
 const HAUT_Y: int = 480
 const MUR_Y: int = 624
-const CHUTE := Vector2i(672, 0)        # Outside_A1: three frames, one under the other
+const IMAGES_CHUTE: int = 8            # frames in which the falling water goes down one cell
 const ETAGE_SOL: Array = [[ROC, HERBE, NEIGE], [ROC, SABLE, ROC], [ROC, ROC, NEIGE], [ROC, NEIGE, NEIGE]]   # by the ground around, then by terrace: bare rock first, seen from every side
 const GRIS: float = 0.62               # MZ's golden rock pulled to grey
 const CLARTE: float = 1.45             # and lighter: its cliffs are nearly black on our ground
-const DUREE_CHUTE: float = 0.13
+const DUREE_CHUTE: float = 0.075
+# The lakes the falls come from, on the terraces: the largest that fits [width, height]
+const LACS: Array[Vector2i] = [Vector2i(10, 5), Vector2i(8, 5), Vector2i(8, 4), Vector2i(7, 4), Vector2i(6, 3), Vector2i(5, 3)]
+const COURS_MAX: int = 5               # cells of stream at most between a lake and its fall
 const ECART_CHUTES: int = 9            # cells between two falls
 const ROCHERS: Array[Vector2i] = [Vector2i(15, 3), Vector2i(11, 5)]
 const ROCHERS_NEIGE: Array[Vector2i] = [Vector2i(15, 11), Vector2i(11, 12)]
@@ -40,7 +43,10 @@ var niveau := PackedByteArray()        # by cell: how many terraces are under it
 var paroi := PackedByteArray()         # 1: the cliff of that terrace, 0: its top
 var chutes: Array[Rect2i] = []         # in cells: each fall, over one cliff
 var bassins: Array[Rect2i] = []        # those whose foot is in a lake
-var ruisseau: Dictionary = {}          # cells of the streams
+var ruisseau: Dictionary = {}          # cells of the streams and of their lakes
+var lacs: Array[Rect2i] = []           # where each of the falls comes from
+var _reserve := PackedByteArray()      # 1: no terrace above the first, a lake needs the room
+var _creuses: bool = false
 
 
 # ================================================================ the tiles
@@ -72,8 +78,10 @@ static func _construire(mz: TerrainMZ) -> void:
 	for s: Array in SOLS:   # once, before they are cut
 		_roche(feuilles["Outside_A4"], Rect2i(s[0], HAUT_Y, 96, 240))
 		_roche(feuilles["Outside_A1"], Rect2i(s[1], Vector2i(288, 144)))
+	_accorder(feuilles["Outside_A1"])
 	var n: int = mz._nb_formes
-	var lignes: int = SOLS.size() * 4 + 3
+	var chute0: int = SOLS.size() * 4
+	var lignes: int = chute0 + IMAGES_CHUTE
 	var atlas := Image.create((n + 16) * TerrainMZ.PAS, lignes * TerrainMZ.PAS, false, Image.FORMAT_RGBA8)
 	for s in range(SOLS.size()):
 		for col in range(n):
@@ -82,13 +90,15 @@ static func _construire(mz: TerrainMZ) -> void:
 				mz._poser(atlas, mz._composer(feuilles["Outside_A1"], SOLS[s][1] + Vector2i(i * 96, 0), cles[col], null), col, s * 4 + 1 + i)
 		for m in range(16):
 			mz._poser(atlas, _mur(feuilles["Outside_A4"], Vector2i(SOLS[s][0], MUR_Y), m), n + m, s * 4)
-	for i in range(3):
-		for m in range(4):
-			var tuile := Image.create(T, T, false, Image.FORMAT_RGBA8)
-			var o: Vector2i = CHUTE + Vector2i(0, i * T)
-			tuile.blit_rect(feuilles["Outside_A1"], Rect2i(o + Vector2i(2 * Q if m & 1 else 0, 0), Vector2i(Q, T)), Vector2i.ZERO)
-			tuile.blit_rect(feuilles["Outside_A1"], Rect2i(o + Vector2i(Q if m & 2 else 3 * Q, 0), Vector2i(Q, T)), Vector2i(Q, 0))
-			mz._poser(atlas, tuile, m, SOLS.size() * 4 + i)
+	# the falls: a column by ground, row of the cliff and side (_colonne_chute)
+	for g in range(SOLS.size()):
+		var bords: Array[Image] = []
+		for m in range(4):   # the stream that runs down, by its banks
+			bords.append(mz._composer(feuilles["Outside_A1"], SOLS[g][1], cles[_formes[_voisins_droits(m)]], null))
+		for rang in range(PAROI):
+			for m in range(4):
+				for i in range(IMAGES_CHUTE):
+					mz._poser(atlas, _chute(bords[m], bords[3], rang, m, i), _colonne_chute(g, rang, m), chute0 + i)
 	atlas.generate_mipmaps()
 	var src := TileSetAtlasSource.new()
 	src.texture = ImageTexture.create_from_image(atlas)
@@ -101,19 +111,91 @@ static func _construire(mz: TerrainMZ) -> void:
 			src.create_tile(Vector2i(col, s * 4))
 		for col in range(n):
 			_animer(src, Vector2i(col, s * 4 + 1), TerrainMZ.DUREE_IMAGE)
-	for m in range(4):
-		_animer(src, Vector2i(m, SOLS.size() * 4), DUREE_CHUTE)
+	for col in range(SOLS.size() * PAROI * 4):
+		_animer(src, Vector2i(col, chute0), DUREE_CHUTE, IMAGES_CHUTE)
 	_tileset = TileSet.new()
 	_tileset.tile_size = Vector2i(T, T)
 	_tileset.add_source(src, 0)
 
 
-static func _animer(src: TileSetAtlasSource, co: Vector2i, duree: float) -> void:
+static func _animer(src: TileSetAtlasSource, co: Vector2i, duree: float, images: int = 3) -> void:
 	src.create_tile(co)
 	src.set_tile_animation_columns(co, 1)
-	src.set_tile_animation_frames_count(co, 3)
-	for i in range(3):
+	src.set_tile_animation_frames_count(co, images)
+	for i in range(images):
 		src.set_tile_animation_frame_duration(co, i, duree)
+
+
+## rang: 0 at the lip, PAROI - 1 at the foot. cotes: 1 water on the left, 2 on the right
+static func _colonne_chute(sol: int, rang: int, cotes: int) -> int:
+	return (sol * PAROI + rang) * 4 + cotes
+
+
+## The neighbours (as in _masque) of a stream cell that runs down
+static func _voisins_droits(cotes: int) -> int:
+	return 3 | (4 | 16 | 64 if cotes & 1 else 0) | (8 | 32 | 128 if cotes & 2 else 0)
+
+
+static func _est_eau(p: Color) -> bool:
+	return p.a > 0.5 and p.b - p.r > 0.18 and p.g <= p.b + 0.05
+
+
+## A cell of falling water: the stream's own water, between the stream's own
+## banks, drawn out in threads that go down. Nothing beside it: the cliff shows
+static func _chute(cours: Image, plein: Image, rang: int, cotes: int, image: int) -> Image:
+	var tuile := Image.create(T, T, false, Image.FORMAT_RGBA8)
+	var gauche: int = 0
+	var droite: int = T - 1
+	if not cotes & 1:
+		gauche = _berge(cours, 0, 1)
+	if not cotes & 2:
+		droite = _berge(cours, T - 1, -1)
+	var eau := Color(0, 0, 0)
+	for k in range(T):
+		eau += plein.get_pixel(k, (k * 7) % T) / T
+	eau.a = 1.0
+	var ecume: Color = eau.lerp(Color(0.80, 0.96, 1.0), 0.72)
+	var glisse: int = image * T / IMAGES_CHUTE
+	for x in range(gauche, droite + 1):
+		var fil: int = hash(Vector2i(x / 2, 77)) & 0xFFFF      # threads two pixels wide
+		var bord: int = mini(x - gauche if not cotes & 1 else T, droite - x if not cotes & 2 else T)
+		for y in range(T):
+			var v: int = posmod(y - glisse + fil % T, T)       # goes round in a cell: no seam
+			var p: Color = eau.darkened(0.10 if fil % 3 == 0 else 0.0)
+			var long: int = 10 + fil / 48 % 16
+			if v < long:
+				p = eau.lerp(ecume, 0.38 if fil % 5 < 3 else 0.62)
+			elif v < long + 5:
+				p = eau.lerp(ecume, 0.18)
+			elif v > T - 7 and fil % 4 == 1:
+				p = eau.darkened(0.2)
+			if bord < 2:
+				p = eau.darkened(0.32)                         # the shade against the rock
+			elif bord < 4 and v < 30:
+				p = eau.lerp(ecume, 0.6)                       # as along the banks of the stream
+			if rang == 0:   # still the stream at the lip, then it bends
+				var lame: int = 5 + fil % 3
+				if y < lame:
+					p = plein.get_pixel(x, y)
+				elif y < lame + 3:
+					p = eau.lerp(ecume, 0.8)
+			if rang == PAROI - 1 and y > T - 5 - fil % 9:
+				p = p.lerp(ecume, 0.75)
+			p.a = 1.0
+			tuile.set_pixel(x, y, p)
+	return tuile
+
+
+## Where the water begins, from one side of the tile: the middle of what its rows say
+static func _berge(cours: Image, depart: int, sens: int) -> int:
+	var l: Array[int] = []
+	for y in range(T):
+		var x: int = depart
+		while x > 0 - (1 if sens > 0 else 0) and x < T - (1 if sens > 0 else 0) and not _est_eau(cours.get_pixel(x, y)):
+			x += sens
+		l.append(x)
+	l.sort()
+	return l[T / 2]
 
 
 ## A cell of cliff. masque: 1 joined above, 2 below, 4 on the left, 8 on the right
@@ -138,6 +220,24 @@ static func _roche(img: Image, zone: Rect2i) -> void:
 			img.set_pixel(x, y, _eclaircir(p.lerp(Color(l * 1.02, l * 0.99, l * 0.98, p.a), GRIS)))
 
 
+## The stream of the bare rock in the blue of the others: they run into each other
+static func _accorder(img: Image) -> void:
+	var moyenne := func(o: Vector2i) -> Color:
+		var m := Color(0, 0, 0)
+		for k in range(T):
+			m += img.get_pixel(o.x + T - Q + k, o.y + 2 * T + (k * 7) % Q) / T
+		return m
+	var de: Color = moyenne.call(SOLS[ROC][1])
+	var vers: Color = moyenne.call(SOLS[HERBE][1])
+	var zone := Rect2i(SOLS[ROC][1], Vector2i(288, 144))
+	for y in range(zone.position.y, zone.end.y):
+		for x in range(zone.position.x, zone.end.x):
+			var p: Color = img.get_pixel(x, y)
+			var part: float = smoothstep(0.0, 0.25, p.b - p.r)
+			if part > 0.0:
+				img.set_pixel(x, y, p.lerp(Color(clampf(p.r + vers.r - de.r, 0.0, 1.0), clampf(p.g + vers.g - de.g, 0.0, 1.0), clampf(p.b + vers.b - de.b, 0.0, 1.0), p.a), part))
+
+
 ## The dark parts more than the light ones
 static func _eclaircir(p: Color) -> Color:
 	var f: float = lerpf(CLARTE, 1.0, smoothstep(0.25, 0.75, p.get_luminance()))
@@ -150,8 +250,14 @@ static func creer(W: WorldMap) -> MassifsRendu:
 	m.monde = W
 	m.w = W.width
 	m.h = W.height
+	m._reserve.resize(m.w * m.h)
 	m._etager()
 	m._trouver_chutes()
+	if m._creuses:   # some lakes asked for room: the terraces again, without what was in their way
+		m.niveau.fill(0)
+		m.paroi.fill(0)
+		m._etager()
+		m._trouver_chutes()
 	return m
 
 
@@ -191,7 +297,7 @@ func _etager() -> void:
 		suite.resize(n)
 		for y in range(h):
 			for x in range(w):
-				if dessus[y * w + x] == 0:
+				if dessus[y * w + x] == 0 or _reserve[y * w + x] == 1:
 					continue
 				var r: int = RETRAIT + (1 if bruit.get_noise_2d(x, y) > 0.1 else 0)
 				suite[y * w + x] = 1 if _dans(dessus, x - r, y) and _dans(dessus, x + r, y) and _dans(dessus, x, y - r) and _dans(dessus, x, y + r) \
@@ -219,8 +325,13 @@ func _ouvrir(r: PackedByteArray) -> PackedByteArray:
 	return out
 
 
-## Falls over the cliffs that stand in a lake: up the terraces, one after the other
+## Falls over the cliffs that stand in a lake. Each comes from another lake, on
+## a terrace above: where there is no room for one, there is no fall
 func _trouver_chutes() -> void:
+	chutes.clear()
+	bassins.clear()
+	lacs.clear()
+	ruisseau.clear()
 	var t: PackedInt32Array = monde.terrain_type
 	var pieds: Array[Vector2i] = []
 	for y in range(PAROI + 2, h - 3):
@@ -232,35 +343,108 @@ func _trouver_chutes() -> void:
 			if suite >= 4:
 				pieds.append(Vector2i(x - 2, y))   # the second of four
 	pieds.sort_custom(func(a: Vector2i, b: Vector2i) -> bool: return hash(a) < hash(b))
+	var demandes: Array[Vector2i] = []
 	for p in pieds:
-		if bassins.any(func(r: Rect2i) -> bool: return Vector2(r.position.x - p.x, r.end.y - p.y).length() < ECART_CHUTES):
+		var pris := func(q: Vector2i) -> bool: return Vector2(q - p).length() < ECART_CHUTES
+		if bassins.any(func(r: Rect2i) -> bool: return pris.call(Vector2i(r.position.x, r.end.y - 1))) or demandes.any(pris):
 			continue
 		var large: int = 2 + (hash(p) >> 5) % 2
-		if not _tombe(p.x, p.y, large, 1):
-			large = 2
-			if not _tombe(p.x, p.y, large, 1):
-				continue
-		bassins.append(Rect2i(p.x, p.y - PAROI + 1, large, PAROI))
-		chutes.append(bassins[-1])
-		var y: int = p.y - PAROI
-		var etage: int = 1
-		var course: int = 3 + (hash(p) >> 9) % 4
-		while course > 0 and y > 1:
-			if _tombe(p.x, y, large, etage + 1):
-				etage += 1
-				chutes.append(Rect2i(p.x, y - PAROI + 1, large, PAROI))
-				y -= PAROI
-				course = 3 + (hash(p) >> 12) % 3
-				continue
-			var libre: bool = true   # the stream needs both its banks
-			for x in range(p.x - 1, p.x + large + 1):
-				libre = libre and niveau[y * w + x] == etage and paroi[y * w + x] == 0
-			if not libre:
-				break
-			for x in range(p.x, p.x + large):
-				ruisseau[y * w + x] = 1
+		if _remonter(p, large) or (large == 3 and _remonter(p, 2)):
+			continue
+		if not _creuses and _tombe(p.x, p.y, 2, 1):
+			var lac: Rect2i = _lac(p.x, p.y - PAROI, 2, 1, true)
+			if lac.size.x > 0:
+				demandes.append(p)
+				var zone: Rect2i = lac.grow(1).merge(Rect2i(p.x - 1, p.y - PAROI, 4, 1))
+				for y in range(zone.position.y, zone.end.y):
+					for x in range(zone.position.x, zone.end.x):
+						_reserve[y * w + x] = 1
+	_creuses = not demandes.is_empty()
+
+
+## From the foot of a cliff up to the best lake: over one cliff or several
+func _remonter(p: Vector2i, large: int) -> bool:
+	var sauts: Array[Rect2i] = []
+	var cours: Array[Vector2i] = []
+	var mieux: int = -1
+	var lac := Rect2i()
+	var nb_sauts: int = 0
+	var nb_cours: int = 0
+	var y: int = p.y
+	for etage in range(1, ETAGES + 1):
+		if not _tombe(p.x, y, large, etage):
+			break
+		sauts.append(Rect2i(p.x, y - PAROI + 1, large, PAROI))
+		y -= PAROI
+		var essai: Rect2i = _lac(p.x, y, large, etage, false)
+		if essai.size.x > 0:
+			var note: int = essai.get_area() + 14 * etage
+			if note > mieux:
+				mieux = note
+				lac = essai
+				nb_sauts = sauts.size()
+				nb_cours = cours.size()
+		# on to the next cliff
+		var pas: int = 0
+		while pas < COURS_MAX + 2 and _rive_libre(p.x, y, large, etage):
+			cours.append(Vector2i(p.x, y))
 			y -= 1
-			course -= 1
+			pas += 1
+	if mieux < 0:
+		return false
+	chutes.append_array(sauts.slice(0, nb_sauts))
+	bassins.append(sauts[0])
+	lacs.append(lac)
+	for v: Vector2i in cours.slice(0, nb_cours):
+		_mouiller(v, large)
+	for b in range(lac.end.y, sauts[nb_sauts - 1].position.y):
+		_mouiller(Vector2i(p.x, b), large)
+	# the lake: its corners rounded, each in its own way
+	for b in range(lac.size.y):
+		var coin: int = 1 if b == 0 or (b == lac.size.y - 1 and lac.size.y > 3) else 0
+		var de: int = hash(lac.position + Vector2i(b, 5)) >> 4
+		var g: int = coin + (de % 2 if coin and lac.size.x > 6 else 0)
+		var d: int = coin + (de / 2 % 2 if coin and lac.size.x > 6 else 0)
+		for a in range(g, lac.size.x - d):
+			ruisseau[(lac.position.y + b) * w + lac.position.x + a] = 1
+	return true
+
+
+func _mouiller(v: Vector2i, large: int) -> void:
+	for x in range(v.x, v.x + large):
+		ruisseau[v.y * w + x] = 1
+
+
+## A row of stream with both its banks on that terrace?
+func _rive_libre(x0: int, y: int, large: int, etage: int) -> bool:
+	return y > 1 and _plat(Rect2i(x0 - 1, y, large + 2, 1), etage, false)
+
+
+## Flat and dry. creuser: or could be, without the terraces above the first
+func _plat(r: Rect2i, etage: int, creuser: bool) -> bool:
+	if r.position.x < 1 or r.position.y < 1 or r.end.x >= w or r.end.y >= h:
+		return false
+	for y in range(r.position.y, r.end.y):
+		for x in range(r.position.x, r.end.x):
+			var i: int = y * w + x
+			if ruisseau.has(i) or (niveau[i] == etage and paroi[i] == 1) or (niveau[i] != etage and not (creuser and niveau[i] > etage)):
+				return false
+	return true
+
+
+## The largest lake whose stream reaches the lip (x0, y) of a fall; empty if none
+func _lac(x0: int, y: int, large: int, etage: int, creuser: bool) -> Rect2i:
+	for taille in LACS:
+		for cours in range(1, COURS_MAX + 1):
+			if not _plat(Rect2i(x0 - 1, y - cours + 1, large + 2, cours), etage, creuser):
+				break
+			var marge: int = taille.x - large - 4   # the stream leaves it between its corners
+			for k in range(maxi(marge, 0) + 1):
+				var glisse: int = (k + (hash(Vector2i(x0, y)) >> 3) % (marge + 1)) % (marge + 1) if marge > 0 else 0
+				var r := Rect2i(x0 - (2 if marge >= 0 else 1) - glisse, y - cours - taille.y + 1, taille.x, taille.y)
+				if _plat(r.grow(1), etage, creuser):
+					return r
+	return Rect2i()
 
 
 ## The cliff of `etage` whose foot is at y, whole over that width?
@@ -376,15 +560,20 @@ func couches(mz: TerrainMZ, sols: PackedInt32Array) -> Array[Node2D]:
 			if ruisseau.has(j) or _en_chute(j):
 				m |= v[2]
 		eaux.set_cell(Vector2i(i % w, i / w), 0, Vector2i(_formes[m], sol[i] * 4 + 1))
+	out.append(eaux)
+	var tombees: TileMapLayer = mz._nouvelle_couche(monde, _tileset)   # no ripples on them: no material
+	tombees.material = null
 	for r in chutes:
+		var g: int = sol[(r.position.y - 1) * w + r.position.x]   # as wide as the stream that comes to it
 		for y in range(r.position.y, r.end.y):
 			for x in range(r.position.x, r.end.x):
-				eaux.set_cell(Vector2i(x, y), 0, Vector2i((1 if x > r.position.x else 0) | (2 if x < r.end.x - 1 else 0), SOLS.size() * 4))
-	out.append(eaux)
+				var cotes: int = (1 if x > r.position.x else 0) | (2 if x < r.end.x - 1 else 0)
+				tombees.set_cell(Vector2i(x, y), 0, Vector2i(_colonne_chute(g, y - r.position.y, cotes), SOLS.size() * 4))
+	out.append(tombees)
 	out.append_array(_decorer(mz, sol))
-	if not bassins.is_empty():
+	if not chutes.is_empty():
 		var e := _Ecume.new()
-		e.bassins = bassins
+		e.pieds = chutes
 		e.cote = monde.tile_w
 		out.append(e)
 	monde.sommets = _sommets(sol)
@@ -446,6 +635,9 @@ func _sommets(sol: PackedByteArray) -> PackedByteArray:
 				for dx in range(-1, 2):
 					var j: int = i + dy * w + dx
 					libre = libre and niveau[j] == niveau[i] and paroi[j] == 0 and not ruisseau.has(j)
+			for dy in range(-4, -1):   # nor a tree that would hide them
+				for dx in range(-1, 2):
+					libre = libre and (y + dy < 0 or not ruisseau.has(i + dy * w + dx))
 			if libre:
 				out[i] = 2 if sol[i] == NEIGE else 3 if sol[i] == ROC else 1
 	return out
@@ -480,7 +672,7 @@ func _decorer(mz: TerrainMZ, sol: PackedByteArray) -> Array[Node2D]:
 			poser.call(l[de / 1000 % l.size()], Vector2((x + 0.5) * monde.tile_w + de / 7 % 7 - 3, (y + 1) * monde.tile_h + de / 50 % 5 - 2), 18.0)
 	for r in bassins:
 		for cote: float in [-1.0, 1.0]:
-			var x: float = (r.position.x if cote < 0.0 else r.end.x) * monde.tile_w + cote * 5.0
+			var x: float = (r.position.x if cote < 0.0 else r.end.x) * monde.tile_w + cote * 2.0
 			poser.call(ROCHERS[0], Vector2(x, r.end.y * monde.tile_h + 7.0), 17.0)
 	return out
 
@@ -498,8 +690,10 @@ class _Ombre extends Node2D:
 # ================================================================ foam
 ## Where the falls hit the lake: flat specks on the tile's pixels, as the shore's foam
 class _Ecume extends Node2D:
-	const IMAGES: float = 9.0          # per second
-	var bassins: Array[Rect2i] = []
+	const IMAGES: float = 8.0          # per second
+	const PX: float = 1.0 / 3.0        # a pixel of the tiles
+	const BERGE: float = 5.0           # px: the banks on each side
+	var pieds: Array[Rect2i] = []
 	var cote: float = 16.0
 	var _image: int = -1
 
@@ -511,17 +705,23 @@ class _Ecume extends Node2D:
 
 	func _draw() -> void:
 		var vue: Rect2 = (get_viewport().canvas_transform.affine_inverse() * get_viewport_rect()).grow(80.0)
-		for r in bassins:
-			var g: float = r.position.x * cote
-			var l: float = r.size.x * cote
+		for r in pieds:
+			var g: float = r.position.x * cote + BERGE
+			var l: float = r.size.x * cote - 2.0 * BERGE
 			var y: float = r.end.y * cote
 			if not vue.has_point(Vector2(g, y)):
 				continue
-			for k in range(int(l * 1.5)):
-				var de: int = hash(Vector3i(k, r.position.x * 31 + r.position.y, 0)) & 0x7FFFFFFF
-				var age: float = fposmod(_image / IMAGES * (0.9 + de % 50 / 100.0) + de % 97 / 97.0, 1.0)
-				var ecart: float = (de / 97 % 200 / 100.0 - 1.0)
-				var p := Vector2(g + l * 0.5 + ecart * (l * 0.42 + age * 9.0), y - 2.0 + age * (6.0 + de / 5000 % 8) - (3.0 if de % 5 == 0 else 0.0))
-				p = (p * 1.5).floor() / 1.5
-				var t: float = (3.4 if de % 3 == 0 else 2.0) * (1.0 - age * 0.45)
-				draw_rect(Rect2(p, Vector2(t * 1.4, t)), Color(0.93, 0.98, 1.0, 0.85 * (1.0 - age)) if de % 2 == 0 else Color(0.62, 0.86, 0.96, 0.7 * (1.0 - age)))
+			# a boiling line at the foot, then short ripples that go off and fade
+			for k in range(int(l / 2.0)):
+				var de: int = hash(Vector3i(k, r.position.x, r.position.y + _image / 2 * 7)) & 0x7FFFFFFF
+				_trait(Vector2(g + k * 2.0, y - 2.0 + de % 3), Vector2(2.0, 1.0 + de / 7 % 3), 0.75 if de % 3 else 0.5)
+			for k in range(4):
+				var age: float = fposmod(_image / IMAGES * 0.55 + k / 4.0, 1.0)
+				var demi: float = l * 0.5 - 1.0 + age * 2.0
+				for n in range(5):
+					var de: int = hash(Vector3i(k * 5 + n, r.position.x, r.position.y)) & 0x7FFFFFFF
+					var a: float = (n - 2) / 2.0
+					_trait(Vector2(g + l * 0.5 + a * demi - 2.0 + de % 3, y + 2.0 + age * 9.0 - absf(a) * 2.5), Vector2(2.0 + de / 3 % 4, 0.7), 0.6 * (1.0 - age))
+
+	func _trait(p: Vector2, t: Vector2, force: float) -> void:
+		draw_rect(Rect2((p / PX).round() * PX, (t / PX).round() * PX), Color(0.62, 0.90, 0.98, force))

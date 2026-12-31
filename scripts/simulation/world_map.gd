@@ -965,7 +965,7 @@ func from_dict(d: Dictionary) -> void:
 	init_size(int(d.get("width", 100)), int(d.get("height", 75)), int(d.get("preset", 0)))
 	massifs = bool(d.get("massifs", false))
 	for ile in d.get("iles", []):
-		iles.append({"x": int(ile["x"]), "y": int(ile["y"]), "r": int(ile["r"]), "repaire": bool(ile["repaire"])})
+		iles.append({"x": int(ile["x"]), "y": int(ile["y"]), "r": int(ile["r"]), "repaire": bool(ile["repaire"]), "genre": str(ile.get("genre", ""))})
 	var tt = d.get("terrain_type", [])
 	var ta = d.get("terrain_appearance", [])
 	if tt is Array and tt.size() == terrain_type.size():

@@ -119,7 +119,8 @@ static func _emplacement(S: GameSimulation, en_jeu: bool = false) -> Vector2i:
 	for _e in range(ESSAIS_PLACEMENT):
 		var x: int = VB.clng(marge + VB.rnd() * (W.width * W.tile_w - l - 2 * marge))
 		var y: int = VB.clng(marge + VB.rnd() * (W.height * W.tile_h - h - 2 * marge))
-		if not W.constructible(x - marge, y - marge, l + 2 * marge, h + 2 * marge) or _sur_route(W, x - marge, y - marge, l + 2 * marge, h + 2 * marge):
+		if not W.constructible(x - marge, y - marge, l + 2 * marge, h + 2 * marge) or _sur_route(W, x - marge, y - marge, l + 2 * marge, h + 2 * marge) \
+				or not Lieux.autour(W, Vector2(x + l * 0.5, y + h * 0.5), RAYON_RONDE + 100.0).is_empty():
 			continue
 		var libre: bool = true
 		var ecart: float = INF   # to the nearest other lair
