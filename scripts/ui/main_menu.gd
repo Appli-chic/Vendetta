@@ -5,11 +5,13 @@ extends Control
 ## the same, so the menu opens on FrmParam (as VB did with Afficher = 0).
 
 const TITRE_APPLICATION: String = "Imperator"     # App.Title
+const FORMULAIRE := Vector2(1240, 760)            # the largest the form gets
 const VERSION_APPLICATION: String = "3.0"         # App.Major & "." & App.Minor
 
 var _composer: AppearanceComposer = AppearanceComposer.new()
 var _setup_panel: GameSetupPanel
 var _fond: TextureRect
+var _defil: ScrollContainer            # around the form
 var _races_modal: InfoRacesWindow
 var _options_modal: OptionsWindow
 var _multijoueur: FenetreMultijoueur
@@ -25,7 +27,7 @@ func _ready() -> void:
 		Input.set_custom_mouse_cursor(null, Input.CURSOR_ARROW)
 		Input.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
 	_build_ui()
-	get_viewport().size_changed.connect(_choisir_fond)
+	get_viewport().size_changed.connect(_placer)
 	VendettaAudio.play_music_mood("Menu", false)
 	if DocumentsStastistiques.afficher_au_retour:  # FrmParam, after MoteurJeu
 		DocumentsStastistiques.afficher_au_retour = false
@@ -38,42 +40,38 @@ func _notification(what: int) -> void:
 		_setup_panel.enregistrer()
 
 
-func _choisir_fond() -> void:
-	if _fond == null or not is_instance_valid(_fond):
+## The form under the menu bar, in the middle of a large screen
+func _placer() -> void:
+	if _defil == null or not is_instance_valid(_defil):
 		return
-	var largeur: float = get_viewport_rect().size.x
-	var nom: String = "Fond1600"
-	for l in [640, 800, 1024, 1280]:
-		if largeur <= float(l):
-			nom = "Fond%d" % l
-			break
-	var tex: Texture2D = _composer.get_tex(nom)
-	if tex == null:
-		tex = _composer.get_tex("Fond1024")
-	if tex != null and _fond.texture != tex:
-		_fond.texture = tex
+	var vue: Vector2 = get_viewport_rect().size
+	var place := Vector2(minf(vue.x - 28.0, FORMULAIRE.x), minf(vue.y - 58.0, FORMULAIRE.y))
+	_defil.position = Vector2((vue.x - place.x) * 0.5, 44.0 + (vue.y - 58.0 - place.y) * 0.5).round()
+	_defil.size = place
 
 
 func _build_ui() -> void:
 	for ch in get_children():
 		ch.queue_free()
 
-	# Backdrop of the MDI window (Fond640 ... Fond1600, the one drawn for the
-	# closest screen width, as each VB resolution had its own)
+	# Backdrop: VB's Fond640 ... Fond1600 are plain black, one of the paintings
+	# of the loading screen takes their place
 	_fond = TextureRect.new()
 	_fond.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_fond.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
+	_fond.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	_fond.modulate = Color(0.5, 0.5, 0.56)
+	var peinture := AtlasTexture.new()
+	peinture.atlas = load("res://assets/images/Chargement/Usine.png")
+	peinture.region = Rect2(0, 0, 1024, 655)   # without its "Chargement en cours"
+	_fond.texture = peinture
 	add_child(_fond)
-	_choisir_fond()
 
 	# FrmParam, in a scroll area for screens shorter than the form
 	var defil := ScrollContainer.new()
-	defil.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	defil.offset_left = 14.0
-	defil.offset_top = 44.0
-	defil.offset_right = -14.0
-	defil.offset_bottom = -14.0
+	_defil = defil
 	add_child(defil)
+	_placer()
 	_setup_panel = GameSetupPanel.new()
 	_setup_panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_setup_panel.size_flags_vertical = Control.SIZE_EXPAND_FILL

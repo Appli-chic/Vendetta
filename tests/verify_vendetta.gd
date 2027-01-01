@@ -5713,6 +5713,7 @@ func _test_menu_principal() -> void:
 		if nc > 0:   # the layers, chosen on the hero's sheet
 			pr.changer_couche(-1, 0)
 			pr.onglet_fiche = 0
+			m._setup_panel.aller(GameSetupPanel.HEROS)
 			m._setup_panel.refresh_all()
 			var avant: Array = pr.perso.appearance_files.duplicate()
 			_assert(avant.size() == nc and not avant.has("") and m._setup_panel._boite_couches.visible and m._setup_panel._grille_couches.get_child_count() == pr.reglages_apparence().size() and m._setup_panel._angles.is_visible_in_tree(), "Personnalisée shows one choice per layer, two for the eyes")
@@ -5864,6 +5865,11 @@ func _test_scenes_instantiation() -> void:
 		var place_sp := Vector2(DisplaySettings.MIN_LOGICAL) - Vector2(28.0, 58.0)
 		var onglet_monde_avant: int = sp._onglets_monde.current_tab
 		var perso_avant: int = sp._onglets_perso.current_tab
+		var etape_avant: int = sp.etape
+		sp.aller(GameSetupPanel.PARTIE)
+		await get_tree().process_frame
+		_assert(sp.get_combined_minimum_size().x <= place_sp.x and sp._cartes_partie.size() == ParamPartie.NOMBRE_ONGLETS, "The five kinds of game fit")
+		sp.aller(GameSetupPanel.REGLAGES)
 		sp._maj = true
 		sp._onglets_perso.current_tab = 1
 		sp._fiche.visible = true
@@ -5875,9 +5881,12 @@ func _test_scenes_instantiation() -> void:
 			await get_tree().process_frame
 			var m_sp: Vector2 = sp.get_combined_minimum_size()
 			for a_sp in sp._cadre_armees.get_children():   # armies with a list of equipment
-				a_sp.get_node("Objets").visible = true
+				a_sp.get_child(0).get_node("Objets").visible = true
 			m_sp = m_sp.max(sp.get_combined_minimum_size())
 			_assert(m_sp.x <= place_sp.x and m_sp.y <= place_sp.y, "FrmParam world tab %d fits a %s view unscrolled (needs %s)" % [t, str(DisplaySettings.MIN_LOGICAL), str(m_sp)])
+		sp.aller(GameSetupPanel.HEROS)
+		var m_he: Vector2 = sp.get_combined_minimum_size()
+		_assert(m_he.x <= place_sp.x and m_he.y <= place_sp.y, "The hero's sheet fits (needs %s)" % str(m_he))
 		# The same with the layers of a "Personnalisée" look: four, three and five
 		sp._lst_fichiers_apparence.visible = false
 		sp._boite_couches.visible = true
@@ -5910,6 +5919,7 @@ func _test_scenes_instantiation() -> void:
 		sp._onglets_perso.current_tab = perso_avant
 		sp._maj = false
 		sp._rafraichir()
+		sp.aller(etape_avant)
 		main_inst._open_help_modal()
 		main_inst._open_setup(0)
 		main_inst._open_setup(1)
