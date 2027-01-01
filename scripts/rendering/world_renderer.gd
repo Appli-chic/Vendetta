@@ -940,6 +940,8 @@ func _en_vue(x: float, y: float) -> bool:
 
 
 func voit_perso(c: VendettaCharacter) -> bool:
+	if c.voile_fin > 0 and TechniquesRendu.voile(sim, c) == 0.0:
+		return false
 	return _brume == null or _brume.voit_perso(sim, c)
 
 
@@ -1337,6 +1339,8 @@ func _dessiner_projectile(c: VendettaCharacter, pos: Vector2) -> bool:
 	if not c.is_projectile:
 		return false
 	var centre: Vector2 = pos + Vector2(c.width, c.height) * 0.5
+	if TechniquesRendu.projectile(self, c, centre):
+		return true
 	if not Sorts.races.values().has(c.race_idx):
 		if not _haches.has(c.race_idx):
 			_haches[c.race_idx] = str(GameDB.races[c.race_idx].get("appearance_path_m", "")).to_lower().ends_with("haches")
@@ -1455,14 +1459,16 @@ func _draw_character_entity(c: VendettaCharacter, player: VendettaCharacter, _fo
 		touche = smoothstep(0.0, 0.5, float(flash) / DUREE_FLASH)
 	if c.alive and not c.temp_effects.is_empty() and Sorts.givre(c):
 		teinte *= TEINTE_GIVRE
-	if c.alive and not c.temp_effects.is_empty() and c.bonus_berserk > c.berserk:   # red as long as the rage lasts
+	if c.alive and not c.temp_effects.is_empty() and (c.bonus_berserk > c.berserk or Grimoire.a_effet(c, "enrage")):   # red as long as the rage lasts
 		teinte *= Color.WHITE.lerp(TEINTE_RAGE, 0.6 + 0.4 * sin(_temps * 9.0))
 	var esprit: Color = GrimoireRendu.teinte(c)
 	teinte *= Color(esprit.r, esprit.g, esprit.b)
 	alpha *= esprit.a
+	if c.voile_fin > 0:
+		alpha *= TechniquesRendu.voile(sim, c)
 	if touche > 0.0:
 		teinte = Croissants.silhouette(touche)
-	var geste: Array = _gestes.geste(c) if _effets and not c.is_projectile else []
+	var geste: Array = _gestes.geste(c) if _effets and not c.is_projectile and not Techniques.est_tourelle(c) else []
 	var corps: Array = _gestes.corps(c, geste)
 	pos += corps[0]
 	composer.geste = geste

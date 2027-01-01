@@ -13,7 +13,7 @@ const PROJECTILES: Dictionary = {
 }
 ## The guardian of the imperial era, a race of its own: characteristics that
 ## differ from those of its model, the crystal golem
-const GARDIEN: Dictionary = {"attack": 85, "defense": 50, "armor": 20, "coef_hp": 2.5, "speed": 4}
+const GARDIEN: Dictionary = {"attack": 130, "defense": 50, "armor": 20, "coef_hp": 18.0, "speed": 4}
 const MODELE_GARDIEN: int = 70
 const CHUTE: float = 0.7               # seconds a star or a meteor is seen falling
 const MODELE: int = 89                 # in GameDB.races, the frost orb
@@ -45,6 +45,11 @@ const IA_METIERS: Dictionary = {
 	"tecto": ["Tecto-mage.ia", "Elementaliste offensif.ia"],
 	"invocateur": ["Tecto-mage.ia", "Magicien.ia", "Elementaliste offensif.ia", "Necromancien offensif.ia"],
 	"gardien": ["Tecto-mage.ia", "Magicien.ia", "Magicien offensif.ia", "Elementaliste offensif.ia"],
+	"guerrier": ["Barbare offensif.ia", "Chevalier offensif.ia", "Chevalier de l'ordre.ia", "Chevalier du chaos.ia", "Commandant offensif.ia",
+		"Paladin offensif.ia", "Brise-mur offensif.ia", "Mercenaire.ia", "Cavalier.ia"],
+	"garde": ["Porte-bouclier.ia", "Paladin offensif.ia", "Chevalier de l'ordre.ia", "Commandant offensif.ia", "Milicien.ia"],
+	"ombre": ["Assassin offensif.ia", "Arbaletrier offensif.ia"],
+	"ingenieur": ["Artilleur.ia", "Defenseur.ia", "Milicien.ia", "Mercenaire.ia"],
 }
 
 static var races: Dictionary = {}      # key of PROJECTILES -> number in GameDB.races
@@ -351,6 +356,8 @@ static func _blesser(S: GameSimulation, auteur: VendettaCharacter, p: VendettaCh
 	var force: float = auteur.objet_equipe_bonus_sup(auteur.get_niveau_comp_objets(int(GameDB.objects[objet]["skill_idx"])), float(coup["force"]))
 	var degats: float = minf(p.hp, maxf(1.0, (force - p.defense) * float(GameDB.combat_cfg.get("coef_dmg_char", 1.0)) * p.get_resistance(int(coup.get("resistance", -1)))))
 	degats = Grimoire.amortir(S, p, degats)
+	if auteur.voile_fin > 0 and not coup.has("image"):
+		auteur.voile_fin = 0   # they have shown themselves
 	S.ajouter_degat(p.x + p.width / 2.0, p.y, degats)
 	p.set_defense(p.defense - force)
 	p.set_vie(p.hp - degats)

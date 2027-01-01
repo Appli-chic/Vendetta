@@ -1896,7 +1896,8 @@ func format_object_tooltip(obj_idx: int, p: VendettaCharacter, en_sac: bool = fa
 	if float(o.get("gain_magic", 0.0)) > 0.0: lines.append("Gain Magie : +%s" % nombre(float(o["gain_magic"])))
 	if float(o.get("gain_morale", 0.0)) > 0.0: lines.append("Gain Moral : +%s" % nombre(float(o["gain_morale"])))
 	if o.has("magie") or o.has("sort"):
-		lines.append("%s : %s   %s : %d s" % ["Magic cost" if GameDB.lang_idx == 1 else "Coût en magie", nombre(float(o.get("cost_magic", 0.0))),
+		var effort: bool = float(o.get("cost_energy", 0.0)) > 0.0   # what warriors, rogues and engineers do
+		lines.append("%s : %s   %s : %d s" % [("Energy cost" if effort else "Magic cost") if GameDB.lang_idx == 1 else ("Coût en énergie" if effort else "Coût en magie"), nombre(float(o.get("cost_energy" if effort else "cost_magic", 0.0))),
 			"Recharge", int(o.get("cooldown", 0))])
 		var chiffres: Array = Grimoire.fiche(o).map(func(c: Array) -> String: return "%s : %s" % c)
 		for k in range(0, chiffres.size(), 2):

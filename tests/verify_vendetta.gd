@@ -51,6 +51,7 @@ func _run_all() -> void:
 	_test_textes_flottants()
 	_test_sorts()
 	_test_grimoire()
+	_test_techniques()
 	_test_epiques()
 	_test_interface_joueur()
 	_test_messages_et_scripts()
@@ -1831,7 +1832,7 @@ func _test_brouillard() -> void:
 	_assert(tirs > 0 and garde.in_own_house, "The mage of the beacon throws lightning from inside (%d)" % tirs)
 	_assert(vol.size() >= 4 and vol[2].distance_to(vol[1]) > 8.0 and vol[3].distance_to(vol[2]) > 8.0, "... at full speed from the start (%s)" % str(vol))
 	# the sphere bursts: those beside the target are hurt, not one farther off nor a friend
-	var foule: Array = sim.characters.filter(func(q: VendettaCharacter) -> bool: return q != ennemi and q.alive and q.team_id == ennemi.team_id and q.joueur == 0 and not q.is_projectile and q.is_attackable()).slice(0, 3)
+	var foule: Array = sim.characters.filter(func(q: VendettaCharacter) -> bool: return q != ennemi and q.alive and q.team_id == ennemi.team_id and q.joueur == 0 and not q.is_projectile and not q.is_summon).slice(0, 3)
 	var ami: VendettaCharacter = sim.characters.filter(func(q: VendettaCharacter) -> bool: return q != garde and q.alive and q.team_id == garde.team_id and not q.is_projectile and q.is_attackable())[0]
 	var places: Array = [[ennemi, Vector2(130, 60)], [foule[0], Vector2(150, 70)], [foule[1], Vector2(130, 82)], [foule[2], Vector2(260, 60)], [ami, Vector2(118, 50)]]
 	var pertes: Array = [0.0, 0.0, 0.0, INF, INF]   # the least of all the bursts for who must be spared: something else may strike them once
@@ -2736,7 +2737,7 @@ func _test_grimoire() -> void:
 	VB.sim = sim
 	sim.speed_hz = 10
 	# the chain: vellum from the scriptorium, spells from the schools
-	var sorts: Array = range(Alliages.premier, GameDB.objects.size()).filter(func(o: int) -> bool: return GameDB.objects[o].has("magie"))
+	var sorts: Array = range(Alliages.premier, GameDB.objects.size()).filter(func(o: int) -> bool: return GameDB.objects[o].has("magie") and not GameDB.objects[o]["magie"]["genre"] in Techniques.GENRES)
 	_assert(sorts.size() == 20, "Twenty spells")
 	var faits: Array = []
 	for id: String in Grimoire.ECOLES:
@@ -2926,6 +2927,227 @@ func _test_grimoire() -> void:
 				c.set_vivant(false)
 		passe.call(40)
 		_assert(appeles.call() == 1 - fois, "It rises once from its ashes" if fois == 0 else "... and once only")
+	for k in avant:
+		GameConfig.set(k, avant[k])
+	VB.sim = vb_avant
+
+
+func _test_techniques() -> void:
+	print("[5a12] What warriors, rogues and engineers can do...")
+	var vb_avant = VB.sim
+	var avant: Dictionary = {}
+	for k in ["world_width", "world_height", "resource_count", "use_premade_map", "repaires", "fief_configs", "starting_age"]:
+		avant[k] = GameConfig.get(k)
+	# The scenarios keep the figures of VB
+	Alliages.synchroniser(null)
+	var vb: Array = [GameDB.objects[12]["bonus_attack"], GameDB.races[79]["coef_hp"], GameDB.objects[210]["attack_cooldown"]]
+	GameConfig.use_premade_map = false
+	GameConfig.world_width = 60
+	GameConfig.world_height = 60
+	GameConfig.resource_count = 4
+	GameConfig.repaires = 0
+	var royaumes: Array[Dictionary] = [{"people_idx": 0, "team_id": 1, "citizens": 4, "name": "A"}, {"people_idx": 0, "team_id": 2, "citizens": 6, "name": "B"}]
+	GameConfig.fief_configs = royaumes
+	var sim := GameSimulation.new()
+	sim.setup_custom_world(GameConfig)
+	VB.sim = sim
+	sim.speed_hz = 10
+	sim.evenement["prochain"] = 1 << 30
+	_assert(int(GameDB.objects[12]["bonus_attack"]) == int(Equilibre.OBJETS[12]["bonus_attack"]) and int(vb[0]) == 4, "A better dagger in the custom worlds")
+	# each comes from one of the three schools, costs energy, and is not built with what it is made of
+	var appris: Array = range(Alliages.premier, GameDB.objects.size()).filter(func(o: int) -> bool: return GameDB.objects[o].has("magie") and GameDB.objects[o]["magie"]["genre"] in Techniques.GENRES)
+	var faits: Array = []
+	for id: String in Techniques.ECOLES:
+		var b: Dictionary = GameDB.buildings[int(GameDB.building_id_map[id])]
+		faits.append_array(b["crafted_objects"])
+		_assert(Alliages.a_part(int(GameDB.building_id_map[id])) and GameDB.resolve_image("Batiments/" + str(b["image"])) != "", "%s: a building of its own, with its picture" % id)
+		for o: int in b["crafted_objects"]:
+			for r: int in GameDB.objects[o]["price_resources"]:
+				_assert(not (b["price_resources"] as Dictionary).has(r), "%s: not built with what it uses" % id)
+	_assert(appris.size() == 18, "Twelve techniques, six plans")
+	for o: int in appris:
+		var od: Dictionary = GameDB.objects[o]
+		_assert(faits.count(o) == 1 and float(od["cost_energy"]) > 0.0 and float(od["cost_magic"]) == 0.0 and int(od["cooldown"]) > 0, "%s: costs energy" % od["name"])
+		_assert(TechniquesRendu.GESTES.has(od["magie"]["genre"]) and Choregraphie.GESTES.has(TechniquesRendu.GESTES[od["magie"]["genre"]]), "%s: a gesture" % od["name"])
+	for o in range(Alliages.premier, GameDB.objects.size()):
+		var od: Dictionary = GameDB.objects[o]
+		_assert(GameDB.resolve_image("Objets/" + str(od["image"])) != "", "%s: an icon" % od["name"])
+		if od.get("propre", false):
+			_assert(Panoplies.genre(o) != Panoplies.POING and GameDB.resolve_image("Apparences/Objets/Armes/" + str(od["image"])) != "", "%s: held in the hand" % od["name"])
+	_assert(GameDB.ai_player_list.has(Techniques.IA_INSTRUCTEUR), "The instructor is offered")
+
+	var a: VendettaCharacter = sim.characters.filter(func(c: VendettaCharacter) -> bool: return c.fief_id == 0)[0]
+	var ami: VendettaCharacter = sim.characters.filter(func(c: VendettaCharacter) -> bool: return c.fief_id == 0)[1]
+	var eux: Array = sim.characters.filter(func(c: VendettaCharacter) -> bool: return c.fief_id == 1).slice(0, 4)
+	var c0 := Vector2(900, 900)
+	var mieux: int = -1
+	for gx in range(300, 1500, 60):   # dry, even ground
+		for gy in range(300, 1300, 60):
+			var n: int = 0
+			for k in range(49):
+				var la := Vector2(gx + (k % 7 - 2) * 40, gy + (k / 7 - 3) * 30)
+				n += 1 if sim.world.speed_coef_at(la.x, la.y) == 1.0 and sim.world.water_offset_at(la.x, la.y).y == 0 else 0
+			for h in sim.castles:
+				n -= 100 if Vector2(h.x - gx, h.y - gy).length() < 320.0 else 0
+			if n > mieux:
+				mieux = n
+				c0 = Vector2(gx, gy)
+	var pret := func(ecart: float = 60.0) -> void:
+		sim.sorts = []
+		sim.pieges = []
+		for c: VendettaCharacter in sim.characters:
+			if c.is_summon:
+				if c.is_alive():
+					c.set_vivant(false)
+				continue
+			if not c.is_alive():
+				c.set_vivant(true)
+			c.is_ai = false
+			c.arreter()
+			c.set_visible(false)
+			c.temp_effects.clear()
+			c.cooldowns.clear()
+			c.entrave_fin = 0
+			c.envol_fin = 0
+			c.voile_fin = 0
+			c.max_hp = 200
+			c.actualiser_bonus()
+			c.set_vie(100.0)
+			c.defense = 0.0
+			c.attack = 30.0
+			c.energy = c.get_max_energie()
+		for k in range(6):
+			var q: VendettaCharacter = ([a, ami] + eux)[k]
+			q.set_visible(true)
+			q.flying = false
+			q.width = mini(q.width, 32)
+			q.height = mini(q.height, 32)
+			q.x = int(c0.x) + int([0.0, -30.0, ecart, ecart + 12.0, ecart + 24.0, ecart + 36.0][k])
+			q.y = int(c0.y) + (k % 3) * 18
+			q.dir_x = q.x
+			q.dir_y = q.y
+	var num := func(en: String) -> int:
+		for k in range(Alliages.LISTE.size()):
+			if Alliages.LISTE[k]["en"] == en:
+				return Alliages.premier + k
+		return -1
+	var lance := func(p: VendettaCharacter, en: String) -> bool:
+		if not Sorts.utilisable(sim, p, GameDB.objects[num.call(en)]):
+			return false
+		Grimoire.lancer(sim, p, num.call(en))
+		return true
+	var passe := func(ticks: int) -> void:
+		for _t in range(ticks):
+			sim.step_tick()
+	var perdu := func(k: int) -> float: return 100.0 - eux[k].hp
+
+	# warriors
+	pret.call(150.0)
+	_assert(lance.call(a, "Charge") and sim.sorts.size() == 1, "They charge")
+	passe.call(9)
+	_assert(perdu.call(0) > 0.0 and Sorts.retenu(sim, eux[0]) and a.x > c0.x + 60.0, "... and slam into the opponent")
+	pret.call()
+	eux[0].is_ai = true
+	lance.call(a, "War cry")
+	_assert(eux[0].action == VendettaCharacter.ACTION_ATTACK_CHAR and eux[0].target_char_id == a.id and Grimoire.a_effet(a, "campe"), "The cry draws them")
+	pret.call(24.0)
+	lance.call(a, "Blade whirl")
+	passe.call(32)
+	_assert(perdu.call(0) > 10.0 and perdu.call(1) > 10.0 and ami.hp > 90.0 and sim.sorts.is_empty(), "The whirl strikes all round, for a while")
+	pret.call()
+	a.set_vie(20.0)
+	lance.call(a, "Second wind")
+	_assert(a.hp > 60.0, "A second wind")
+	pret.call()
+	var force: float = a.get_max_attaque()
+	lance.call(a, "Rage")
+	_assert(a.get_max_attaque() > force and not lance.call(a, "Rage"), "Rage, once at a time")
+	pret.call()
+	lance.call(a, "Shatter")
+	_assert(perdu.call(0) > 0.0 and Sorts.retenu(sim, eux[0]), "The ground throws them down")
+
+	# rogues
+	pret.call(110.0)
+	_assert(lance.call(a, "Shadow step") and a.x > eux[0].x and perdu.call(0) > 0.0, "Behind them in one step")
+	pret.call()
+	eux[0].attaquer_perso(a.id)
+	lance.call(a, "Shadow veil")
+	_assert(not a.is_attackable() and eux[0].action == 0 and not lance.call(a, "Shadow veil"), "Nobody finds them any more")
+	_assert(Techniques.surprise(sim, a) == Techniques.SURPRISE and Techniques.surprise(sim, a) == 1.0 and a.is_attackable(), "One blow by surprise, and they are seen")
+	passe.call(3)
+	_assert(sim.sorts.is_empty(), "... the veil falls")
+	pret.call()
+	lance.call(a, "Shadow veil")
+	passe.call(82)
+	_assert(a.is_attackable() and a.voile_fin == 0, "It does not last")
+	pret.call()
+	lance.call(a, "Smoke bomb")
+	passe.call(3)
+	_assert(Grimoire.a_effet(eux[0], "aveugle") and not Grimoire.a_effet(ami, "aveugle"), "The smoke blinds the enemy only")
+	pret.call(22.0)
+	lance.call(a, "Poisoned blades")
+	_assert(a.attack_cause_effects.has(201), "The blades carry poison")
+	pret.call()
+	lance.call(a, "Shuriken storm")
+	_assert(range(4).all(func(k: int) -> bool: return perdu.call(k) > 0.0), "A star for each of them")
+	pret.call(24.0)
+	eux[0].set_vie(1000.0)
+	eux[0].max_hp = 1000
+	eux[0].actualiser_bonus()
+	eux[0].set_vie(eux[0].get_max_vie())
+	var plein: float = eux[0].hp
+	a.attaquer_perso(eux[0].id)
+	lance.call(a, "Execution")
+	var coup: float = plein - eux[0].hp
+	eux[0].defense = 0.0
+	eux[0].set_vie(plein * 0.3)
+	Grimoire.lancer(sim, a, num.call("Execution"))
+	_assert(plein * 0.3 - eux[0].hp > coup * 1.8, "Far worse for who is nearly down")
+
+	# engineers
+	pret.call()
+	lance.call(a, "Barricade")
+	var z: Dictionary = sim.sorts[0]
+	for q: VendettaCharacter in [eux[0], ami]:
+		var de := Vector2(c0.x + 140.0, c0.y)
+		q.x = int(a.x)
+		q.y = int(a.y)
+		Grimoire.buter(q, de, Grimoire.murs(sim))
+	_assert(Geometry2D.segment_intersects_segment(Vector2(c0.x + 152.0, c0.y + 26.0), Sorts._pieds(eux[0]), Vector2(z["x"], z["y"]), Vector2(z["x2"], z["y2"])) == null and ami.x == a.x, "The enemy goes round the barricade, friends walk through")
+	for en: String in ["Crossbow turret", "Flame turret", "Cannon turret", "Lightning coil"]:
+		pret.call(70.0)
+		_assert(lance.call(a, en), "%s is set up" % en)
+		var t: VendettaCharacter = sim.get_character(int(sim.sorts[0]["cible"]))
+		var ou := Vector2(t.x, t.y)
+		eux[0].is_ai = false
+		passe.call(60)
+		_assert(Techniques.est_tourelle(t) and range(4).any(func(k: int) -> bool: return perdu.call(k) > 0.0) and ami.hp > 90.0, "%s shoots the enemy" % en)
+		_assert(Vector2(t.x, t.y) == ou, "%s stays where it is" % en)
+	pret.call(400.0)
+	lance.call(a, "Guardian pylon")
+	passe.call(12)
+	_assert(Grimoire.a_effet(ami, "abrite") and not Grimoire.a_effet(eux[0], "abrite"), "The pylon shelters friends")
+	for _k in range(4):
+		lance.call(a, "Crossbow turret")
+	var debout := func() -> int: return sim.characters.filter(func(c: VendettaCharacter) -> bool: return Techniques.est_tourelle(c) and c.is_alive()).size()
+	_assert(debout.call() == Techniques.TOURELLES_MAX, "Three at once, no more")
+	var copie: Dictionary = JSON.parse_string(JSON.stringify({"sorts": sim.sorts}))
+	Grimoire.charger(sim, copie["sorts"])
+	_assert(sim.sorts.size() == Techniques.TOURELLES_MAX, "Saved and loaded")
+	passe.call(610)
+	_assert(debout.call() == 0 and sim.sorts.is_empty(), "... for a minute")
+	pret.call()
+	Sorts.poser(sim, a, num.call("Net trap"))
+	passe.call(16)
+	eux[0].x = a.x
+	eux[0].y = a.y
+	eux[1].x = a.x + 20
+	eux[1].y = a.y
+	passe.call(1)
+	_assert(Sorts.retenu(sim, eux[0]) and Sorts.retenu(sim, eux[1]), "The net holds those around")
+	# back to the scenarios
+	Alliages.synchroniser(null)
+	_assert([GameDB.objects[12]["bonus_attack"], GameDB.races[79]["coef_hp"], GameDB.objects[210]["attack_cooldown"]] == vb, "The figures of VB are back")
 	for k in avant:
 		GameConfig.set(k, avant[k])
 	VB.sim = vb_avant
@@ -3586,7 +3808,7 @@ func _test_alliages() -> void:
 			continue   # of Sorts and Grimoire: see _test_sorts, _test_grimoire
 		var force := func(d: Dictionary) -> float:
 			return float(d["bonus_attack"]) + float(d["bonus_defense"]) + float(d["bonus_armor"]) + float(d["bonus_hp"]) + float(d["bonus_magic"])
-		_assert(force.call(o) > force.call(b) and float(o["craft_duration"]) > float(b["craft_duration"]) \
+		_assert((force.call(o) > force.call(b) or o.get("propre", false)) and (float(o["craft_duration"]) > float(b["craft_duration"]) or o.get("propre", false)) \
 			and (o["price_resources"] as Dictionary).keys().any(Alliages.est_materiau), "%s: stronger and harder to make" % o["name"])
 	for id: String in Alliages.ATELIERS:   # one house at a time: no going back to the sawmill
 		var at: Dictionary = GameDB.buildings[int(GameDB.building_id_map[id])]
@@ -3676,6 +3898,9 @@ func _test_alliages() -> void:
 	var f: Fief = sim.fiefs[forgeron.fief_id]
 	f.set_ressource(Alliages.ACIER_RUNIQUE, 20.0)
 	forgeron.set_argent(100.0)
+	for k in range(liste.size()):   # they have some of the others
+		if Alliages.est(liste[k]) and liste[k] != epee:
+			chez.set_stock_objets(k, 1.0)
 	_assert(Alliages.objet_vise(sim, forgeron, forge) == epee, "The smith aims for the runic sword")
 	Alliages.acheter_au_chateau(f, forgeron, forge)
 	_assert(forgeron.get_ressource(Alliages.ACIER_RUNIQUE) == 6.0 and f.get_ressource(Alliages.ACIER_RUNIQUE) == 14.0 and forgeron.get_argent() == 50.0, "The village supplies him for half his purse")
@@ -3687,6 +3912,9 @@ func _test_alliages() -> void:
 	forgeron.set_ressource(Alliages.ACIER_RUNIQUE, 6.0)
 	forgeron.set_ressource(14, 20.0)
 	_assert(Alliages.a_fabriquer(forgeron, chez, 2, 0) == k_epee and Alliages.a_fabriquer(forgeron, chez, 1, 0) == 0, "The AI makes it, once in its age")
+	for k in range(liste.size()):
+		if Alliages.est(liste[k]):
+			chez.set_stock_objets(k, 0.0)
 	forgeron.craft_idx = k_epee
 	forgeron.vitality = 1.0   # rested: a tired beginner takes ten times longer
 	for _i in range(5000):
@@ -3752,7 +3980,7 @@ func _test_peche() -> void:
 		and VendettaWindows._constr_res_sous(VendettaWindows._constr_res_rect(Peche.POISSON_FUME).get_center()) == -1, "Build window: a fish filter, none for the smoked fish")
 	_assert(VendettaWindows.batiment_lie_a_ressource(GameDB.buildings[bt], Peche.POISSON), "The fish filter finds the hut")
 	_assert(GameDB.ai_player_list.has("Pecheur.ia"), "The fisherman is among the AIs offered to heroes and villagers")
-	_assert(bt == int(GameDB.building_id_map["RENFORT"]) - 1 and int(GameDB.building_id_map["INVOCATEURS"]) == GameDB.buildings.size() - 1 and int(GameDB.building_id_map[Phares.PHARE]) == GameDB.buildings.size() - 6 and int(GameDB.building_id_map[Auberge.AUBERGE]) == GameDB.buildings.size() - 8, "The fishing hut comes after the VB buildings, before the alloy workshops; the inn, the two towers, the scriptorium and the schools are the last")
+	_assert(bt == int(GameDB.building_id_map["RENFORT"]) - 1 and int(GameDB.building_id_map["INVOCATEURS"]) == GameDB.buildings.size() - 4 and int(GameDB.building_id_map[Techniques.INGENIEUR]) == GameDB.buildings.size() - 1 and int(GameDB.building_id_map[Phares.PHARE]) == GameDB.buildings.size() - 9 and int(GameDB.building_id_map[Auberge.AUBERGE]) == GameDB.buildings.size() - 11, "The fishing hut comes after the VB buildings, before the alloy workshops; the inn, the two towers, the scriptorium and the schools are the last")
 	_assert(int(GameDB.resources[Peche.POISSON]["terrain_res_type"]) == Peche.BANC and bool(GameDB.resources[Peche.POISSON]["harvestable"]), "Fish is caught in the schools")
 	_assert(int(GameDB.buildings[bt]["crafted_resource"]) == Peche.POISSON_FUME and int(GameDB.resources[Peche.POISSON_FUME]["raw_material"]) == Peche.POISSON, "The hut smokes it")
 	var sim := GameSimulation.new()

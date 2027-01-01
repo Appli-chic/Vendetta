@@ -80,7 +80,7 @@ static func engager_villageois(S: GameSimulation, ia_voulue: String, mini_gens: 
 		var voulus: int = 1 if par <= 0 else mini(1 + gens.size() / par, PAR_VILLAGE_MAX)
 		voulus -= gens.filter(func(p: VendettaCharacter) -> bool: return p.ai_file == ia_voulue and p.id != dernier).size()
 		var libres: Array = gens.filter(func(p: VendettaCharacter) -> bool:
-			return p.id != dernier and not p.ai_file in [Alliages.IA_MAITRE, Peche.IA_PECHEUR, IA_CHASSEUR, Auberge.IA_AUBERGISTE, Grimoire.IA_COPISTE, Grimoire.IA_ENCHANTEUR])
+			return p.id != dernier and not p.ai_file in [Alliages.IA_MAITRE, Peche.IA_PECHEUR, IA_CHASSEUR, Auberge.IA_AUBERGISTE, Grimoire.IA_COPISTE, Grimoire.IA_ENCHANTEUR, Techniques.IA_INSTRUCTEUR])
 		var sans_toit: Array = libres.filter(func(p: VendettaCharacter) -> bool: return not S.houses[p.id].is_visible())
 		for p: VendettaCharacter in sans_toit + libres.filter(func(q: VendettaCharacter) -> bool: return not sans_toit.has(q)):
 			if voulus <= 0:

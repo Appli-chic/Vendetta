@@ -23,6 +23,8 @@ const GENRES: Dictionary = {
 	"marteau": MASSE, "masse de feu": MASSE, "masse de pierre": MASSE, "masse": MASSE, "mousquet": FUSIL, "petit bouclier": BOUCLIER,
 	"pioche": HACHE, "pique": HAST, "poignard affaiblissant": DAGUE, "poignard mortel": DAGUE, "razorback": HACHE, "sabre": LAME,
 	"trident": HAST, "vouge": HAST, "eventail": DAGUE, "faux": FAUX, "flamberge": LOURDE, "grimoire": ORBE, "katana": LAME, "luth": MASSE,
+	"stylet": DAGUE, "kriss d ecailles": DAGUE, "dague de l ombre": DAGUE, "crocs astraux": DAGUE, "couteaux de lancer": DAGUE, "shuriken": DAGUE,
+	"chakram": DAGUE, "canon a main": FUSIL, "couleuvrine": FUSIL, "mortier astral": FUSIL, "rapiere": LAME, "faux de guerre": FAUX,
 	"orbe de feu": ORBE, "orbe de givre": ORBE, "orbe sombre": ORBE, "sceptre": BATON,
 }
 
@@ -47,7 +49,7 @@ const OUTILS: Dictionary = {
 	"cidrier": A + "Gourdin.png", "aubergiste": A + "Gourdin.png", "domestique": A + "Gourdin.png", "berger": A + "Baton.png",
 	"eleveur": A + "Baton.png", "mercenaire": A + "Gourdin.png", "artisan": A + "Marteau.png", "maitre artisan": A + "Marteau.png",
 	"apprenti artisan": A + "Marteau.png", "artilleur": A + "Maillet de forgeron.png", "pecheur": A + "Trident.png",
-	"chasseur": A + "Couteau.png", "papetier": A + "Baton.png", "copiste": P + "Grimoire.png", "enchanteur": A + "Baguette enchantee.png",
+	"chasseur": A + "Couteau.png", "papetier": A + "Baton.png", "copiste": P + "Grimoire.png", "enchanteur": A + "Baguette enchantee.png", "instructeur": A + "Rapiere.png",
 	"parcheminier": P + "Grimoire.png", "alchimiste": A + "Baton.png", "apprenti alchimiste": A + "Baton.png",
 	"magicien": A + "Baton de mage.png", "magicien offensif": A + "Baton de mage.png", "apprenti mage": A + "Baton de mage.png",
 	"elementaliste offensif": A + "Baton de mage.png", "pyromage": P + "Orbe de feu.png", "etheraliste": P + "Orbe de givre.png",

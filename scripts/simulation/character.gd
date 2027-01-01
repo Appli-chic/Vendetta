@@ -259,6 +259,7 @@ var bonus_max_morale: int = 0
 var morale_regen_pool: float = 0.0
 var force_sort: int = 0                 # not in VB: strength of a spell in flight, 0 for the shot of a weapon (Sorts)
 var entrave_fin: int = 0                # not in VB: duree_partie until which a trap holds it (Sorts)
+var voile_fin: int = 0                  # ... until which a veil hides it (Techniques), 0: seen
 var envol_debut: int = 0                # ... and between which a tornado carries it
 var envol_fin: int = 0
 var souffle_pret: int = 0              # not in VB: duree_partie from which it can breathe again (Souffles)
@@ -3448,7 +3449,7 @@ func set_visible(v: bool) -> void:
 
 
 func is_attackable() -> bool:
-	return hp > 0.0 and not (in_own_house or in_other_house or in_own_castle or in_other_castle or unattackable)
+	return hp > 0.0 and not (in_own_house or in_other_house or in_own_castle or in_other_castle or unattackable) and (voile_fin == 0 or VB.sim == null or voile_fin <= VB.sim.duree_partie)
 
 
 func is_alive() -> bool:
@@ -3519,6 +3520,7 @@ func set_vivant(valeur: bool) -> void:
 		nourri_fin = 0
 		repas_fin = 0
 		entrave_fin = 0
+		voile_fin = 0
 		envol_fin = 0
 		stun_ticks = 0.0
 		resurrection_timer = 100.0
@@ -4395,7 +4397,7 @@ const _SAVE_FIELDS: Array[String] = [
 	"target_treasure_id", "current_resource", "current_service", "craft_idx", "craft_progress",
 	"hp", "energy", "magic", "morale", "attack", "defense",
 	"hp_regen_pool", "energy_regen_pool", "magic_regen_pool", "morale_regen_pool", "nourri_fin", "repas_fin", "compagnon",
-	"force_sort", "entrave_fin", "envol_debut", "envol_fin",
+	"force_sort", "entrave_fin", "voile_fin", "envol_debut", "envol_fin",
 	"attitude", "formation", "resurrection_lives", "resurrection_speed", "resurrection_timer",
 	"stun_ticks", "attack_cooldown", "is_projectile", "projectile_target_type",
 	"target_ground_x", "target_ground_y", "projectiles_in_flight", "kamikaze", "trample",
@@ -4475,7 +4477,7 @@ func _valeurs_vives() -> Array:
 const _CLES_STABLES: Array[String] = [
 	"id", "spawn_gen", "fief_id", "team_id", "joueur", "is_player", "control_player", "is_ai", "choose_ai", "ai_file",
 	"master_id", "incommandable", "master_offset_x", "master_offset_y", "emperor", "soldiers_count", "craft_idx",
-	"nourri_fin", "repas_fin", "compagnon", "force_sort", "entrave_fin", "envol_debut", "envol_fin", "attitude",
+	"nourri_fin", "repas_fin", "compagnon", "force_sort", "entrave_fin", "voile_fin", "envol_debut", "envol_fin", "attitude",
 	"formation", "resurrection_lives", "resurrection_speed", "is_projectile", "projectile_target_type",
 	"target_ground_x", "target_ground_y", "projectiles_in_flight", "kamikaze", "trample", "unattackable",
 	"auto_service", "equip_level", "berserk", "ai_pacific", "ai_reckless", "ai_protector", "ai_egoist", "ai_eat",
@@ -4490,7 +4492,7 @@ func _valeurs_stables() -> Array:
 	return [
 		id, spawn_gen, fief_id, team_id, joueur, is_player, control_player, is_ai, choose_ai, ai_file, master_id,
 		incommandable, master_offset_x, master_offset_y, emperor, soldiers_count, craft_idx, nourri_fin, repas_fin,
-		compagnon, force_sort, entrave_fin, envol_debut, envol_fin, attitude, formation, resurrection_lives,
+		compagnon, force_sort, entrave_fin, voile_fin, envol_debut, envol_fin, attitude, formation, resurrection_lives,
 		resurrection_speed, is_projectile, projectile_target_type, target_ground_x, target_ground_y, projectiles_in_flight,
 		kamikaze, trample, unattackable, auto_service, equip_level, berserk, ai_pacific, ai_reckless, ai_protector,
 		ai_egoist, ai_eat, speech_enabled, gain_experience, base_step, name, race_idx, female, race_sprite_file,
@@ -4602,7 +4604,7 @@ const _CLES_SIMPLES: Dictionary = {
 	"xp_lvl_morale": true, "xp_next_morale": true, "xp_attack": true, "xp_lvl_attack": true, "xp_next_attack": true,
 	"xp_defense": true, "xp_lvl_defense": true, "xp_next_defense": true, "compagnon": true, "nourri_fin": true,
 	"repas_fin": true, "projectiles_in_flight": true, "auto_service": true, "attitude": true, "formation": true,
-	"force_sort": true, "entrave_fin": true, "soldiers_count": true, "kills_chars": true, "kills_buildings": true,
+	"force_sort": true, "entrave_fin": true, "voile_fin": true, "soldiers_count": true, "kills_chars": true, "kills_buildings": true,
 	"kills_castles": true, "deaths": true, "is_player": true, "control_player": true, "target_ground_x": true,
 	"target_ground_y": true,
 	"selected_gold": true, "selected_obj_idx": true, "selected_res_flag": true, "speech_text": true,

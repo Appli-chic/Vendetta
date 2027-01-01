@@ -80,6 +80,14 @@ func debut_tick(vue: Rect2, sim: GameSimulation) -> void:
 		var c: VendettaCharacter = Souffles.auteur(sim, z)
 		if c != null and c.is_visible() and _vue.has_point(Vector2(c.x, c.y)):
 			_art(c, z)
+	for z: Dictionary in sim.sorts:   # a technique
+		if sim.duree_partie - int(z["debut"]) > 2 or not z["genre"] in Techniques.GENRES or _arts.get(z["auteur"], -1) == z["debut"]:
+			continue
+		_arts[z["auteur"]] = z["debut"]
+		var c: VendettaCharacter = sim.get_character(int(z["auteur"]))
+		if c != null and c.is_visible() and Panoplies.personne(c) and _vue.has_point(Vector2(c.x, c.y)):
+			var but: Object = Panoplies._cible(c) if c.is_in_combat() else null
+			_commencer(c, _milieu(c).direction_to(_milieu(but)) if but != null and but != c else Grimoire._sens(c, null), TechniquesRendu.GESTES[z["genre"]], true, 0, -1, "-")
 	if _arts.size() > 200:
 		_arts.clear()
 

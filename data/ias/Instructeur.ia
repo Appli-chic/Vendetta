@@ -1,0 +1,34 @@
+#IA officielle. Un villageois qui enseigne les techniques des guerriers, des ombres ou des ingénieurs.
+Equiper_0
+
+Age_1
+#Travaille le bois en attendant.
+ChangerMode_1
+Batiment_3
+Travailler
+
+Age_2
+#Un villageois qui enseigne les techniques des guerriers, des ombres ou des ingénieurs.
+ChangerMode_1
+Batiment_SALLE
+Travailler
+
+Age_3
+#Un villageois qui enseigne les techniques des guerriers, des ombres ou des ingénieurs.
+ChangerMode_1
+Batiment_SALLE
+Travailler
+
+Age_4
+#Un villageois qui enseigne les techniques des guerriers, des ombres ou des ingénieurs.
+ChangerMode_1
+Batiment_SALLE
+Travailler
+
+Age_5
+#Un villageois qui enseigne les techniques des guerriers, des ombres ou des ingénieurs.
+ChangerMode_1
+Batiment_SALLE
+Travailler
+
+#Fin

@@ -38,6 +38,7 @@ func perso_attaquer_perso(att: VendettaCharacter, def: VendettaCharacter, experi
 	if att.is_projectile and chef != null and not S.sorts.is_empty() and Grimoire.renvoyer(S, chef, def):
 		Sorts.frapper(S, def, chef, attaque)
 		return
+	attaque *= Techniques.surprise(S, chef if att.is_projectile and chef != null else att)
 	attaque *= Nuit.coef_attaque(S, chef if att.is_projectile and chef != null else att)
 	attaque *= Auberge.coef(S, chef if att.is_projectile and chef != null else att) / Auberge.coef(S, def)
 	var defense: float = def.defense

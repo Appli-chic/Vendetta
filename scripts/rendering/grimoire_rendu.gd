@@ -41,6 +41,7 @@ static func charger(composer) -> void:
 	_roches = composer.get_tex("Decors/Roches")
 	_faille = composer.get_tex("Decors/Seisme")
 	_coeur = composer.get_tex("Decors/Coeur")
+	TechniquesRendu.charger(composer)
 
 
 ## Seconds since it was cast, seconds left
@@ -174,6 +175,9 @@ static func sol(R: WorldRenderer, vue: Rect2) -> void:
 		var ici := Vector2(z["x"], z["y"])
 		var a: float = _voile(R, z)
 		var age: float = _age(R, z)
+		if z["genre"] in Techniques.GENRES:
+			TechniquesRendu.sol(R, z, ici, a, age)
+			continue
 		match str(z["genre"]):
 			"cercle":
 				_disque(R, 0, ici, _rayon(z) * minf(1.0, 0.6 + age), a * (0.75 + 0.12 * sin(t * 3.0)), Color.WHITE, t * 0.25)
@@ -222,6 +226,9 @@ static func debout(R: WorldRenderer, vue: Rect2) -> Array:
 			continue
 		var ici := Vector2(z["x"], z["y"])
 		var a: float = _voile(R, z, 0.25, 0.5)
+		if z["genre"] in Techniques.GENRES:
+			TechniquesRendu.debout(R, z, ici, a, l)
+			continue
 		match str(z["genre"]):
 			"mur_feu", "mur_glace":
 				var fin := Vector2(z["x2"], z["y2"])
@@ -256,6 +263,10 @@ static func dessus(R: WorldRenderer, vue: Rect2) -> void:
 	var t: float = R._temps
 	for z: Dictionary in R.sim.sorts:
 		var genre: String = z["genre"]
+		if genre in Techniques.GENRES:
+			if z.has("cible") or _a_l_ecran(R, vue, z):
+				TechniquesRendu.dessus(R, z, Vector2(z["x"], z["y"]), _voile(R, z), _age(R, z))
+			continue
 		var suit: bool = genre in ["lien", "bouclier", "miroir", "malediction"]
 		if not suit and not _a_l_ecran(R, vue, z):
 			continue
@@ -373,7 +384,9 @@ static func eclairer(R: WorldRenderer, couche: CanvasItem, vue: Rect2) -> void:
 		var vacille: float = 0.88 + 0.12 * sin(R._temps * 21.0 + int(z["debut"]))
 		var lieux: Array = [ici]
 		var r: float = 46.0
-		var c: Color = COULEURS.get(genre, Color(1, 1, 1, 0))
+		var c: Color = COULEURS.get(genre, TechniquesRendu.LUEURS.get(genre, Color(1, 1, 1, 0)))
+		if c.a <= 0.0 and not genre in ["mur_feu", "eclair"]:
+			continue
 		match genre:
 			"mur_feu", "mur_glace":
 				var fin := Vector2(z["x2"], z["y2"])
@@ -412,6 +425,9 @@ static func image(c: VendettaCharacter) -> String:
 		return ""
 	if c.race_idx == int(Sorts.races.get("gardien", -1)):
 		return GARDIEN
+	var tour: String = TechniquesRendu.image(c)
+	if tour != "":
+		return tour
 	if Grimoire.races.is_empty():
 		return ""
 	for cle: String in FEUILLES:

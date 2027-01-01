@@ -40,7 +40,7 @@ const FACADES: Dictionary = {
 	"Baraquement": "torche", "Caserne": "torche", "Guilde de l'ordre": "torche", "Eglise": "torche", "Sanctuaire": "torche",
 	"Laboratoire astral": "cristal", "Laboratoire d'ether": "cristal", "Guilde de magie": "cristal", "Academie elementaire": "cristal", "Ecole aquavitae": "cristal",
 	"Guilde du chaos": "violette", "Cercle des invocateurs": "violette", "Laboratoire d'elixirs": "violette", "Laboratoire": "violette",
-	"Ossuaire": "verte", "Necropole": "verte",
+	"Ossuaire": "verte", "Necropole": "verte", "Salle d armes": "torche", "Repaire des ombres": "violette", "Atelier d ingenieur": "torche",
 }
 ## What stands on the ground before the front, on the side of the yard
 const DEVANT: Dictionary = {

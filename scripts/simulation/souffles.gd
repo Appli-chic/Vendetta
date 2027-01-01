@@ -150,7 +150,7 @@ static var _dossiers: Dictionary = {}
 
 ## What this one can do, []: nothing. Not for heroes nor for whom a player plays
 static func don(c: VendettaCharacter) -> Array:
-	if c.joueur > 0 or c.is_projectile or c.kamikaze or c.race_idx < 0 or c.race_idx >= GameDB.races.size():
+	if c.joueur > 0 or c.is_projectile or c.kamikaze or Techniques.est_tourelle(c) or c.race_idx < 0 or c.race_idx >= GameDB.races.size():
 		return []
 	if not _par_race.has(c.race_idx):
 		_par_race[c.race_idx] = LISTE.get(dossier(c), [])
@@ -174,7 +174,7 @@ static func dossier(c: VendettaCharacter) -> String:
 ## Everything somebody led by the computer can do besides plain blows: names of
 ## ARTS, "" for the entry of LISTE. It suits what they are and what they hold
 static func repertoire(c: VendettaCharacter) -> Array:
-	if c.joueur > 0 or c.is_projectile or c.kamikaze or c.race_idx < 0 or c.race_idx >= GameDB.races.size() or VB.sim != null and Faune.est(VB.sim, c) and dossier(c) in ["lapins", "cerfs"]:
+	if c.joueur > 0 or c.is_projectile or c.kamikaze or Techniques.est_tourelle(c) or c.race_idx < 0 or c.race_idx >= GameDB.races.size() or VB.sim != null and Faune.est(VB.sim, c) and dossier(c) in ["lapins", "cerfs"]:
 		return []
 	var gens: bool = Panoplies.personne(c) and not Panoplies.CAMPS.has(dossier(c))
 	var tenus: Array = Panoplies.genres(c) if gens else []

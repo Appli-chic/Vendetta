@@ -38,7 +38,7 @@ const CREATURES: Dictionary = {
 	"treant": {"modele": 30, "noms": ["Tréant", "Tréants", "Treant", "Treants"], "texte": ["Un arbre éveillé, lent et solide. Il craint le feu.", "An awakened tree, slow and sturdy. It fears fire."],
 		"plus": {"attack": 62, "defense": 34, "armor": 8, "coef_hp": 7.0, "speed": 2, "width": 40, "height": 52, "attack_effect": 53, "start_resources": {}, "start_resources_arr": []}},
 	"phenix": {"modele": 62, "noms": ["Phénix", "Phénix", "Phoenix", "Phoenixes"], "texte": ["Il brûle ce qu'il survole et renaît une fois de ses cendres.", "It burns what it flies over and rises once from its ashes."],
-		"plus": {"attack": 58, "defense": 30, "coef_hp": 4.0, "speed": 6, "width": 40, "height": 40, "attack_effect": 30, "attack_resistance": 2, "untiring": true}},
+		"plus": {"attack": 46, "defense": 30, "coef_hp": 4.0, "speed": 6, "width": 40, "height": 40, "attack_effect": 30, "attack_resistance": 2, "untiring": true}},
 }
 const FEU: int = 2                     # in GameDB.resistances
 
@@ -78,7 +78,7 @@ static func creer() -> void:
 
 
 static func est_ecole(type_batiment: int) -> bool:
-	return type_batiment >= 0 and ECOLES.any(func(id: String) -> bool: return int(GameDB.building_id_map.get(id, -1)) == type_batiment)
+	return Techniques.est_ecole(type_batiment) or type_batiment >= 0 and ECOLES.any(func(id: String) -> bool: return int(GameDB.building_id_map.get(id, -1)) == type_batiment)
 
 
 static func est_scriptorium(type_batiment: int) -> bool:
@@ -88,12 +88,13 @@ static func est_scriptorium(type_batiment: int) -> bool:
 static func recruter(S: GameSimulation) -> void:
 	Chasse.engager_villageois(S, IA_COPISTE, VILLAGE_MIN)
 	Chasse.engager_villageois(S, IA_ENCHANTEUR, VILLAGE_MIN, VILLAGE_PAR)
+	Chasse.engager_villageois(S, Techniques.IA_INSTRUCTEUR, VILLAGE_MIN, VILLAGE_PAR)
 
 
 ## The school an enchanter's script asks for: each of a village has another, and
 ## the villages do not all begin with the same one
 static func maison_voulue(S: GameSimulation, p: VendettaCharacter, type_batiment: int) -> int:
-	if p.ai_file != IA_ENCHANTEUR or p.joueur > 0 or not est_ecole(type_batiment):
+	if not p.ai_file in [IA_ENCHANTEUR, Techniques.IA_INSTRUCTEUR] or p.joueur > 0 or not est_ecole(type_batiment):
 		return type_batiment
 	if not Alliages.actifs:
 		return Alliages.METIER_DE_SECOURS
@@ -101,9 +102,10 @@ static func maison_voulue(S: GameSimulation, p: VendettaCharacter, type_batiment
 	for q in S.characters:
 		if q.id >= p.id:
 			break
-		if q.fief_id == p.fief_id and q.ai_file == IA_ENCHANTEUR:
+		if q.fief_id == p.fief_id and q.ai_file == p.ai_file:
 			rang += 1
-	var ouvertes: Array = ECOLES.map(func(id: String) -> int: return int(GameDB.building_id_map[id])).filter(func(b: int) -> bool:
+	var ecoles: Array[String] = ECOLES if p.ai_file == IA_ENCHANTEUR else Techniques.ECOLES
+	var ouvertes: Array = ecoles.map(func(id: String) -> int: return int(GameDB.building_id_map[id])).filter(func(b: int) -> bool:
 		return int(GameDB.buildings[b]["age"]) - 1 <= S.fiefs[p.fief_id].age)
 	return ouvertes[rang % ouvertes.size()] if not ouvertes.is_empty() else type_batiment
 
@@ -245,6 +247,8 @@ static func utilisable(S: GameSimulation, p: VendettaCharacter, od: Dictionary) 
 	var m: Dictionary = od["magie"]
 	var ici: Vector2 = _pieds(p)
 	var rayon: float = float(m.get("rayon", 0))
+	if m["genre"] in Techniques.GENRES:
+		return Techniques.utilisable(S, p, od)
 	match str(m["genre"]):
 		"cercle":
 			return not p.is_ai or _allies(S, p.team_id, ici, rayon).any(func(q: VendettaCharacter) -> bool: return q.hp < q.get_max_vie() * 0.6)
@@ -304,6 +308,9 @@ static func lancer(S: GameSimulation, p: VendettaCharacter, objet: int) -> void:
 	var genre: String = m["genre"]
 	var duree: float = float(m.get("duree", 0))
 	var rayon: float = float(m.get("rayon", 0))
+	if genre in Techniques.GENRES:
+		Techniques.lancer(S, p, objet)
+		return
 	match genre:
 		"cercle", "etendard":
 			_poser(S, p, objet, genre, ici, duree)
@@ -517,6 +524,8 @@ static func _agir(S: GameSimulation, z: Dictionary, age: int) -> bool:
 	var ici := Vector2(z["x"], z["y"])
 	var auteur: VendettaCharacter = S.characters[int(z["auteur"])]
 	var equipe: int = int(z["equipe"])
+	if z["genre"] in Techniques.GENRES:
+		return Techniques.agir(S, z, age)
 	match str(z["genre"]):
 		"cercle":
 			if seconde:
@@ -574,6 +583,9 @@ static func _finir(S: GameSimulation, z: Dictionary, a_terme: bool) -> void:
 	var objet: int = int(z["objet"])
 	var auteur: VendettaCharacter = S.characters[int(z["auteur"])]
 	var ici := Vector2(z["x"], z["y"])
+	if z["genre"] in Techniques.GENRES:
+		Techniques.finir(S, z)
+		return
 	match str(z["genre"]):
 		"trou_noir":
 			_exploser(S, auteur, objet, ici, float(GameDB.objects[objet]["magie"]["rayon"]) * 0.7, "implosion")
@@ -638,7 +650,7 @@ static func renvoyer(S: GameSimulation, _p: VendettaCharacter, q: VendettaCharac
 
 # ================================================================ the wall of ice
 static func murs(S: GameSimulation) -> Array:
-	return S.sorts.filter(func(z: Dictionary) -> bool: return z["genre"] == "mur_glace")
+	return S.sorts.filter(func(z: Dictionary) -> bool: return z["genre"] == "mur_glace" or z["genre"] == "barricade")
 
 
 ## Nobody walks through: after their step from `de`, they go round
@@ -648,6 +660,8 @@ static func buter(p: VendettaCharacter, de: Vector2, l: Array) -> void:
 		return
 	var pied := Vector2(p.width * 0.5, p.height - 6.0)
 	for z: Dictionary in l:
+		if z["genre"] == "barricade" and int(z["equipe"]) == p.team_id:   # it has a gate for those
+			continue
 		var a := Vector2(z["x"], z["y"])
 		var b := Vector2(z["x2"], z["y2"])
 		var avant: Vector2 = de + pied
@@ -693,4 +707,5 @@ static func fiche(od: Dictionary) -> Array:
 			["rayon", "Rayon", "Radius"], ["longueur", "Longueur", "Length"], ["retient", "Immobilise (s)", "Holds (s)"], ["duree", "Durée (s)", "Duration (s)"]]:
 		if float(m.get(c[0], 0)) > 0.0:
 			l.append([c[2] if en else c[1], String.num(float(m[c[0]]), 1).trim_suffix(".0")])
+	l.append_array(Techniques.fiche(m, en))
 	return l
